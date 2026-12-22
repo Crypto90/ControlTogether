@@ -9092,6 +9092,8 @@ struct FakeMeetingPoint
 		std::string role;
 		std::string note;
 		uint64_t at_ms;
+		/** A host's token (MeetHostToken); empty from an older app. */
+		std::string token;
 	};
 	std::mutex mutex;
 	std::map<std::string, std::vector<Entry>> rooms;
@@ -9173,11 +9175,17 @@ struct FakeMeetingPoint
 				told["guest"]++;
 			uint64_t now = NowMs();
 			auto &room = rooms[form["room"]];
-			room.erase(std::remove_if(room.begin(), room.end(), [&](const Entry &e) {
-				return e.id == form["id"] || now - e.at_ms > ttl_ms;
-			}), room.end());
+			room.erase(std::remove_if(room.begin(), room.end(), [&](const Entry &e) { return now - e.at_ms > ttl_ms; }), room.end());
+			// A room whose host showed its token is that host's
+			if(role == "h" && std::any_of(room.begin(), room.end(), [&](const Entry &e) { return !e.token.empty() && e.token != form["token"]; }))
+			{
+				response.status = 200;
+				response.body = "psrpt-meet 1\ntaken 1\n";
+				return true;
+			}
+			room.erase(std::remove_if(room.begin(), room.end(), [&](const Entry &e) { return e.id == form["id"]; }), room.end());
 			if(!form["note"].empty())
-				room.push_back({ form["id"], role, form["note"], now });
+				room.push_back({ form["id"], role, form["note"], now, form["token"] });
 			std::string out = "psrpt-meet 1\n";
 			if(poll_ms)
 				out += "poll " + std::to_string(poll_ms.load()) + "\n";
@@ -9296,6 +9304,74 @@ TEST(net_meet_worker_keeps_a_note_and_collects_the_others)
 		for(const MeetNote &n : seen_by_host)
 			CHECK(n.peer_id == 2);
 	}
+}
+
+TEST(net_meet_the_room_stays_the_hosts_against_another_with_the_invite)
+{
+	// What a host shows the meeting point: its own for each room, and not for who only has the invite
+	const Secret key = GenerateSecret();
+	const std::string token = MeetHostToken(key, "roomA");
+	CHECK(token.size() == 32 && token.find_first_not_of("0123456789abcdef") == std::string::npos);
+	CHECK(token == MeetHostToken(key, "roomA"));
+	CHECK(token != MeetHostToken(key, "roomB") && token != MeetHostToken(GenerateSecret(), "roomA"));
+	MeetReply reply;
+	std::string error;
+	CHECK(ParseMeetReply("psrpt-meet 1\npoll 3000\ntaken 1\n", reply, &error) && reply.taken && reply.notes.empty());
+	CHECK(ParseMeetReply("psrpt-meet 1\npoll 3000\n", reply, &error) && !reply.taken);
+
+	FakeMeetingPoint point;
+	const Secret secret = GenerateSecret();
+	auto setup = [&](HostConfig &c) {
+		c.secret = secret;
+		c.meet = TestMeet(point, {});
+		c.meet.own_addresses = true;
+	};
+	auto real = std::make_unique<TestHost>(4, std::vector<uint8_t>(), setup);
+	auto there = [&](TestHost &h) {
+		std::lock_guard<std::mutex> lock(point.mutex);
+		for(const auto &e : point.rooms[MeetRoomId(secret)])
+		{
+			MeetNote note;
+			if(e.role == "h" && OpenMeetNote(secret, e.note, note)
+				&& std::any_of(note.candidates.begin(), note.candidates.end(), [&](const MeetCandidate &c) { return c.address.Port() == h.host->Port(); }))
+				return true;
+		}
+		return false;
+	};
+	CHECK(WaitFor([&] { return there(*real); }, 5000));
+
+	// Another host with the same invite is told that the room has one, and finds no guests there
+	TestHost other(4, {}, setup);
+	CHECK(WaitFor([&] { return other.host->Reach().meet_taken; }, 5000));
+	CHECK(!there(other));
+	CHECK(there(*real) && !real->host->Reach().meet_taken);
+	Invite through_the_point = real->MakeInvite();
+	through_the_point.host.clear();
+	TestGuest guest(through_the_point, "Ann", kWantAll, 6000, {}, 0, 1500, [&](ClientConfig &c) {
+		c.meet = TestMeet(point, {});
+		c.meet.own_addresses = true;
+	});
+	CHECK(guest.Connect());
+	CHECK(WaitFor([&] { return real->host->Guests().size() == 1; }, 3000));
+	CHECK(other.host->Guests().empty());
+
+	// The session goes on in another Host (the console back after a loss): the room is still its own
+	const HostMemory memory = real->host->Memory();
+	real->host->Stop();
+	HostConfig next_config;
+	next_config.port = 0;
+	setup(next_config);
+	Host next(next_config, HostCallbacks());
+	next.Remember(memory);
+	CHECK(next.Start(&error));
+	CHECK(WaitFor([&] { return next.Reach().meet == MeetState::Ok; }, 3000));
+	SleepMs(200);
+	CHECK(!next.Reach().meet_taken && other.host->Reach().meet_taken);
+
+	// A new invite leads to a room of its own
+	other.host->SetSecret(GenerateSecret());
+	CHECK(WaitFor([&] { return !other.host->Reach().meet_taken; }, 5000));
+	next.Stop();
 }
 
 TEST(net_meet_worker_leaves_a_failing_meeting_point_alone)

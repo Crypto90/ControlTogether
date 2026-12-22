@@ -75,6 +75,8 @@ final class HostShare: ObservableObject {
     @Published private(set) var relayFallback = false
     /// The meeting point, through which friends find this device: 0 off, 1 asking, 2 it answers, 3 it cannot be reached.
     @Published private(set) var meet = 0
+    /// Another host holds this invite's room there, so friends do not find this one: a new invite helps.
+    @Published private(set) var meetTaken = false
     /// What the router does with each new connection (2: another port every time), and whether no STUN server answers, so that
     /// there is no address to tell friends: some may not get in then.
     @Published private(set) var mapping = 0
@@ -635,6 +637,7 @@ final class HostShare: ObservableObject {
         relayError = HostShare.plain(o["relayError"] as? String ?? "")
         relayFallback = o["relayFallback"] as? Bool ?? false
         meet = o["meet"] as? Int ?? 0
+        meetTaken = o["meetTaken"] as? Bool ?? false
         mapping = o["mapping"] as? Int ?? 0
         stunSilent = o["stunSilent"] as? Bool ?? false
         unreached = o["unreached"] as? Int ?? 0
@@ -876,6 +879,7 @@ final class HostShare: ObservableObject {
 
     /// Whether friends over the internet get in, as far as the app can tell (the desktop's coplayReachGood); nil while nothing is known.
     var reachGood: Bool? {
+        if meetTaken { return false }
         if relay != 0 && !relayFallback { return relay == 1 ? nil : relay == 2 }
         if routerOpen && meet != 3 { return true }
         // Without the meeting point only the router's answer counts
@@ -892,6 +896,9 @@ final class HostShare: ObservableObject {
     /// Why some friends over the internet may not get in (reachGood), in the desktop's words; nil while there is nothing to
     /// say. What the router answered (upnpText) and what helps a friend who could not (helpSteps) are said on their own.
     var internetText: String? {
+        if meetTaken {
+            return "Another session already uses this invite, so friends over the internet do not find yours. Make a new invite and send that one."
+        }
         guard relay == 0 || relayFallback else { return nil }
         // No address of one's own on the internet: a forwarded port cannot help
         let noPublic = upnpState == 2 && upnpProblem == 2

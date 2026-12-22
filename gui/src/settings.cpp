@@ -17,6 +17,7 @@
 
 #include <chiaki/config.h>
 
+#include <coplay/invite.h>
 #include <coplay/relay.h>
 
 #ifndef PSRPT_RELAY_ADDRESS
@@ -2823,6 +2824,18 @@ uint32_t Settings::GetCoPlayRelayMaxKbps(const QString &link, bool project) cons
 	if(settings.value(key + QStringLiteral("_at")).toString() == at)
 		return settings.value(key).toUInt();
 	return project ? kProjectRelayKbps : 0;
+}
+
+QString Settings::GetCoPlayMeetKey()
+{
+	coplay::Secret key;
+	QString text = settings.value("coplay/meet_key").toString();
+	if(!coplay::SecretFromString(text.toStdString(), key))
+	{
+		text = QString::fromStdString(coplay::SecretToString(coplay::GenerateSecret()));
+		settings.setValue("coplay/meet_key", text);
+	}
+	return text;
 }
 
 void Settings::SetCoPlayRelayMaxKbps(const QString &link, bool project, uint32_t kbps)

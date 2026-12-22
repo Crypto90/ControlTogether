@@ -39,9 +39,10 @@ function sameText(a, b) {
 
 export class CompanionRoom {
   /**
-   * @param {{secret: Uint8Array, meetUrl: string, stun?: string, devices: object[], now?: function(): number,
+   * @param {{secret: Uint8Array, own: string, meetUrl: string, stun?: string, devices: object[], now?: function(): number,
    *   visit?: function, peer?: function(object): RTCPeerConnection, certificate?: function(): Promise<object>}} o
-   *   devices: those let in before, {id, mark, name, kind, rights}; the last four for tests
+   *   own: what keeps the room at the meeting point its own (meet.js, visit()); devices: those let in before,
+   *   {id, mark, name, kind, rights}; the last four for tests
    * @param {{ask: function(string, string, string), open: function(string, object), message: function(string, string),
    *   closed: function(string), devices: function(object[])}} handlers
    *   ask(peer, name, kind): it waits for allow() or deny(); closed: also one that only waited
@@ -76,7 +77,7 @@ export class CompanionRoom {
     this.wake();
     for (const id of [...this.peers.keys()]) this.drop(id);
     // Nobody is to look for an answer here
-    if (this.room) this.visit(this.o.meetUrl, this.room, this.id, '', undefined, true).catch(() => {});
+    if (this.room) this.visit(this.o.meetUrl, this.room, this.id, '', undefined, this.o.own).catch(() => {});
   }
 
   // ------------------------------------------------------------------ the meeting point
@@ -98,7 +99,7 @@ export class CompanionRoom {
       let pause = this.code ? POLL_PAIRING_MS : POLL_MS;
       try {
         const note = await meet.sealAnswers(noteKey, this.fingerprint, answers);
-        const reply = await this.visit(this.o.meetUrl, room, this.id, note, this.abort.signal, true);
+        const reply = await this.visit(this.o.meetUrl, room, this.id, note, this.abort.signal, this.o.own);
         failures = 0;
         pause = Math.max(pause, Math.min(reply.pollMs, RETRY_MOST_MS));
         for (const text of reply.notes) {

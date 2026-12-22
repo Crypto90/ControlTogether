@@ -750,7 +750,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		CHIAKI_LOGI(session_log, "Play Together: %s", line.c_str());
 	};
 	// Friends without a way through the host's router meet it at the meeting point
-	config.meet = CoPlayMeet::ForHost(connect_info.coplay_meet_server, connect_info.coplay_stun_server);
+	config.meet = CoPlayMeet::ForHost(connect_info.coplay_meet_server, connect_info.coplay_stun_server,
+		connect_info.settings ? connect_info.settings->GetCoPlayMeetKey() : QString());
 	coplay->meet_on = config.meet.Enabled();
 	coplay->invite_meet = CoPlayMeet::InviteValue(connect_info.coplay_meet_server);
 	callbacks.on_reach_changed = [this] {
@@ -1844,6 +1845,8 @@ QString StreamSession::GetCoPlayReachText() const
 	const coplay::HostReach reach = coplay->host->Reach();
 	if(reach.relay != coplay::RelayState::Off && !reach.relay_fallback)
 	{
+		if(reach.relay == coplay::RelayState::Ok && reach.meet_taken)
+			return tr("Another session already uses this invite, so friends over the internet do not find yours. Press New invite and send that one.");
 		const QString relay = QString::fromStdString(reach.public_address);
 		switch(reach.relay)
 		{
@@ -1882,6 +1885,8 @@ QString StreamSession::GetCoPlayReachText() const
 	};
 	if(!coplay->meet_on)
 		return router;
+	if(reach.meet_taken)
+		return tr("Another session already uses this invite, so friends over the internet do not find yours. Press New invite and send that one.");
 	const QString port = QString::number(coplay->invite_port);
 	switch(reach.meet)
 	{
@@ -1918,12 +1923,14 @@ bool StreamSession::GetCoPlayReachGood() const
 		return false;
 	const coplay::HostReach reach = coplay->host->Reach();
 	if(reach.relay != coplay::RelayState::Off && !reach.relay_fallback)
-		return reach.relay == coplay::RelayState::Ok;
+		return reach.relay == coplay::RelayState::Ok && !reach.meet_taken;
 	bool open = false;
 	bool no_public = false;
 	CoPlayPortsText(&open, &no_public);
 	if(!coplay->meet_on)
 		return open;
+	if(reach.meet_taken)
+		return false;
 	if(open && reach.meet != coplay::MeetState::Failed)
 		return true;
 	if(coplay->unreached)

@@ -267,6 +267,7 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 		current.meet = meet_worker ? meet_worker->State() : MeetState::Off;
 		if(current.meet == MeetState::Failed)
 			current.meet_error = meet_worker->Error();
+		current.meet_taken = meet_worker && meet_worker->Taken();
 		current.public_address = RelayText(config.relay);
 		current.mapping = PortMapping::Stable;
 		current.relay = trunk.state;
@@ -282,6 +283,8 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 				else if(current.meet == MeetState::Failed)
 					d.logs.push_back("The meeting point cannot be asked (" + current.meet_error + "): friends need an invite with the relay's address");
 			}
+			if(current.meet_taken && !reach.meet_taken)
+				d.logs.push_back("Another host shares with this invite at the meeting point: friends do not find this one without a new invite");
 			if(current.relay_error != reach.relay_error && !current.relay_error.empty())
 				d.logs.push_back("The relay cannot be used: " + current.relay_error);
 			reach = current;

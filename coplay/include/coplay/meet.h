@@ -20,12 +20,14 @@
  * What is sent to the meeting point, as an HTML form (POST):
  *
  *     v=1  room=<22 characters>  id=<16 hex digits>  role=h|g  note=<sealed note or empty>
+ *     token=<32 hex digits>  a host's: while its note is there, the room is its own (MeetHostToken())
  *
  * and what comes back, as plain text:
  *
  *     psrpt-meet 1
  *     poll 3000          how often a host should ask, in milliseconds (optional)
  *     note <sealed note> one line per note of the other role
+ *     taken 1            to a host: another one holds this room, and nothing of ours is kept
  *
  * This library does not speak HTTPS itself: whoever uses it passes a function
  * that does (HttpPost).
@@ -119,6 +121,13 @@ using HttpPost = std::function<bool(const HttpRequest &, HttpResponse &, std::st
 std::string MeetRequestBody(const std::string &room, uint64_t sender_id, MeetRole role, const std::string &note_text);
 
 /**
+ * What shows the meeting point that a host is the one it was before: only the host has it, not everybody
+ * with the invite. Made from a key the host keeps to itself, another one for each room, so that it links
+ * none of them. 32 hex digits.
+ */
+std::string MeetHostToken(const Secret &host_key, const std::string &room);
+
+/**
  * What a host tells the meeting point for the totals of the day (server/meeting-point/README.md,
  * "Counting the day's sessions"): numbers, never who. A meeting point that does not know them, or
  * counts nothing, ignores them.
@@ -143,6 +152,8 @@ struct MeetReply
 	/** 0 if the meeting point did not say. */
 	uint32_t poll_ms = 0;
 	std::vector<std::string> notes;
+	/** To a host: another one holds the room (MeetHostToken()). Older meeting points never say so. */
+	bool taken = false;
 };
 
 bool ParseMeetReply(const std::string &body, MeetReply &reply, std::string *error);
@@ -213,6 +224,11 @@ struct MeetConfig
 	uint32_t unreached_ms = 25000;
 	/** The meeting point has counted this room already: the host goes on with it (MeetTally::again). */
 	bool continues = false;
+	/**
+	 * A host's own key for MeetHostToken(), which an app keeps, so that a restart finds its room its own.
+	 * All zero: one for this session alone.
+	 */
+	Secret host_key{};
 
 	bool Enabled() const { return !url.empty() && static_cast<bool>(post); }
 };
@@ -268,6 +284,8 @@ class MeetWorker
 		void Tell(uint32_t friends_in, bool first_friend, uint32_t friends_out);
 		/** The meeting point has counted this room (also when it does not answer any more, and after Stop()). */
 		bool Counted();
+		/** A host's: another one holds the room at the meeting point, so guests do not find this one. */
+		bool Taken();
 		void Stop();
 
 		MeetState State();
@@ -277,6 +295,9 @@ class MeetWorker
 
 	private:
 		void Run();
+
+		/** For the constructor: a host's config with a key of its own, if the app gave none. */
+		static MeetConfig WithHostKey(MeetConfig config);
 
 		const MeetConfig config;
 		// with mutex: they change with SetSecret()
@@ -309,6 +330,7 @@ class MeetWorker
 		MeetTally tally;
 		MeetState state = MeetState::Trying;
 		std::string error;
+		bool taken = false;
 };
 
 } // namespace coplay

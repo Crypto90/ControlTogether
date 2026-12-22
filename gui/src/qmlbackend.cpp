@@ -838,7 +838,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
                 [settings = settings](const QString &key, const QVariant &value) { settings->SetValue(key, value); } },
             [settings = settings] {
                 CompanionHost::Way way;
-                way.meet = CoPlayMeet::ForHost(settings->GetCoPlayMeetServer(), settings->GetCoPlayStunServer());
+                way.meet = CoPlayMeet::ForHost(settings->GetCoPlayMeetServer(), settings->GetCoPlayStunServer(), settings->GetCoPlayMeetKey());
                 way.page = coplay::WebUrlFromText(settings->GetCoPlayWebUrl().toStdString());
                 way.invite_meet = CoPlayMeet::InviteValue(settings->GetCoPlayMeetServer());
                 way.invite_stun = coplay::WebStunForLink(settings->GetCoPlayStunServer().toStdString());

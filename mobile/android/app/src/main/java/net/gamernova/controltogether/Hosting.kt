@@ -36,6 +36,8 @@ data class HostRoom(
     val relayFallback: Boolean = false,
     /** The meeting point, through which friends over the internet find this device: 0 off, 1 no answer yet, 2 it answers, 3 it cannot be reached. */
     val meet: Int = 0,
+    /** Another host holds this invite's room there, so friends do not find this one: a new invite helps. */
+    val meetTaken: Boolean = false,
     /** How often a friend found this session at the meeting point and could not get in through the two routers. */
     val unreached: Int = 0,
     /** This router gives every connection a new port (2), or no STUN server answers: some friends may not get in. */
@@ -853,7 +855,7 @@ class HostShare(
             invite = invite, web = o.optString("web"), code = o.optString("code"), codeProblem = o.optString("codeProblem"),
             listed = o.optBoolean("listed"), listProblem = o.optString("listProblem"),
             relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"),
-            meet = o.optInt("meet"), unreached = o.optInt("unreached"), mapping = o.optInt("mapping"), stunSilent = o.optBoolean("stunSilent"), hadFriend = o.optBoolean("hadFriend"),
+            meet = o.optInt("meet"), meetTaken = o.optBoolean("meetTaken"), unreached = o.optInt("unreached"), mapping = o.optInt("mapping"), stunSilent = o.optBoolean("stunSilent"), hadFriend = o.optBoolean("hadFriend"),
             helpSteps = helpSteps(o.optJSONArray("helpSteps")), helpMessage = o.optString("helpMessage"),
             previewMs = o.optInt("previewMs"),
             touching = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("desktop") }.map { it.optInt("slot") }.toSet(),

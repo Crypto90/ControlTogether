@@ -60,6 +60,8 @@ struct HostMemory
 	bool counted = false;
 	bool had_friend = false;
 	std::set<uint64_t> counted_friends;
+	/** The host's own key at the meeting point (MeetConfig::host_key): the room there stays its own. */
+	Secret meet_host_key{};
 };
 
 /** Who is told the key of a new invite (Host::SetSecret()). */
@@ -187,6 +189,8 @@ struct HostReach
 	MeetState meet = MeetState::Off;
 	/** Why the meeting point could not be asked; empty unless meet is Failed. */
 	std::string meet_error;
+	/** Another host holds this invite's room at the meeting point: friends do not find this one (a new invite helps). */
+	bool meet_taken = false;
 	/** The session's address and port on the internet as a STUN server saw them ("203.0.113.7:9410"); empty until one has answered. */
 	std::string public_address;
 	/** No STUN server has answered although several were asked several times. */
@@ -210,7 +214,7 @@ struct HostReach
 
 	bool operator==(const HostReach &o) const
 	{
-		return meet == o.meet && meet_error == o.meet_error && public_address == o.public_address
+		return meet == o.meet && meet_error == o.meet_error && meet_taken == o.meet_taken && public_address == o.public_address
 			&& stun_silent == o.stun_silent && mapping == o.mapping && relay == o.relay && relay_error == o.relay_error
 			&& relay_refusal == o.relay_refusal && relay_fallback == o.relay_fallback && relay_max_kbps == o.relay_max_kbps;
 	}
@@ -1304,6 +1308,8 @@ class Host
 		StunResolver stun_resolver;
 		StunProbe stun;
 		uint64_t meet_id = 0;
+		/** Ours at the meeting point (MeetConfig::host_key), from the app, the room before or the first Start(). */
+		Secret meet_host_key{};
 		uint64_t meet_started_ms = 0;
 		bool have_note = false;
 		MeetNote last_note;

@@ -199,6 +199,14 @@ bool Host::Start(std::string *error)
 		// Before the network thread, which hands it the note; it asks nobody until it has one
 		MeetConfig meet = config.meet;
 		meet.continues = meet.continues || room_counted;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(meet_host_key == Secret{})
+				meet_host_key = config.meet.host_key;
+			if(meet_host_key == Secret{})
+				RandomBytes(meet_host_key.data(), meet_host_key.size());
+			meet.host_key = meet_host_key;
+		}
 		meet_worker = std::make_unique<MeetWorker>(meet, config.secret, MeetRole::Host,
 			[this](const std::vector<MeetNote> &notes) { OnMeetNotes(notes); },
 			[this](const std::vector<std::string> &texts) { OnOtherNotes(texts); });
@@ -235,6 +243,7 @@ HostMemory Host::Memory()
 	m.counted = room_counted || (meet_worker && meet_worker->Counted());
 	m.had_friend = had_friend;
 	m.counted_friends = counted_friends;
+	m.meet_host_key = meet_host_key;
 	return m;
 }
 
@@ -250,6 +259,8 @@ void Host::Remember(const HostMemory &m)
 	room_counted = room_counted || m.counted;
 	had_friend = had_friend || m.had_friend;
 	counted_friends.insert(m.counted_friends.begin(), m.counted_friends.end());
+	if(m.meet_host_key != Secret{})
+		meet_host_key = m.meet_host_key;
 }
 
 void Host::StopWith(ByeReason reason)
@@ -1834,6 +1845,8 @@ void Host::TickMeet(uint64_t now_ms, Deferred &d)
 				else if(current.meet == MeetState::Failed)
 					d.logs.push_back("The meeting point cannot be asked (" + current.meet_error + "): friends need the forwarded port");
 			}
+			if(current.meet_taken && !reach.meet_taken)
+				d.logs.push_back("Another host shares with this invite at the meeting point: friends do not find this one without a new invite");
 			if(current.mapping != reach.mapping && current.mapping == PortMapping::PerDestination)
 				d.logs.push_back("This router gives every connection a new port (symmetric NAT): only some friends get in without a forwarded port");
 			if(current.mapping != reach.mapping && current.mapping == PortMapping::Stable)
@@ -1859,6 +1872,7 @@ HostReach Host::BuildReach()
 	r.meet = meet_worker ? meet_worker->State() : MeetState::Off;
 	if(r.meet == MeetState::Failed)
 		r.meet_error = meet_worker->Error();
+	r.meet_taken = meet_worker && meet_worker->Taken();
 	Address seen = stun.Public();
 	if(seen.IsValid())
 		r.public_address = seen.ToString();

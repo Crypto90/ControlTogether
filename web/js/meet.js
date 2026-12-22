@@ -165,12 +165,13 @@ export async function sealAnswers(noteKey, fingerprint, answers) {
 
 /**
  * One visit to the meeting point: leaves the note (an empty one takes it away)
- * and brings back the notes of the hosts; with `host`, as one, those of the guests.
+ * and brings back the notes of the hosts; with `host`, as one, those of the guests. `host` is then what shows
+ * that it is the same one every time (32 hex digits, its own): the room is kept for it while its note is there.
  * @returns {Promise<{notes: string[], pollMs: number}>}
  */
-export async function visit(url, room, peerId, note, signal, host = false) {
+export async function visit(url, room, peerId, note, signal, host = '') {
   // A host here is a companion's room, which is no session: "again" keeps it out of the day's count
-  const body = `v=1&room=${room}&id=${hex(peerId)}&role=${host ? 'h' : 'g'}&note=${note}${host ? '&again=1' : ''}`;
+  const body = `v=1&room=${room}&id=${hex(peerId)}&role=${host ? 'h' : 'g'}&note=${note}${host ? `&token=${host}&again=1` : ''}`;
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

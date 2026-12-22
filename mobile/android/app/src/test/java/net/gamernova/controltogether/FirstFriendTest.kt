@@ -80,6 +80,8 @@ class FirstFriendTest {
         assertNull("the relay is asked", friendsReach(HostRoom(relay = 1, meet = 2)))
         assertEquals(true, friendsReach(HostRoom(relay = 2)))
         assertEquals("directly instead", true, friendsReach(HostRoom(relay = 3, relayFallback = true, meet = 2)))
+        assertEquals("another host has the room", false, friendsReach(HostRoom(meet = 2, meetTaken = true)))
+        assertEquals("a relay does not help then", false, friendsReach(HostRoom(relay = 2, meet = 2, meetTaken = true)))
     }
 
     /** "The menu says why": whatever makes the line amber has its sentence in the room panel. */
@@ -97,6 +99,7 @@ class FirstFriendTest {
         assertEquals(false, friendsReach(silent))
         assertTrue(internetText(silent)!!.startsWith("No STUN server answers"))
         assertTrue(internetText(HostRoom(meet = 3, port = 9410))!!.startsWith("The meeting point cannot be reached: "))
+        assertTrue(internetText(HostRoom(meet = 2, meetTaken = true))!!.startsWith("Another session already uses this invite"))
         assertNull("a relay needs none of it", internetText(HostRoom(meet = 3, relay = 2)))
     }
 

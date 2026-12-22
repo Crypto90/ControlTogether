@@ -662,6 +662,7 @@ void ct_gc_free(ct_gc *gc);
  *  - state: {"you":0,"mode","locked","players":[{"slot","name","host","canControl","inControl",
  *    "controller","battery","media","rtt","web","avatar"}],"removed":["name"] (those removed or blocked,
  *    for the stream's last scene),"pending":[{"id","name","web"}],"meet",
+ *    "meetTaken" (another host holds this invite's room at the meeting point: a new invite helps),
  *    "publicAddress","invite","web" (the link for web browsers, "" without),"code" ("1234 5678 9012"
  *    while the list keeps it, else ""),"codeProblem","listed","listProblem","relay" (0 off,
  *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback","source" ("console", "gc",

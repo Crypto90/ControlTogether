@@ -643,7 +643,7 @@ struct ct_host
 			first = false;
 		}
 		const HostReach r = host->Reach();
-		j += "],\"meet\":" + std::to_string(static_cast<int>(r.meet)) + ",\"publicAddress\":" + Js(r.public_address)
+		j += "],\"meet\":" + std::to_string(static_cast<int>(r.meet)) + ",\"meetTaken\":" + Bool(r.meet_taken) + ",\"publicAddress\":" + Js(r.public_address)
 			+ ",\"mapping\":" + std::to_string(static_cast<int>(r.mapping)) + ",\"stunSilent\":" + Bool(r.stun_silent && r.public_address.empty());
 		{
 			std::lock_guard<std::mutex> lock(mutex);

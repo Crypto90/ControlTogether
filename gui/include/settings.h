@@ -406,6 +406,8 @@ class Settings : public QObject
 		void SetCoPlayWebUrl(const QString &s)	{ settings.setValue("coplay/web_url", s); }
 		QString GetCoPlaySecret() const			{ return settings.value("coplay/secret").toString(); }
 		void SetCoPlaySecret(const QString &s)	{ settings.setValue("coplay/secret", s); }
+		/** This app's own at the meeting point (coplay::MeetConfig::host_key), made the first time it is asked for. */
+		QString GetCoPlayMeetKey();
 		QString GetCoPlayName() const			{ return settings.value("coplay/name").toString(); }
 		void SetCoPlayName(const QString &n)	{ settings.setValue("coplay/name", n); }
 		int GetCoPlayMixMode() const			{ return settings.value("coplay/mix_mode", 0).toInt(); }

@@ -214,6 +214,8 @@ In the stream menu, while sharing, one of:
   the internet. Over IPv6 it may still work; otherwise forward UDP port 9410."
 - "The meeting point cannot be reached: friends over the internet need UDP port
   9410 forwarded to this computer."
+- "Another session already uses this invite, so friends over the internet do not
+  find yours. Press New invite and send that one." (`taken`, above)
 
 followed by what the router said when it was asked to open the ports:
 

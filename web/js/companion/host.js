@@ -5,7 +5,7 @@
 // (gui/src/companionhost.cpp, mobile/core/src/ctcompanion.cpp) for a guest in a browser; what the page says and does is
 // guestparts.js and app.js.
 
-import { base64UrlDecode, base64UrlEncode } from '../bytes.js';
+import { base64UrlDecode, base64UrlEncode, hex } from '../bytes.js';
 import { CODE_MS, CompanionRoom, companionLink } from './hostroom.js';
 import { qrSvg } from './qr.js';
 
@@ -59,7 +59,7 @@ export function partNew(sent, now, ms) {
   return false;
 }
 
-/** What was kept for the next visit: {room: Uint8Array, devices}; a room of its own the first time. */
+/** What was kept for the next visit: {room: Uint8Array, own, devices}; a room of its own the first time. */
 function readKept(text) {
   let kept = null;
   try {
@@ -70,8 +70,12 @@ function readKept(text) {
   const room = kept && typeof kept.room === 'string' ? base64UrlDecode(kept.room) : null;
   const fits = !!room && room.length === 16;
   const list = fits && Array.isArray(kept.devices) ? kept.devices : [];
+  const own = fits && /^[0-9a-f]{32}$/.test(kept.own) ? kept.own : '';
   return {
     room: fits ? room : crypto.getRandomValues(new Uint8Array(16)),
+    // Only this page has it: the devices know the room, too
+    own: own || hex(crypto.getRandomValues(new Uint8Array(16))),
+    fresh: fits && !own,
     devices: list.filter((d) => d && d.id && d.mark).map((d) => ({ id: String(d.id), mark: String(d.mark), name: String(d.name || 'Companion'),
       kind: String(d.kind || 'computer'), rights: [LOOK, STREAM, EVERYTHING].includes(d.rights) ? d.rights : LOOK })),
   };
@@ -92,6 +96,7 @@ export class CompanionHost {
     this.now = o.now || (() => performance.now());
     const kept = readKept(o.kept);
     this.secret = kept.room;
+    this.own = kept.own;
     this.known = kept.devices;
     this.room = null;
     this.on = false;
@@ -109,6 +114,7 @@ export class CompanionHost {
     this.stateNow = '';
     this.what = null; // the last look()
     this.partTexts = new Map();
+    if (kept.fresh) this.keep(); // from before pages had one of their own at the meeting point
   }
 
   // ------------------------------------------------------------------ the settings
@@ -226,7 +232,7 @@ export class CompanionHost {
   open() {
     if (this.room) return;
     const make = this.o.room || ((o, h) => new CompanionRoom(o, h));
-    const room = make({ secret: this.secret, meetUrl: this.o.meetUrl, devices: this.known }, {
+    const room = make({ secret: this.secret, own: this.own, meetUrl: this.o.meetUrl, devices: this.known }, {
       ask: (peer, name, kind, number = '') => {
         this.asking.push({ peer, name, kind, number, another: this.now() < this.asked + ANOTHER_MS });
         // The code was used: a fresh one for the next device
@@ -304,7 +310,7 @@ export class CompanionHost {
   }
 
   keep() {
-    this.h.keep(JSON.stringify({ room: base64UrlEncode(this.secret), devices: this.known }));
+    this.h.keep(JSON.stringify({ room: base64UrlEncode(this.secret), own: this.own, devices: this.known }));
   }
 
   tellSeen() {
