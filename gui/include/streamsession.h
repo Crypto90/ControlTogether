@@ -182,6 +182,8 @@ class SdeckHapticsWorker;
 		int coplay_max_guests = 4;
 		/** A public room: listed for everybody, with a key of its own (coplay_secret is that one). */
 		bool coplay_public = false;
+		/** It was one until the project's relay turned it away: private since, with a key that is not the private sessions'. */
+		bool coplay_was_public = false;
 		QString coplay_room_title;
 		QString coplay_room_lang;
 		/** Send a small picture of the game to the list now and then (off in streamer mode). */
@@ -1350,13 +1352,13 @@ class StreamSession : public QObject
 		/**
 		 * Another source takes this one's place while the room stays (QmlBackend::switchSource): the guests
 		 * are told the host comes back in a moment (they join again by themselves, on the same port with the
-		 * same invite), and `next` gets the room as it is: its invite's key, what it remembers of its players,
-		 * the lock, the room size, who gets in, who controls. Call right before this session is taken apart.
+		 * same invite), and `next` gets the room as it is: private or public, its invite's key, what it remembers
+		 * of its players, the lock, the room size, who gets in, who controls. Call right before this session is taken apart.
 		 */
 		void CoPlayHandOver(StreamSessionConnectInfo &next);
 		/** What CoPlayHandOver() gives `next` about the room, without stopping anything. */
 		void CoPlayRemember(StreamSessionConnectInfo &next);
-		/** Of that, the invite's key alone, as it is now (New invite may have changed it since the rest was taken). */
+		/** Of that, whether the room is public and its invite's key alone, as they are now (New invite may have changed it since the rest was taken). */
 		void CoPlayRememberKey(StreamSessionConnectInfo &next);
 		/**
 		 * The console's stream starts anew while the room stays (another bit rate from the room panel):

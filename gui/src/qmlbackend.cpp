@@ -1223,7 +1223,10 @@ void QmlBackend::resumeFromSleep()
                 session_info.stretch);
             next.coplay_memory = session_info.coplay_memory;
             if (next.coplay_memory) {
-                // What was chosen in the room while it was open, as it was left
+                // The room and what was chosen in it while it was open, as it was left
+                next.coplay_public = session_info.coplay_public;
+                next.coplay_was_public = session_info.coplay_was_public;
+                next.coplay_secret = session_info.coplay_secret;
                 next.coplay_locked = session_info.coplay_locked;
                 next.coplay_max_guests = session_info.coplay_max_guests;
                 next.coplay_join_policy = session_info.coplay_join_policy;

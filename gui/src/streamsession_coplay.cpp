@@ -786,6 +786,7 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	// A console that sleeps keeps the room where the host wants it, and the guests may wake it
 	config.guests_may_wake = connect_info.coplay_keep_room_asleep && !pc_source;
 	coplay->is_public = connect_info.coplay_public;
+	coplay->was_public = connect_info.coplay_was_public;
 	// Room codes live on the list of rooms, whether this session is listed or not
 	coplay->rooms_url = CoPlayRooms::UrlFromSetting(connect_info.coplay_rooms_server);
 	// Where the music player keeps its list
@@ -1536,12 +1537,11 @@ void StreamSession::CoPlayRememberKey(StreamSessionConnectInfo &next)
 {
 	if(!coplay || !coplay->host)
 		return;
-	// Public until the project's relay turned it away: it does not go back on the list by itself
-	if(coplay->was_public)
-		next.coplay_public = false;
-	// A room of the other kind has a key of its own: the list of rooms never hands out the private one
-	if(next.coplay_public == coplay->is_public)
-		next.coplay_secret = QString::fromStdString(coplay::SecretToString(coplay->invite_secret));
+	// The room stays what it is, whatever the settings (or the session's start) say: one that the project's relay
+	// turned away does not go back on the list by itself, and the list never gets a private room's key
+	next.coplay_public = coplay->is_public;
+	next.coplay_was_public = coplay->was_public;
+	next.coplay_secret = QString::fromStdString(coplay::SecretToString(coplay->invite_secret));
 }
 
 void StreamSession::CoPlayRemember(StreamSessionConnectInfo &next)
@@ -1553,9 +1553,7 @@ void StreamSession::CoPlayRemember(StreamSessionConnectInfo &next)
 	next.coplay_memory = std::make_shared<coplay::HostMemory>(coplay->host->Memory());
 	next.coplay_locked = coplay->locked;
 	next.coplay_max_guests = static_cast<int>(coplay->host->MaxGuests());
-	// Who gets in goes with the kind of session, as the key does
-	if(next.coplay_public == coplay->is_public)
-		next.coplay_join_policy = coplay->join_policy;
+	next.coplay_join_policy = coplay->join_policy;
 	next.coplay_mix_mode = coplay->mix_mode;
 }
 
