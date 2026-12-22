@@ -26,6 +26,7 @@
  *      "alerts": {"entrance": "pop", "particles": "petals", ...},       (optional, AlertStyle())
  *      "licensee": "<16 hex> | o-<16 hex>", "licence": "...",            (optional, kept, never shown)
  *      "typeface": {"scenes": true, "case": "none", ...},                (optional, TypefaceStyle())
+ *      "upright": {"x": 0.6, "top": true},                               (optional, UprightSpot())
  *      "files": {"background.jpg": "<base64>", "music-starting.ogg": "<base64>", ...}}
  *
  * Files: background.jpg/.png (1920 x 1080, at most kMaxBackground bytes), music-<scene>.ogg,
@@ -83,6 +84,12 @@ const QStringList &AlertKinds();
  * font on the scenes' big headings), case, tracking (-2..12 px), size (0.8..1.25), weight}.
  */
 QVariantMap TypefaceStyle(const QJsonValue &typeface);
+/**
+ * Which part of a look's wide background stands in a live stream's upright picture (web/js/live/uprightlayout.js,
+ * uprightScene()): {x: the part of its width in the middle, 0 to 1, top: its art hangs from the upper edge}; empty
+ * when nothing is said, and then its art stands on the right.
+ */
+QVariantMap UprightSpot(const QJsonValue &upright);
 /** The skin's layouts of a card, the first the app's own. */
 const QStringList &SkinLayouts();
 /**
@@ -129,6 +136,8 @@ struct Pack
 	QString licence;
 	/** The face on the scenes' headings (TypefaceStyle()), or empty when the pack says nothing. */
 	QVariantMap typeface;
+	/** Its part for the upright picture (UprightSpot()), or empty. */
+	QVariantMap upright;
 	/** File name -> its bytes (only the names Pack files may have). */
 	QMap<QString, QByteArray> files;
 };
@@ -146,7 +155,7 @@ bool Remove(const QString &folder, const QString &id);
  * the app's own where the pack sets none), preview (file path or ""), background, music
  * ({scene: path}), alerts (AlertStyle(), the app's own where the pack sets none), alertSounds
  * ({sound: path}), licence (its terms, or ""), licensee (Pack::licensee, or ""; never shown),
- * typeface (TypefaceStyle()), skinFiles ({frame, texture, font, fontLicence:
+ * typeface (TypefaceStyle()), upright (UprightSpot()), skinFiles ({frame, texture, font, fontLicence:
  * path; textureSize: [w, h]; icons: {kind: path}; decor: {name: {path, w, h}}})}. Sorted by name.
  */
 QVariantList Installed(const QString &folder);

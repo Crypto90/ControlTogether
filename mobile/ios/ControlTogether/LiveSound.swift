@@ -52,7 +52,7 @@ final class LiveSound: NSObject, AVAudioPlayerDelegate {
 
     private var players: [AVAudioPlayer] = []
 
-    func play(src: String, volume: Double, stream: Bool, here: Bool) {
+    func play(src: String, volume: Double, stream: Bool, here: Bool, on pictures: Int32 = 3) {
         guard let url = LiveSound.file(src) else { return }
         let gain = LiveSound.gain(volume)
         if here {
@@ -73,7 +73,7 @@ final class LiveSound: NSObject, AVAudioPlayerDelegate {
                 if pcm.count > Int(LiveSound.rate) * 2 * 30 { break } // 30 s at most
             }
             guard !pcm.isEmpty else { return }
-            pcm.withUnsafeBufferPointer { ct_live_pcm(Int32(CT_LIVE_EFFECT), 0, $0.baseAddress, pcm.count / 2, 2, Int32(LiveSound.rate)) }
+            pcm.withUnsafeBufferPointer { ct_live_pcm(Int32(CT_LIVE_EFFECT), pictures, $0.baseAddress, pcm.count / 2, 2, Int32(LiveSound.rate)) }
         }
     }
 

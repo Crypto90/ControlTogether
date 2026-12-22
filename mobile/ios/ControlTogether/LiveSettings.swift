@@ -18,8 +18,20 @@ enum LiveSettings {
     static let defaults: [String: Any] = [
         "live/service": "twitch",
         "live/server": "",
+        // The places the stream goes to, as JSON text; "" before the first time (places())
+        "live/places": "",
         "live/quality": "720p30",
         "live/video_kbps": 0,
+        "live/upright_quality": "1080p30",
+        "live/upright_kbps": 0,
+        "live/upright_layout": "friends",
+        "live/upright_webcams": true,
+        "live/upright_controllers": true,
+        "live/upright_queue": true,
+        "live/upright_clear": true,
+        "live/upright_x": 50,
+        "live/upright_y": 50,
+        "live/upright_zoom": 100,
         "live/overlays": true,
         "live/voices": true,
         "live/own_mic": true,
@@ -94,6 +106,28 @@ enum LiveSettings {
         listeners.append(WeakListener(page: page))
     }
 
+    // ---- the places the stream goes to
+
+    /// Settings › Live streaming's list; the first time made from the one place of 1.4.2 and earlier, and kept.
+    static func places() -> [LivePlace] {
+        let kept = string("live/places")
+        if kept.isEmpty {
+            let list = LivePlaces.first(service: string("live/service"), server: string("live/server"))
+            setPlaces(list)
+            return list
+        }
+        let list = (try? JSONSerialization.jsonObject(with: Data(kept.utf8))) as? [Any] ?? []
+        return LivePlaces.read(list.compactMap { $0 as? [String: Any] })
+    }
+
+    static func setPlaces(_ places: [LivePlace]) { set("live/places", liveJson(LivePlaces.write(places))) }
+
+    /// Only the note that there is one: the keychain itself is asked when the stream starts.
+    static func keySaved(_ place: LivePlace) -> Bool { bool("live/\(place.keyName)_saved") }
+
+    /// When it was pasted or typed (ms since 1970); 0: not known.
+    static func keyAt(_ place: LivePlace) -> Double { (get("live/\(place.keyName)_at") as? NSNumber)?.doubleValue ?? 0 }
+
     // ---- the secrets: the iOS keychain
 
     /// Where the keys are kept, in the words of the desktop's settings page ("Kept in %1").
@@ -101,15 +135,15 @@ enum LiveSettings {
 
     /// The keychain's name for a secret of the pages ("stream-key-twitch" -> "live-stream-key-twitch").
     private static func account(_ name: String) -> String? {
-        switch name {
-        case "stream-key-twitch": return "live-stream-key-twitch"
-        case "stream-key-custom": return "live-stream-key-custom"
-        case "twitch": return "twitch-login"
-        default: return nil
-        }
+        if LivePlaces.isKeyName(name) { return "live-" + name }
+        return name == "twitch" ? "twitch-login" : nil
     }
 
-    /// Keeps a secret ("" removes it) and notes whether one is saved. False if the keychain refused it.
+    /// Stream keys the keychain refused: kept until the app quits, as the desktop does (with `lock`).
+    private static var inMemory: [String: String] = [:]
+
+    /// Keeps a secret ("" removes it) and notes whether one is saved, and when. False if the keychain refused it: a
+    /// stream key is kept until the app quits then. A place of the running stream connects with its new key (LiveStream).
     @discardableResult
     static func saveSecret(_ name: String, _ value: String) -> Bool {
         guard let account = account(name) else { return false }
@@ -125,12 +159,22 @@ enum LiveSettings {
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             ok = SecItemAdd(add as CFDictionary, nil) == errSecSuccess
         }
-        set("live/\(name)_saved", !trimmed.isEmpty && ok)
+        let key = LivePlaces.isKeyName(name) && !trimmed.isEmpty
+        lock.lock()
+        inMemory[account] = key && !ok ? trimmed : nil
+        lock.unlock()
+        if key { set("live/\(name)_at", Int(Date().timeIntervalSince1970 * 1000)) }
+        set("live/\(name)_saved", !trimmed.isEmpty && (ok || key))
+        if key { DispatchQueue.main.async { LiveStream.shared.keyChanged(name) } }
         return ok
     }
 
     static func secret(_ name: String) -> String {
         guard let account = account(name) else { return "" }
+        lock.lock()
+        let kept = inMemory[account]
+        lock.unlock()
+        if let kept { return kept }
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: "ControlTogether",
                                     kSecAttrAccount as String: account,

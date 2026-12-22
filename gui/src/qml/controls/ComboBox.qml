@@ -4,6 +4,8 @@ import QtQuick.Controls.Material
 
 ComboBox {
     id: control
+    // Its own: in a popup or a window of its own nothing hands the page's dark theme down (dark text on dark)
+    Material.theme: Material.Dark
     property bool firstInFocusChain: false
     property bool lastInFocusChain: false
     implicitContentWidthPolicy: ComboBox.WidestText

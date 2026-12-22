@@ -26,6 +26,8 @@ struct H264Encoder
 	AVBufferRef *device = nullptr;
 	bool planar = false;
 	std::string name;
+	/** The next picture is a full one (a place that just connected starts with it), then false again. */
+	bool key_next = false;
 
 	/**
 	 * Opens the first that works; `only` names one to use, empty for any. False if there is none: `tried`

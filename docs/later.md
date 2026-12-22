@@ -2,6 +2,38 @@
 
 Ideas that are agreed on but not scheduled yet.
 
+## An upright overlay for OBS
+
+Wanted on 2026-12-21. The app streams an upright picture of its own since 1.4.3 (`docs/live-streaming.md`): the
+people with their webcams and controllers, the viewer queue's card, the stream scenes and the alerts, kept out of
+what TikTok and YouTube lay over a stream. Who streams with OBS gets the wide pages only (`gui/res/overlay`). What it
+would be: the same pages standing upright, 1080 x 1920, at addresses of their own for a vertical canvas in OBS
+(the Aitum Vertical plugin), with
+
+- the display (`/`), the scenes (`/scene`) and the alerts (`/alerts`) upright, laid out by the shared
+  `web/js/live/uprightlayout.js`, and the looks' upright spots;
+- the same switches as the app's upright picture (layout, webcams, controllers, queue, alerts), entrances and emotes
+  too, and arrange mode;
+- both canvases changing scenes at the same moment, as they do in the app.
+
+## Web pages in the stream (browser sources), and alerts for what happens on TikTok
+
+Wanted on 2026-12-21: add any overlay that is a web page to the stream without OBS, on the wide picture, the upright one
+or both, at a place and a size of one's own, with its sound. That also brings TikTok's alerts: TikTok has no official way
+to read a live's events, but programs such as TikNova (<https://github.com/Crypto90/TikNova>, also from GamerNova.net)
+do that on the streamer's own computer and serve their alerts, goals, chat and games as web pages.
+
+- **What draws them:** the apps for macOS and Linux have Qt WebEngine already (for the PSN login), as an item that can
+  stand in the stream's own scenes (`StreamView.qml`'s live overlay, `UprightStage.qml`) on a clear ground. The app for
+  Windows has none (it is built with MinGW): WebView2, which Windows brings, drawn outside the screen and captured, needs
+  a try first. In the phones' apps a page can stand in `live.html` itself.
+- **Its sound** goes into the stream of the pictures it shows on, as an alert's does.
+- **TikNova by itself:** it answers only its own computer, so for the apps on computers: ask it for its overlays and
+  offer them as a list to tick, instead of copying addresses. It would need a small answer of its own with their names,
+  addresses and sizes; its event feed (`/events`) is there already.
+- **Care:** a page gets no way into the app (a profile of its own, no local files, no downloads, no windows), it is
+  drawn at 30 frames a second at most, and it is off while no stream and no preview needs it.
+
 ## Joining without opening router ports
 
 Hole punching through a meeting point is done (version 0.1.3,

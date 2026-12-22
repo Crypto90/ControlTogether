@@ -24,6 +24,17 @@ Item {
     width: 1920
     height: 1080
 
+    /** On the upright picture of the stream: its alerts, not the wide one's. */
+    property bool upright: false
+    /** On the streamer's own screen: whichever picture it is on (the wide one's first, where both have one). */
+    property bool anywhere: false
+    readonly property var source: Chiaki.alerts
+    readonly property bool second: upright || (anywhere && !!source && !source.current.kind && !!source.currentUpright.kind)
+    readonly property var current: !source ? ({}) : second ? source.currentUpright : source.current
+    readonly property real timeLeft: !source ? 0 : second ? source.leftUpright : source.left
+    readonly property int waitingCount: !source ? 0 : second ? source.waitingUpright : source.waiting
+    readonly property var coming: !source ? [] : second ? source.nextUpright : source.next
+
     /** The alert drawn: the one up, or the one going. A new one comes once it has gone. */
     property var a: ({})
     property var waitingAlert: null
@@ -36,6 +47,10 @@ Item {
     /** False: holds still at `clock`, as set from outside (for still pictures of a moment). */
     property bool moving: true
     readonly property bool up: !!a.kind
+    /** The card as it is drawn, for who places it elsewhere than on a wide picture (UprightStage.qml). */
+    readonly property real cardWidth: card.width * (engine ? big : 1)
+    readonly property real cardHeight: card.height * (engine ? big : 1)
+    readonly property real cardTop: card.y
 
     /** How the cards look and move: the look's, or the app's own (LiveAlerts style). */
     readonly property var style: Chiaki.alerts ? (Chiaki.alerts.style || ({})) : ({})
@@ -147,20 +162,15 @@ Item {
     }
     onClockChanged: if (!moving) advance()
 
-    Connections {
-        target: Chiaki.alerts
-        function onCurrentChanged() {
-            root.receive(Chiaki.alerts.current);
-        }
-    }
-    Component.onCompleted: receive(Chiaki.alerts ? Chiaki.alerts.current : ({}))
+    onCurrentChanged: receive(current)
+    Component.onCompleted: receive(current)
 
     /** Nothing moves any more (the app's own sparkles, the card up): the clock rests until something changes. */
     readonly property bool still: phase === "in" && !M.skinMoves(style, a) && M.still(entrance, particleKind, clock - phaseAt, speed, mainLength)
 
     // ---- a look's skin (AlertMotion.js, skinLayout()): the card drawn from primitives at their places
     readonly property bool engine: up && !!(style.skin && style.skin.on)
-    readonly property var lay: engine ? M.skinLayout(a, style, Chiaki.alerts ? Chiaki.alerts.waiting : 0, Chiaki.alerts ? Chiaki.alerts.next : []) : null
+    readonly property var lay: engine ? M.skinLayout(a, style, waitingCount, coming) : null
     /** The big kinds of the skin are drawn larger, from the card's top edge; never past the alerts' 620 px. */
     readonly property real big: M.fitScale(style, a, lay ? lay.h : 0)
     readonly property var skin: style.skin || ({})
@@ -445,7 +455,7 @@ Item {
     component SkinBar: Item {
         id: sbar
         readonly property var it: parent ? parent.it : ({})
-        readonly property real remaining: Chiaki.alerts && root.phase !== "out" ? Chiaki.alerts.left : 0
+        readonly property real remaining: root.phase !== "out" ? root.timeLeft : 0
         readonly property bool parts: it.style === "dots" || it.style === "segments"
         readonly property int n: it.style === "dots" ? 12 : 10
         readonly property real gap: it.style === "dots" ? (it.w - n * it.h) / (n - 1) : 6
@@ -1273,7 +1283,7 @@ Item {
                     radius: 3
                     color: Qt.rgba(1, 1, 1, 0.08)
                     Rectangle {
-                        width: parent.width * (Chiaki.alerts && root.phase !== "out" ? Chiaki.alerts.left : 0)
+                        width: parent.width * (root.phase !== "out" ? root.timeLeft : 0)
                         height: 5
                         radius: 3
                         gradient: Gradient {
@@ -1288,7 +1298,7 @@ Item {
 
         // More waiting: their initials (or emblems), and how many
         Rectangle {
-            visible: (Chiaki.alerts ? Chiaki.alerts.waiting : 0) > 0 && !root.engine
+            visible: root.waitingCount > 0 && !root.engine
             anchors.horizontalCenter: parent.horizontalCenter
             y: card.height + 18
             height: 46
@@ -1308,7 +1318,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: -10
                     Repeater {
-                        model: Chiaki.alerts ? Chiaki.alerts.next : []
+                        model: root.coming
                         Rectangle {
                             required property var modelData
                             width: 30
@@ -1342,7 +1352,7 @@ Item {
                     font.weight: Font.Bold
                     color: root.moreInk
                     text: {
-                        const n = Chiaki.alerts ? Chiaki.alerts.waiting : 0;
+                        const n = root.waitingCount;
                         return n === 1 ? qsTr("1 more coming up") : qsTr("%1 more coming up").arg(n);
                     }
                 }

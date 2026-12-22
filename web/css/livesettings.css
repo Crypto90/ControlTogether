@@ -61,6 +61,37 @@
   box-sizing: border-box;
 }
 
+/* A key and a number look like every other field (css/style.css knows text, search and choices) */
+.live-settings .live-field:is([type="password"], [type="number"]) {
+  min-width: 0;
+  height: var(--touch);
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-field);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  outline: none;
+}
+
+.live-settings .live-field:is([type="password"], [type="number"]):focus {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+
+.live-settings .live-field:is([type="password"], [type="number"])::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
+}
+
+/* On a phone a switch stays beside its words */
+.live-settings .set-row {
+  --text-min: 170px;
+}
+
 .live-field.wide {
   width: min(420px, 100%);
 }
@@ -183,4 +214,500 @@
 .live-files .set-row b {
   font-weight: 600;
   word-break: break-all;
+}
+
+/* ---- Live streaming: the places it goes to (js/live/streamingpage.js, the desktop's LivePlace.qml) */
+.live-note.above {
+  padding: 0 4px 10px;
+}
+
+.live-places {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.live-place {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.live-place.open {
+  border-color: rgba(167, 123, 255, 0.55);
+}
+
+.live-place-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: 18px;
+}
+
+.live-place-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 68px;
+  padding: 10px 6px 10px 18px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.live-place-head:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.live-place-head:focus-visible,
+.live-add-one:focus-visible,
+.upright-layout:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.live-places + .pill {
+  align-self: flex-start;
+}
+
+/* The picture's shape, wide or upright; filled while the place is on */
+.live-place-shape {
+  flex: none;
+  box-sizing: border-box;
+  width: 32px;
+  height: 18px;
+  border: 2px solid var(--text-dim);
+  border-radius: 4px;
+}
+
+.live-place-shape.upright {
+  width: 18px;
+  height: 32px;
+  margin: 0 7px;
+}
+
+.live-place-shape.on {
+  border-color: #a77bff;
+  background: rgba(140, 82, 255, 0.35);
+}
+
+.live-place-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.live-place-words b {
+  font-size: 15px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-place-words small {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.live-place-words small.good {
+  color: #34d399;
+}
+
+.live-place-words small.wait,
+.live-place-note {
+  color: #fbbf24;
+}
+
+.live-place-chevron {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: -4px 8px 0 0;
+  border: solid var(--text-dim);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.live-place.open .live-place-chevron {
+  margin-top: 4px;
+  transform: rotate(-135deg);
+}
+
+.live-place-open {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding-bottom: 16px;
+}
+
+.live-place-open[hidden],
+.live-add[hidden],
+.live-upload[hidden],
+.live-place-links[hidden],
+.live-place-note[hidden] {
+  display: none;
+}
+
+.live-place-note {
+  margin: 0;
+  padding: 0 18px 10px;
+  font-size: 12.5px;
+}
+
+/* TikTok, step by step (js/live/tiktoksetup.js) */
+.tiktok-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 14px;
+  padding: 16px;
+  border: 1px solid rgba(167, 123, 255, 0.3);
+  border-radius: 16px;
+  background: rgba(140, 82, 255, 0.08);
+}
+
+.tiktok-setup h4 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.tiktok-setup p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.tiktok-setup > h4 + p {
+  margin-top: -8px;
+}
+
+.tiktok-setup b {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.tiktok-setup [hidden] {
+  display: none;
+}
+
+.tiktok-step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.tiktok-mark {
+  align-self: start;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(140, 82, 255, 0.28);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.tiktok-mark.done {
+  background: rgba(52, 211, 153, 0.18);
+}
+
+.tiktok-mark.done::before,
+.tiktok-got span::before {
+  content: '';
+  width: 11px;
+  height: 6px;
+  margin-top: -4px;
+  border: solid var(--good);
+  border-width: 0 0 2.5px 2.5px;
+  transform: rotate(-45deg);
+}
+
+.tiktok-got {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: -6px 0 0 40px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.tiktok-got span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tiktok-got span:not(.there)::before {
+  width: 7px;
+  height: 7px;
+  margin: 0 2px;
+  border: 2px solid var(--text-dim);
+  border-radius: 50%;
+  transform: none;
+}
+
+.tiktok-got .there {
+  color: var(--good);
+}
+
+.tiktok-setup .live-place-note {
+  margin: -6px 0 0 40px;
+  padding: 0;
+  color: var(--wait);
+}
+
+.tiktok-more {
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tiktok-more b {
+  font-size: 13px;
+}
+
+.tiktok-more .pill {
+  margin-top: 10px;
+}
+
+@media (max-width: 520px) {
+  .tiktok-step {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+
+  .tiktok-step .pill {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 6px;
+  }
+}
+
+.live-place-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 0 18px 10px;
+}
+
+.live-place-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px 16px;
+  padding: 6px 18px 0;
+}
+
+.live-place-foot p {
+  flex: 1 1 220px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
+.live-add {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.live-add-one {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.live-add-one:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.live-add-one b {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.live-add-one small,
+.live-upload small {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.live-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 12px;
+  padding: 14px 18px;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: 16px;
+  background: rgba(52, 211, 153, 0.08);
+}
+
+.live-upload b {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+/* ---- the upright picture (the desktop's UprightPicture.qml): a phone that shows it, its layouts, its options */
+.upright-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 16px 20px;
+}
+
+.upright-phone {
+  flex: none;
+  width: 250px;
+}
+
+.upright-phone .live-note {
+  text-align: center;
+}
+
+.upright-options {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.upright-layouts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.upright-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 12px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.upright-layout:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.upright-layout.chosen {
+  border-color: #a77bff;
+  background: rgba(140, 82, 255, 0.2);
+}
+
+.upright-layout b {
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.upright-layout small {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-dim);
+}
+
+.upright-preview {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #000000;
+}
+
+.upright-preview.small {
+  border-radius: 7px;
+}
+
+.upright-preview::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.upright-preview-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1080px;
+  height: 1920px;
+  transform-origin: 0 0;
+}
+
+.upright-preview-around {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(40px);
+  opacity: 0.45;
+}
+
+.upright-preview-around[hidden] {
+  display: none;
+}
+
+.upright-preview-game {
+  position: absolute;
+  overflow: hidden;
+}
+
+.upright-preview-game img {
+  position: absolute;
+  max-width: none;
+}
+
+.upright-preview-game.draggable {
+  cursor: grab;
+}
+
+.upright-preview-game.draggable:active {
+  cursor: grabbing;
+}
+
+.upright-preview .uhud,
+.upright-preview-shade {
+  pointer-events: none;
+}
+
+.upright-preview-shade {
+  position: absolute;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.17) 0 16px, transparent 16px 40px), rgba(8, 6, 20, 0.3);
 }

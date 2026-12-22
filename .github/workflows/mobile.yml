@@ -257,6 +257,8 @@ jobs:
           zip -qry "../../dist/$ipa" Payload
           ( cd ../../dist && shasum -a 256 "$ipa" > "$ipa.sha256" && cat "$ipa.sha256" )
           ls -la ../../dist
+      - name: Going live, the places' rules and the two pictures
+        run: bash mobile/ios/scripts/live-check.sh
       - name: The app on an iPhone in the simulator, and its pictures
         # Not for a release: its files are the IPA and its .sha256 alone
         if: ${{ !inputs.release }}
@@ -433,7 +435,7 @@ jobs:
           # Join and Host in two columns
           scripts/join-host-pictures.sh "$ipad" ipad
           # The start page in its wide steps, Friends as the desktop's side panel, a question and the pages over it
-          for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro" "--page support" "--page gamenight"; do
+          for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro" "--page support" "--page gamenight" "--page golive"; do
             xcrun simctl launch "$ipad" net.gamernova.controltogether $args
             sleep 8
             xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"
@@ -645,16 +647,9 @@ jobs:
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20
             adb exec-out screencap -p > dist/android-playing.png
-            # Going live from the session (the tests' way in: no key is kept): the stream to FFmpeg on this
-            # machine, which keeps what it gets; checked and decoded after the emulator is done
-            (timeout 150 ffmpeg -v error -y -listen 1 -i rtmp://0.0.0.0:19350/app/ctkey -c copy dist/android-live.flv > dist/android-live-ffmpeg.txt 2>&1 &)
-            sleep 2
-            adb shell am start -n net.gamernova.controltogether/.MainActivity --es live_test rtmp://10.0.2.2:19350/app/ctkey --ei live_seconds 15
-            sleep 12
-            adb exec-out screencap -p > dist/android-live.png
-            for i in $(seq 1 40); do adb logcat -d -s ControlTogether:* | grep -q "live: the test ends" && break; sleep 1; done
-            sleep 4
-            adb logcat -d -s ControlTogether:* | grep -E "live" | tee dist/android-live-log.txt || true
+            # Going live from the session to two places at once, the wide and the upright picture: FFmpeg on this
+            # machine keeps both, and each is checked and decoded
+            bash mobile/android/scripts/live-check.sh
             # A second screen, as on a dual-screen handheld (the AYN Thor): the game on one, its companion on the other
             adb shell settings put global overlay_display_devices 720x480/240
             sleep 10
@@ -707,26 +702,6 @@ jobs:
             grep -q "renderer: drawing the picture" dist/android-log-render-linear.txt
             ! grep -q "renderer: it failed" dist/android-log-render-hq.txt dist/android-log-render-linear.txt
             bash mobile/android/scripts/render-check.sh dist/android-render-fast.png dist/android-render-hq.png dist/android-render-linear.png > dist/android-render-check.txt 2>&1; s=$?; cat dist/android-render-check.txt; exit $s
-      - name: The stream the emulator sent, decoded back
-        run: |
-          for i in $(seq 1 30); do pgrep -f "listen 1 -i rtmp://0.0.0.0:19350" > /dev/null || break; sleep 1; done
-          cat dist/android-live-ffmpeg.txt || true
-          ffprobe -v error -show_entries stream=codec_name,profile,width,height,sample_rate,channels \
-            -show_entries format=duration -of default=nw=1 dist/android-live.flv | tee dist/android-live-probe.txt
-          grep -q '^codec_name=h264' dist/android-live-probe.txt
-          grep -q '^codec_name=aac' dist/android-live-probe.txt
-          grep -q '^width=1280' dist/android-live-probe.txt
-          awk -F= '/^duration=/ { if ($2 + 0 < 8.0) { print "too short: " $2; exit 1 } }' dist/android-live-probe.txt
-          # The pictures' times as sent: each later than the one before (the emulator's software encoder
-          # makes few of them, 54 to 210 in 15 s, at uneven times), and enough of them
-          ffprobe -v error -select_streams v -show_entries packet=dts -of csv=p=0 dist/android-live.flv > dist/android-live-times.txt
-          awk 'NR > 1 && $1 + 0 <= last + 0 { print "picture " NR " not later: " $1 " after " last; bad = 1 } { last = $1 } END { print NR " pictures"; if (bad || NR < 20) exit 1 }' dist/android-live-times.txt
-          # Decoded in FLV's own time base, milliseconds (FFmpeg's guessed frame rate would fold uneven pictures together)
-          ffmpeg -v error -i dist/android-live.flv -enc_time_base 1:1000 -f null - 2> dist/android-live-decode.txt || true
-          cat dist/android-live-decode.txt
-          test ! -s dist/android-live-decode.txt
-          # A picture from the middle of the stream, to look at
-          ffmpeg -v error -ss 6 -i dist/android-live.flv -frames:v 1 dist/android-live-frame.png || true
       - name: What the host saw
         if: always()
         run: |

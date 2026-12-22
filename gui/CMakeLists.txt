@@ -139,6 +139,10 @@ set(SOURCE_FILES
 	src/cliprender.cpp
 	include/livestream.h
 	src/livestream.cpp
+	include/livepreview.h
+	src/livepreview.cpp
+	include/uprightpicture.h
+	src/uprightpicture.cpp
 	include/smallerpicture.h
 	src/smallerpicture.cpp
 	src/qmlmainwindow_smaller.cpp
@@ -648,6 +652,20 @@ if(COPLAY_ENABLE_TESTS)
 	target_compile_definitions(cliprender-test PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/test/fixtures")
 	target_link_libraries(cliprender-test coplay FFMPEG::avcodec FFMPEG::avformat FFMPEG::avutil Qt::Core Qt::Gui Qt::Qml Qt::Svg)
 	set_target_properties(cliprender-test PROPERTIES AUTORCC ON)
+	# Going live to several places (test/livestream.cpp), against RTMP servers of its own in the same process
+	add_executable(livestream-test "${CMAKE_SOURCE_DIR}/test/livestream.cpp" include/livestream.h src/livestream.cpp
+		include/h264encoder.h src/h264encoder.cpp)
+	target_include_directories(livestream-test PRIVATE include)
+	target_link_libraries(livestream-test FFMPEG::avcodec FFMPEG::avformat FFMPEG::avutil Qt::Core)
+	# The game in the stream's upright picture (test/uprightpicture.cpp), drawn on a graphics card; skipped without one
+	add_executable(uprightpicture-test "${CMAKE_SOURCE_DIR}/test/uprightpicture.cpp" include/uprightpicture.h src/uprightpicture.cpp)
+	target_include_directories(uprightpicture-test PRIVATE include)
+	target_link_libraries(uprightpicture-test PkgConfig::LIBPLACEBO)
+	set_target_properties(uprightpicture-test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+	# What the preview windows show of it (test/livepreview.cpp)
+	add_executable(livepreview-test "${CMAKE_SOURCE_DIR}/test/livepreview.cpp" include/livepreview.h src/livepreview.cpp)
+	target_include_directories(livepreview-test PRIVATE include)
+	target_link_libraries(livepreview-test Qt::Core Qt::Gui Qt::Quick)
 	# Clips in the app (test/clips.cpp), with stand-ins for the settings and the session (test/clips/): keeping one,
 	# the kept ones, cutting, its choices, its video, in Qt's own test folders
 	add_executable(clips-test "${CMAKE_SOURCE_DIR}/test/clips.cpp" "${CMAKE_SOURCE_DIR}/test/clips/streamsession.h"

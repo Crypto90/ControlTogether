@@ -215,6 +215,14 @@ QVariantMap TypefaceStyle(const QJsonValue &typeface)
 	return t;
 }
 
+QVariantMap UprightSpot(const QJsonValue &upright)
+{
+	const QJsonObject o = upright.toObject();
+	if(!o.value("x").isDouble())
+		return {};
+	return { { "x", Number(o, "x", 0.73, 0, 1) }, { "top", o.value("top").toBool(false) } };
+}
+
 QVariantMap SkinStyle(const QJsonValue &skin)
 {
 	const QJsonObject o = skin.toObject();
@@ -484,6 +492,7 @@ bool Read(const QByteArray &bytes, Pack &out, QString *error)
 	// The face on the scenes' headings: likewise never a reason to refuse a pack
 	if(o.value(QStringLiteral("typeface")).isObject())
 		p.typeface = TypefaceStyle(o.value(QStringLiteral("typeface")));
+	p.upright = UprightSpot(o.value(QStringLiteral("upright")));
 
 	const QJsonObject files = o.value(QStringLiteral("files")).toObject();
 	for(auto it = files.constBegin(); it != files.constEnd(); ++it)
@@ -575,6 +584,8 @@ bool Install(const QString &folder, const Pack &pack, QString *error)
 		meta[QStringLiteral("licence")] = pack.licence;
 	if(!pack.typeface.isEmpty())
 		meta[QStringLiteral("typeface")] = QJsonObject::fromVariantMap(pack.typeface);
+	if(!pack.upright.isEmpty())
+		meta[QStringLiteral("upright")] = QJsonObject::fromVariantMap(pack.upright);
 	bool ok = Write(dir + QStringLiteral("/pack.json"), QJsonDocument(meta).toJson(QJsonDocument::Compact));
 	for(auto it = pack.files.constBegin(); ok && it != pack.files.constEnd(); ++it)
 		ok = FileNames().contains(it.key()) && Write(dir + QLatin1Char('/') + it.key(), it.value());
@@ -652,6 +663,7 @@ static QVariantMap Entry(const QString &dir)
 	// Whom it was handed to, for FromMembership(); never shown
 	m[QStringLiteral("licensee")] = Licensee(o.value(QStringLiteral("licensee")));
 	m[QStringLiteral("typeface")] = TypefaceStyle(o.value(QStringLiteral("typeface")));
+	m[QStringLiteral("upright")] = UprightSpot(o.value(QStringLiteral("upright")));
 	// The alerts' skin: its files where they are, and the size of the pictures that need it
 	QVariantMap skin;
 	auto put = [&skin, &dir](const char *key, const QString &name) {

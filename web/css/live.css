@@ -58,3 +58,35 @@ body.live-stage {
 .live-root [hidden] {
   display: none !important;
 }
+
+.live-alerts {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---------------------------------------------------------------- the upright picture, 1080 x 1920 (js/live/uprighthud.js) */
+
+.live-root.upright {
+  width: 1080px;
+  height: 1920px;
+}
+
+.live-root.upright .live-hud-canvas,
+.live-root.upright #twitch,
+.live-root:not(.upright) #uhud {
+  display: none;
+}
+
+.live-root.upright #scene {
+  width: 1080px;
+  height: 1920px;
+}
+
+/* From the top of the game down: a card slides in from behind that edge, not over the faces */
+.live-root.upright .live-alerts {
+  overflow: hidden;
+}
+
+.live-root.upright #alerts {
+  transform-origin: 0 0;
+}

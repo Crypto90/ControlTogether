@@ -411,6 +411,10 @@ export class LiveScenes {
     face.on = !!(look && look.font && face.scenes);
     face.url = face.on ? `/look/${look.id}/${look.font}` : '';
     theme.typeface = face;
+    // Which part of its picture stands in the upright one: the pack's own word, or, for one from before packs said it,
+    // the project's list (kept by js/live/lookstore.js)
+    const spots = this.values('looks/upright');
+    theme.upright = (look && (look.upright || (spots && spots[look.id]))) || {};
     d.theme = theme;
     this.data = d;
     const json = JSON.stringify(d);

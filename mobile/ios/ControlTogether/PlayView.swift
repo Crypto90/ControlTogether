@@ -375,7 +375,7 @@ struct PlayView: View {
                 GoLivePill()
                 ClipPill { menu = false }
             },
-            below: { LiveProblem() },
+            below: { LivePanel() },
             panel: { guestPanel },
             dock: { guestDock })
     }

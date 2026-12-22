@@ -113,6 +113,9 @@ bool H264Encoder::Open(int width, int height, int fps, int kbps, int key_every, 
 
 		AVDictionary *opts = nullptr;
 		av_dict_parse_string(&opts, choice.options, "=", ":", 0);
+		// A picture asked for as a full one (key_next) is one to start from, where the encoder makes a difference
+		av_opt_set(ctx->priv_data, "forced-idr", "1", 0);
+		av_opt_set(ctx->priv_data, "forced_idr", "1", 0);
 		int err = avcodec_open2(ctx, codec, &opts);
 		av_dict_free(&opts);
 		if(err < 0)
@@ -153,6 +156,8 @@ bool H264Encoder::Open(int width, int height, int fps, int kbps, int key_every, 
 int H264Encoder::Send(int64_t pts)
 {
 	frame->pts = pts;
+	frame->pict_type = key_next ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
+	key_next = false;
 	if(!device)
 		return avcodec_send_frame(context, frame);
 	AVFrame *hw = av_frame_alloc();
@@ -162,6 +167,7 @@ int H264Encoder::Send(int64_t pts)
 		return AVERROR(ENOBUFS);
 	}
 	hw->pts = pts;
+	hw->pict_type = frame->pict_type;
 	const int err = avcodec_send_frame(context, hw);
 	av_frame_free(&hw);
 	return err;

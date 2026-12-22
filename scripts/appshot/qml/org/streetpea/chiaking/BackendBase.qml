@@ -40,6 +40,7 @@ QtObject {
     property bool autoConnect: false
     property bool coplayJoining: false
     property bool coplayJoinWaiting: false
+    property var coplayQueue: ({})
     property bool reconnecting: false
     property string reconnectStatus: ""
     property string chiakiVersion: ""
@@ -102,6 +103,8 @@ QtObject {
     function openLocalNetworkSettings() { return undefined; }
     function skipUpdate() { return undefined; }
     function joinCoPlay() { return undefined; }
+    function coplayQueueLeave() { return undefined; }
+    function playTurnSound() { return undefined; }
     function cancelReconnect() { return undefined; }
     function sessionGoHome() { return undefined; }
     function enterPin() { return undefined; }

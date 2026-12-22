@@ -13,6 +13,7 @@
 #include "liveentrances.h"
 #include "gamenight.h"
 #include "clips.h"
+#include "livepreview.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -513,6 +514,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
     qmlRegisterUncreatableType<ClipEditor>(uri, 1, 0, "ClipEditor", {});
     qmlRegisterType<ClipView>(uri, 1, 0, "ClipView");
+    qmlRegisterType<LivePreviewView>(uri, 1, 0, "LivePreviewView");
 
     startupmarks::Mark("the backend begun");
     live_controller = new LiveController(settings, this);
@@ -564,6 +566,10 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
         live_entrances->refresh();
     });
     live_alerts = new LiveAlerts(settings, live_scenes, this);
+    // Which picture of the stream an alert shows on matters once there is an upright one
+    auto alerts_upright = [this]() { live_alerts->SetUpright(live_controller->knowsUpright()); };
+    connect(live_controller, &LiveController::placesChanged, live_alerts, alerts_upright);
+    alerts_upright();
     live_alerts->SetEmotes(live_emotes);
     live_alerts->SetEntrances(live_entrances);
     connect(twitch, &TwitchClient::Event, live_alerts, &LiveAlerts::OnTwitchEvent);

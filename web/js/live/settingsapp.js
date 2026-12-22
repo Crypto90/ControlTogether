@@ -12,6 +12,8 @@
 import { http, on, pick, post } from './bridge.js';
 import { LiveSettings } from './store.js';
 import { KIND_NAMES, LiveAlerts } from './alerts.js';
+import { readPlaces } from './places.js';
+import { pasteAnswered, streamingPage as makeStreamingPage } from './streamingpage.js';
 import { ELEMENTS, TwitchElements } from './elements.js';
 import { EVENT_NAMES, TwitchClient } from './twitch.js';
 import { INPUTS, TRIGGERS, ViewerActions } from './actions.js';
@@ -29,12 +31,6 @@ const values = settings.get;
 const set = settings.set;
 let status = { state: 'off' };
 let ready = false;
-
-const QUALITIES = [['720p30', '720p, 30 frames a second', 3000], ['720p60', '720p, 60 frames a second', 4500],
-  ['1080p30', '1080p, 30 frames a second', 4500], ['1080p60', '1080p, 60 frames a second', 6000]];
-const defaultKbps = () => (QUALITIES.find((q) => q[0] === values('live/quality')) || QUALITIES[0])[2];
-const custom = () => values('live/service') === 'custom';
-const isLive = () => ['connecting', 'live', 'reconnecting'].includes(status.state);
 
 /** What changes on the page: each part says how it shows the settings now. */
 let refreshers = [];
@@ -147,7 +143,7 @@ const previews = { alerts: null, twitch: null };
 const hubListeners = { alerts: new Set() };
 const alerts = new LiveAlerts({
   values,
-  onPage: (json) => { for (const fn of hubListeners.alerts) fn('alert', json); },
+  onPage: () => { for (const fn of hubListeners.alerts) fn('alert', JSON.stringify(alerts.page())); },
   onSound: (s) => post({ type: 'sound', src: s.src, volume: s.volume, here: true, stream: false }),
 });
 const elements = new TwitchElements({ values, set, look: () => hudStyle() });
@@ -208,120 +204,13 @@ function testAlert(kind) {
   post({ type: 'alert-test', kind });
 }
 
-// ------------------------------------------------------------------ Live streaming
+// ------------------------------------------------------------------ Live streaming (js/live/streamingpage.js)
 
-function streamingPage() {
-  const where = [];
-  const service = segmented('Service', ['Twitch', 'Other service'], custom() ? 1 : 0, (i) => set('live/service', i === 1 ? 'custom' : 'twitch'));
-  const serviceRow = row({ title: 'Service', controls: [service] });
-  bind(() => {
-    service.set(custom() ? 1 : 0);
-    serviceRow.setSubtitle(custom() ? 'Any service that takes RTMP or RTMPS: YouTube, Kick, your own server.'
-      : 'Twitch picks its nearest server, and the stream goes there encrypted (RTMPS).');
-  });
-  where.push(serviceRow);
-  const server = textField('Server address', values('live/server'), 'rtmps://…', (v) => set('live/server', v.trim()));
-  const serverRow = row({ title: 'Server address', subtitle: 'As your service shows it, starting with rtmp:// or rtmps://.', controls: [server] });
-  bind(() => {
-    serverRow.hidden = !custom();
-    if (document.activeElement !== server) server.value = values('live/server') || '';
-  });
-  where.push(serverRow);
-  const keyName = () => (custom() ? 'stream-key-custom' : 'stream-key-twitch');
-  const saved = () => !!values(`live/${keyName()}_saved`);
-  const keyBadge = badge('', '');
-  const remove = pill('ghost', 'Remove', '', () => post({ type: 'secret', name: keyName(), value: '' }));
-  const openTwitch = pill('ghost', 'Open Twitch', '', () => post({ type: 'open', url: 'https://dashboard.twitch.tv/settings/stream' }));
-  const key = textField('Stream key', '', '', () => {}, 'password');
-  const save = pill('primary', 'Save', '', () => {
-    const k = key.value.trim();
-    if (!k) return;
-    post({ type: 'secret', name: keyName(), value: k });
-    key.value = '';
-  });
-  const keyRow = row({ title: 'Stream key', controls: [keyBadge, remove, openTwitch, key, save] });
-  bind(() => {
-    const where2 = status.keyStore ? `Kept in ${status.keyStore}, never in the settings file.`
-      : 'This device has no password store the app can use: the key is kept until the app quits.';
-    keyRow.setSubtitle(custom() ? `If your service gives you one; else leave it empty. ${where2}`
-      : `On Twitch: Creator Dashboard → Settings → Stream. ${where2}`);
-    keyBadge.textContent = saved() ? 'Saved' : 'Not saved yet';
-    keyBadge.className = `badge dot ${saved() ? 'good' : 'wait'}`;
-    remove.hidden = !saved();
-    openTwitch.hidden = custom();
-    key.placeholder = saved() ? 'Paste a new key to replace it' : 'Paste your stream key';
-  });
-  where.push(keyRow);
-
-  const quality = choice('Picture', QUALITIES.map((q) => [q[0], q[1]]), values('live/quality'), (v) => set('live/quality', v));
-  bind(() => { quality.value = values('live/quality'); });
-  const kbps = slider('Bitrate', { min: 1000, max: 9000, step: 250, width: 190, valueWidth: 86, value: defaultKbps(),
-    format: (v) => `${Math.round(v)} kbit/s` }, (v) => set('live/video_kbps', Math.round(v)));
-  const byDefault = button('live-link', 'Default', () => set('live/video_kbps', 0));
-  const kbpsRow = row({ title: 'Bitrate', controls: [kbps, byDefault] });
-  bind(() => {
-    const own = (Number(values('live/video_kbps')) || 0) > 0;
-    if (document.activeElement !== kbps.querySelector('input')) kbps.set(own ? Number(values('live/video_kbps')) : defaultKbps());
-    byDefault.hidden = !own;
-    kbpsRow.setSubtitle(own ? `Your own choice. What Twitch recommends for this picture: ${defaultKbps()} kbit/s.`
-      : 'What Twitch recommends for this picture. Keep it well below your upload speed.');
-  });
-  const qualityGroup = group('Quality', [
-    row({ title: 'Picture', subtitle: '720p at 30 frames a second suits most uploads; 1080p and 60 frames need more.', controls: [quality] }),
-    kbpsRow,
-  ]);
-  qualityGroup.append(el('p', 'set-note live-note', 'Changes here apply the next time you go live.'));
-
-  const voicesVolume = row({ title: 'Their volume in the stream', sub: true,
-    controls: [sliderOf('live/voices_level', 'Their volume in the stream', { min: 0, max: 200, step: 5, format: percent })] });
-  const micVolume = row({ title: 'My volume in the stream', sub: true,
-    controls: [sliderOf('live/mic_level', 'My volume in the stream', { min: 0, max: 200, step: 5, format: percent })] });
-  bind(() => {
-    voicesVolume.setEnabled(!!values('live/voices'));
-    micVolume.setEnabled(!!values('live/own_mic'));
-  });
-  const inStream = group('In the stream', [
-    row({ title: 'The display on the game picture', subtitle: 'Players, webcams and controllers, as arranged under Overlays.',
-      switch: switchOf('live/overlays', 'The display on the game picture') }),
-    row({ title: 'Game sound', subtitle: 'Whatever the volume on this device.',
-      controls: [sliderOf('live/game_level', 'Game sound', { min: 0, max: 200, step: 5, format: percent })] }),
-    row({ title: "The others' voices", subtitle: 'As you hear them in the voice chat.', switch: switchOf('live/voices', "The others' voices") }),
-    voicesVolume,
-    row({ title: 'My microphone', subtitle: 'What the others hear of you. Muted is muted in the stream too.',
-      switch: switchOf('live/own_mic', 'My microphone') }),
-    micVolume,
-  ]);
-  inStream.append(el('p', 'set-note live-note', 'The stream never shows the stream menu, the chat or invites. Players who asked to be left out of streams are not heard, and appear without name, picture or webcam.'));
-
-  const stop = pill('danger', 'Stop live', '', () => post({ type: 'stoplive' }));
-  const go = pill('primary', 'Go live', '', () => post({ type: 'golive' }));
-  const nowRow = row({ title: '', controls: [go, stop] });
-  const nowGroup = group('Right now', [nowRow]);
-  bind(() => {
-    const s = status;
-    nowGroup.hidden = !(isLive() || s.state === 'failed' || s.inSession);
-    const shownServer = custom() ? String(s.server || values('live/server') || '').replace(/^rtmps?:\/\//, '').split('/')[0] : 'Twitch';
-    nowRow.title_.textContent = s.state === 'live' ? `Live on ${shownServer}` : s.state === 'failed' ? 'Not live'
-      : isLive() ? 'Going live…' : 'Not live';
-    if (s.state === 'failed') nowRow.setSubtitle(s.error || '');
-    else if (isLive()) {
-      const parts = [];
-      if (s.encoder) parts.push(`Encoder: ${s.encoder}`);
-      parts.push(`${s.kbps || 0} kbit/s out`);
-      parts.push(`${s.dropped || 0} pictures left out`);
-      if (s.reconnects > 0) parts.push(s.reconnects === 1 ? 'connected again once' : `connected again ${s.reconnects} times`);
-      nowRow.setSubtitle(parts.join(' · '));
-    } else nowRow.setSubtitle('');
-    stop.hidden = !isLive();
-    go.hidden = isLive() || !s.inSession;
-  });
-
-  return {
-    title: 'Live streaming',
-    text: 'Stream what you see and hear to Twitch, straight from this device, without OBS. Host and guests each go live on their own; everybody in the session sees who is live.',
-    parts: [group('Where to', where), qualityGroup, inStream, nowGroup],
-  };
-}
+const streamingPage = () => makeStreamingPage({ values, set, post, bind, refresh, status: () => status, openPage, textField, choice, sliderOf, switchOf });
+on('pasted', (id, kind, note) => {
+  pasteAnswered(id, kind, note);
+  if (ready) refresh();
+});
 
 // ------------------------------------------------------------------ Twitch
 
@@ -501,9 +390,28 @@ function alertsPage() {
     dressed.setSubtitle(st.skin && st.skin.on ? 'The look of your stream scenes gives the alerts its card, type, icons and how they come and go, here and in OBS.'
       : 'The look of your stream scenes gives the alerts its colours, here and in OBS.');
   });
+  // Which picture of the stream an alert shows on: asked once a place takes the upright one (AlertsPage.qml)
+  const PICTURES = [['wide', 'Wide'], ['upright', 'Upright'], ['both', 'Both']];
+  const pictureNames = PICTURES.map((p) => p[1]);
+  const twoPictures = () => readPlaces(values).some((p) => p.shape === 'upright');
+  const pictureOf = (id) => Math.max(0, PICTURES.findIndex((p) => p[0] === values(`alerts/${id}_where`)));
+  const allPictures = segmented('Which picture alerts show on', pictureNames, 0, (i) => {
+    for (const k of KIND_NAMES) set(`alerts/${k.id}_where`, PICTURES[i][0]);
+  });
+  const allPicturesRow = row({ title: 'Which picture', controls: [allPictures] });
+  bind(() => {
+    const first = pictureOf(KIND_NAMES[0].id);
+    const shared = KIND_NAMES.every((k) => pictureOf(k.id) === first);
+    allPicturesRow.hidden = !twoPictures();
+    allPictures.set(shared ? first : -1);
+    allPicturesRow.setSubtitle(shared
+      ? 'Wide goes to Twitch and YouTube, upright to phones, as on TikTok. An alert is seen and heard only there. Each kind can have its own choice below.'
+      : 'Each kind has its own choice below. One here sets them all.');
+  });
   const showing = group('Showing them', [
     notConnected('Alerts come from your channel once you log in. Test works without it.'),
     dressed,
+    allPicturesRow,
     row({ title: 'On my screen too', subtitle: 'Besides your stream, the alerts show over the game here, with their sound.',
       switch: switchOf('alerts/on_screen', 'On my screen too') }),
     row({ title: 'Wait during Be right back', subtitle: 'While Be right back or Technical difficulties is on your stream, alerts wait and come after.',
@@ -511,7 +419,7 @@ function alertsPage() {
     row({ title: 'Hidden words', subtitle: 'Hidden in viewers\' names and messages, separated by commas.', controls: [blocked] }),
   ]);
   const chatRow = row({ title: 'Chat sound', controls: [
-    sliderOf('alerts/chat_volume', 'Volume of the chat sound', { min: 0, max: 100, step: 5, format: percent }, () => alerts.playSound('chat', true, false)),
+    sliderOf('alerts/chat_volume', 'Volume of the chat sound', { min: 0, max: 100, step: 5, format: percent }, () => alerts.playSound('chat', true, '')),
     switchOf('alerts/chat_sound', 'Chat sound')] });
   bind(() => {
     const look = (alerts.style && alerts.style.lookSounds) || [];
@@ -531,6 +439,12 @@ function alertsPage() {
   for (const k of KIND_NAMES) {
     const on = switchOf(`alerts/${k.id}_on`, k.name);
     kinds.push(row({ title: k.name, subtitle: k.what, controls: [pill('ghost', 'Test', '', () => testAlert(k.id)), on] }));
+    const picture = segmented(`Which picture ${k.name} shows on`, pictureNames, pictureOf(k.id), (i) => set(`alerts/${k.id}_where`, PICTURES[i][0]));
+    const pictureRow = row({ sub: true, title: 'Shows on', controls: [picture] });
+    bind(() => {
+      pictureRow.hidden = !twoPictures();
+      picture.set(pictureOf(k.id));
+    });
     const lookSound = () => ((alerts.style && alerts.style.lookSounds) || []).includes(k.id);
     const soundValue = () => {
       const v = String(values(`alerts/${k.id}_sound`) || 'app');
@@ -544,14 +458,14 @@ function alertsPage() {
       } else {
         set(`alerts/${k.id}_sound`, v);
       }
-      alerts.playSound(k.id, true, false);
+      alerts.playSound(k.id, true, '');
     });
     const volume = sliderOf(`alerts/${k.id}_volume`, `Volume of ${k.name}`, { min: 0, max: 100, step: 5, format: percent },
-      () => alerts.playSound(k.id, true, false));
+      () => alerts.playSound(k.id, true, ''));
     const soundRow = row({ sub: true, title: 'Sound', controls: [sound, volume] });
     const secondsRow = row({ sub: true, title: 'On screen for', controls: [sliderOf(`alerts/${k.id}_seconds`, `Time on screen of ${k.name}`,
       { min: 2, max: 20, step: 1, format: (v) => `${v} s` })] });
-    const parts = [soundRow, secondsRow];
+    const parts = [pictureRow, soundRow, secondsRow];
     let minRow = null;
     if (k.hasMin) {
       const f = numberField(k.minName, values(`alerts/${k.minKey}`), (n) => set(`alerts/${k.minKey}`, n));

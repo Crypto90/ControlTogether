@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Going live (include/ctlive.h), as the desktop's live::Engine (gui/src/livestream.cpp): one engine for
-// the app. A mixer thread makes the stream's sound on a steady clock and hands it to the app to encode;
-// the app hands back AAC and H.264, which wait in one queue for the sending thread. That thread makes
-// the connection (ctlive_rtmp.cpp), sends, and makes it again when it is lost: after 2, 4, 8 and then
-// every 15 seconds, up to 20 times; a server that could never be reached is given up after three
-// tries. When more than 2.5 seconds wait to be sent, pictures are left out until the next key frame;
-// the sound goes on.
+// the app. A mixer thread makes the stream's sound on a steady clock and hands it to the app to encode, for
+// the wide and the upright picture each once (an alert is heard where it shows); the app hands back AAC and
+// H.264. Every place the stream goes to has a thread, a queue and a connection of its own (Outlet;
+// ctlive_rtmp.cpp): it takes its shape's pictures and sound, and makes its connection again when it is lost: after 2, 4, 8
+// and then every 15 seconds, up to 20 times; a server that could never be reached is given up after three
+// tries, until it gets another address or key. When more than 2.5 seconds wait to be sent there, pictures
+// are left out for it alone until the next key frame; the sound goes on.
 
 #include "ctclip_internal.h"
 #include "ctlive_internal.h"
@@ -19,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -149,12 +151,14 @@ struct Fifo
 	}
 };
 
-/** One FLV tag body waiting to be sent. */
+using Body = std::shared_ptr<const std::vector<uint8_t>>;
+
+/** One FLV tag body waiting to be sent; every place that takes it has the same one. */
 struct Item
 {
 	uint8_t type = 0; // 8 sound, 9 picture
 	int64_t time_ms = 0;
-	std::vector<uint8_t> body;
+	Body body;
 };
 
 /** A session's picture, for the app's drawing of the stream. */
@@ -248,6 +252,135 @@ template<typename Fn> void EachNal(const uint8_t *data, size_t size, Fn fn)
 	}
 }
 
+const char *ShapeName(int shape) { return shape == CT_LIVE_UPRIGHT ? "upright" : "wide"; }
+
+const char kBadAddress[] = "The address is not one the app can use: it starts with rtmp:// or rtmps:// and ends with the stream key.";
+
+class Engine;
+
+/** One place, as the app sees it. */
+struct PlaceNumbers
+{
+	std::string id;
+	int shape = CT_LIVE_WIDE;
+	int state = CT_LIVE_OFF;
+	std::string error;
+	int kbps = 0;
+	int64_t seconds = 0;
+	uint64_t dropped = 0;
+	int reconnects = 0;
+	/** It was taken away, or changed its shape, and only says goodbye. */
+	bool ending = false;
+};
+
+/**
+ * The connection to one place: its own thread connects, sends what the app's encoders made, and connects anew
+ * when it is lost. Its times count from the connection, it starts with a key frame, and what it cannot send in
+ * time is left out for it alone, up to the next key frame.
+ */
+class Outlet
+{
+	public:
+		Outlet(Engine *engine, std::string id, int shape, std::string address);
+		~Outlet();
+
+		void Start() { thread = std::thread(&Outlet::Main, this); }
+		/** Another address or key: connects anew at once, also after giving up. */
+		void SetAddress(const std::string &address);
+		/** Says goodbye and ends (after what still waits, for a few seconds at most); does not wait. */
+		void End();
+		/** Its picture cannot be made: gives up, until it is set again. */
+		void GiveUp(const std::string &why);
+
+		const std::string &Id() const { return id; }
+		int Shape() const { return shape; }
+		/** Its thread is through: nothing more comes. */
+		bool Done() const { return done; }
+		bool Ending() const { return ending; }
+		bool GaveUp() const
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			return state == CT_LIVE_FAILED;
+		}
+
+		struct Took
+		{
+			/** It waits to be sent there. */
+			bool sent = false;
+			/** A key frame is needed before anything goes on there. */
+			bool want_key = false;
+		};
+		/** One picture (its shape's); `header`: the AVC header that goes with it, `version` which one that is. */
+		Took Picture(const Body &body, const Body &header, uint64_t version, int64_t time_ms, bool key);
+		void Sound(const Body &body, int64_t time_ms);
+		PlaceNumbers Numbers() const;
+
+	private:
+		void Main();
+		/** Sends until it ends, gets another address or the connection is lost. */
+		void RunLive(Rtmp &rtmp);
+		void Fail(std::unique_lock<std::mutex> &lock, const std::string &why);
+
+		/** (with mutex) */
+		int64_t BacklogMs() const;
+		void Push(uint8_t type, int64_t time_ms, const Body &body)
+		{
+			queued_bytes += static_cast<int64_t>(body->size());
+			queue.push_back({type, time_ms, body});
+			cv.notify_all();
+		}
+		void Forget()
+		{
+			queue.clear();
+			queued_bytes = 0;
+		}
+		/** (with mutex) What it does now; one whose picture cannot be made has failed already. */
+		void SetState(int s)
+		{
+			if(refused.empty())
+				state = s;
+		}
+		/** Something the connecting and sending must hear of at once: what is waited for is over. */
+		bool Called() const { return ending || again || !refused.empty(); }
+
+		Engine *engine;
+		const std::string id;
+		const int shape;
+		std::thread thread;
+		mutable std::mutex mutex;
+		std::condition_variable cv;
+
+		/** With its key: never logged or shown. */
+		std::string address;
+		std::atomic<bool> ending{false};
+		std::atomic<bool> done{false};
+		/** Another address or key came, or it was asked to try again. */
+		bool again = false;
+		/** GiveUp()'s reason. */
+		std::string refused;
+		/** Connecting and sending are cut short (Rtmp::Open's stop). */
+		std::atomic<bool> cut{false};
+
+		// ---- what waits to be sent
+		std::deque<Item> queue;
+		int64_t queued_bytes = 0;
+		bool accepting = false;
+		/** When this connection was made, on the stream's clock: its times count from here. */
+		int64_t from_ms = 0;
+		bool need_key = true;
+		bool dropping = false;
+		/** The AVC header sent last on this connection (Pictures::version); 0: none yet. */
+		uint64_t header_sent = 0;
+
+		// ---- the numbers
+		int state = CT_LIVE_CONNECTING;
+		std::string error;
+		uint64_t dropped = 0;
+		int reconnects = 0;
+		int kbps = 0;
+		int64_t since_us = 0;
+};
+
 class Engine
 {
 	public:
@@ -268,46 +401,48 @@ class Engine
 		std::atomic<bool> stop{false};
 		std::mutex wait_mutex;
 		std::condition_variable wait_cv;
-		Url url;
 		std::string ca_file;
-		Metadata meta;
+		Metadata meta[CT_LIVE_SHAPES];
 		std::atomic<int64_t> t0_us{0};
 
 		// ---- the sound
 		std::mutex audio_mutex;
-		Fifo game, own, effects, music, room_music, presses;
+		Fifo game, own, music, room_music, presses;
+		/** The alerts' sounds, for the places of each shape. */
+		Fifo effects[CT_LIVE_SHAPES];
 		std::map<int, Fifo> voices;
 		std::atomic<int> game_level{100}, voices_level{100}, mic_level{100};
 		std::atomic<bool> voices_on{true}, mic_on{true}, room_allowed{false};
 		std::atomic<uint64_t> left_out{0};
 
-		// ---- what waits to be sent
-		std::mutex q_mutex;
-		std::condition_variable q_cv;
-		std::deque<Item> queue;
-		int64_t queued_bytes = 0;
-		bool accepting = false;
-		/** When this connection was made, on the stream's clock: its times count from here. */
-		int64_t from_ms = 0;
-		bool need_key = true;
-		bool dropping = false;
-		bool avc_sent = false;
-		std::vector<uint8_t> sps, pps;
-		bool avc_dirty = false;
-		int64_t last_key_ask_us = 0;
+		// ---- the pictures' headers, each shape's own
+		struct Pictures
+		{
+			std::mutex mutex;
+			std::vector<uint8_t> sps, pps;
+			/** The FLV tag with the newest parameter sets; null before they came. */
+			Body header;
+			/** Which header that is; counts on over streams. */
+			uint64_t version = 0;
+			int64_t last_key_ask_us = 0;
+		};
+		Pictures pictures[CT_LIVE_SHAPES];
+
+		// ---- the places (locked before an Outlet's own mutex, never after)
+		mutable std::mutex out_mutex;
+		std::vector<std::shared_ptr<Outlet>> outlets;
 
 		// ---- the numbers
+		std::atomic<uint64_t> frames{0};
+		std::atomic<int64_t> live_since_us{0};
 		mutable std::mutex stats_mutex;
-		int state = CT_LIVE_OFF;
-		std::string error;
 		std::string encoder;
-		uint64_t frames = 0;
-		uint64_t dropped = 0;
-		int reconnects = 0;
-		int kbps = 0;
-		int64_t live_since_us = 0;
-		/** scheme://host[:port] of the stream's server: never the key. */
+		/** scheme://host[:port] of the first place's server: never the key. */
 		std::string shown;
+		/** How the last stream ended: CT_LIVE_FAILED with why, and the places as they were then. */
+		int ended = CT_LIVE_OFF;
+		std::string ended_error;
+		std::vector<PlaceNumbers> ended_places;
 
 		// ---- the game picture
 		std::mutex src_mutex;
@@ -319,31 +454,13 @@ class Engine
 
 		bool GoneLocked(void *source) const { return std::find(gone.begin(), gone.end(), source) != gone.end(); }
 
-		void SetState(int s)
-		{
-			std::lock_guard<std::mutex> lock(stats_mutex);
-			state = s;
-			if(s == CT_LIVE_LIVE)
-				error.clear();
-		}
+		int64_t ClockMs() const { return (NowUs() - t0_us.load()) / 1000; }
 
-		void SetError(const std::string &e)
-		{
-			std::lock_guard<std::mutex> lock(stats_mutex);
-			error = e;
-		}
-
-		int State()
-		{
-			std::lock_guard<std::mutex> lock(stats_mutex);
-			return state;
-		}
-
-		void AskKeyframe()
+		void AskKeyframe(int shape)
 		{
 			const ct_live_callbacks c = Callbacks();
 			if(c.keyframe)
-				c.keyframe(c.user);
+				c.keyframe(c.user, shape);
 		}
 
 		/** The session whose picture plays is asked for a key frame (never one that has gone). */
@@ -367,24 +484,12 @@ class Engine
 			src_cv.notify_all();
 		}
 
-		int64_t BacklogMsLocked() const
+		/** The FLV tag for new parameter sets; null while one of them is missing. */
+		static Body AvcHeader(const std::vector<uint8_t> &sps, const std::vector<uint8_t> &pps)
 		{
-			const int rate = std::max(1, meta.video_kbps + meta.audio_kbps);
-			return queued_bytes * 8 / rate;
-		}
-
-		void Push(Item &&item)
-		{
-			queued_bytes += static_cast<int64_t>(item.body.size());
-			queue.push_back(std::move(item));
-			q_cv.notify_one();
-		}
-
-		std::vector<uint8_t> AvcHeader()
-		{
-			std::vector<uint8_t> b = {0x17, 0x00, 0, 0, 0};
 			if(sps.size() < 4 || pps.empty())
-				return {};
+				return nullptr;
+			std::vector<uint8_t> b = {0x17, 0x00, 0, 0, 0};
 			b.push_back(1);
 			b.push_back(sps[1]);
 			b.push_back(sps[2]);
@@ -398,18 +503,47 @@ class Engine
 			b.push_back(static_cast<uint8_t>(pps.size() >> 8));
 			b.push_back(static_cast<uint8_t>(pps.size()));
 			b.insert(b.end(), pps.begin(), pps.end());
-			return b;
+			return std::make_shared<const std::vector<uint8_t>>(std::move(b));
+		}
+
+		/** The newest header of this shape, and which one it is. */
+		Body Header(int shape, uint64_t &version)
+		{
+			Pictures &p = pictures[shape];
+			std::lock_guard<std::mutex> lock(p.mutex);
+			version = p.header ? p.version : 0;
+			return p.header;
+		}
+
+		/** Whether a place still gets through, or may. */
+		bool Trying() const
+		{
+			std::lock_guard<std::mutex> lock(out_mutex);
+			return TryingLocked();
+		}
+		bool TryingLocked() const
+		{
+			return std::any_of(outlets.begin(), outlets.end(), [](const auto &o) { return !o->Done() && !o->GaveUp(); });
+		}
+
+		bool Uses(int shape) const
+		{
+			if(shape < 0 || shape >= CT_LIVE_SHAPES || !running || stop)
+				return false;
+			std::lock_guard<std::mutex> lock(out_mutex);
+			return std::any_of(outlets.begin(), outlets.end(),
+				[shape](const auto &o) { return o->Shape() == shape && !o->Done() && !o->Ending() && !o->GaveUp(); });
 		}
 
 		// ------------------------------------------------------------------ the mixer
 
-		void MixerMain()
+		void Main()
 		{
 			const int64_t t0 = t0_us.load();
 			int64_t block = 0;
-			std::vector<float> mix(kBlock * 2);
+			std::vector<float> all(kBlock * 2), mix[CT_LIVE_SHAPES];
 			std::vector<int16_t> pcm(kBlock * 2);
-			while(!stop)
+			while(!stop && Tidy())
 			{
 				const int64_t due = t0 + (block + 1) * static_cast<int64_t>(kBlock) * 1000000 / kRate;
 				const int64_t now = NowUs();
@@ -425,182 +559,169 @@ class Engine
 					block = (now - t0) * kRate / 1000000 / static_cast<int64_t>(kBlock);
 					continue;
 				}
-				std::fill(mix.begin(), mix.end(), 0.0f);
+				std::fill(all.begin(), all.end(), 0.0f);
+				bool wanted[CT_LIVE_SHAPES];
+				for(int i = 0; i < CT_LIVE_SHAPES; i++)
+					wanted[i] = Uses(i);
 				{
 					std::lock_guard<std::mutex> lock(audio_mutex);
-					game.MixInto(mix.data(), kBlock, game_level / 100.0f);
+					game.MixInto(all.data(), kBlock, game_level / 100.0f);
 					const float v = voices_on ? voices_level / 100.0f : 0.0f;
 					for(auto &f : voices)
-						f.second.MixInto(mix.data(), kBlock, v);
-					own.MixInto(mix.data(), kBlock, mic_on ? mic_level / 100.0f : 0.0f);
-					effects.MixInto(mix.data(), kBlock, 1.0f);
-					music.MixInto(mix.data(), kBlock, 1.0f);
-					room_music.MixInto(mix.data(), kBlock, room_allowed ? game_level / 100.0f : 0.0f);
-					presses.MixInto(mix.data(), kBlock, 1.0f);
+						f.second.MixInto(all.data(), kBlock, v);
+					own.MixInto(all.data(), kBlock, mic_on ? mic_level / 100.0f : 0.0f);
+					music.MixInto(all.data(), kBlock, 1.0f);
+					room_music.MixInto(all.data(), kBlock, room_allowed ? game_level / 100.0f : 0.0f);
+					presses.MixInto(all.data(), kBlock, 1.0f);
+					for(int i = 0; i < CT_LIVE_SHAPES; i++)
+					{
+						if(!wanted[i])
+						{
+							effects[i].Clear(); // nobody hears it: not later either
+							continue;
+						}
+						mix[i] = all;
+						effects[i].MixInto(mix[i].data(), kBlock, 1.0f);
+					}
 				}
-				for(size_t i = 0; i < kBlock * 2; i++)
-					pcm[i] = static_cast<int16_t>(std::clamp(mix[i], -1.0f, 1.0f) * 32767.0f);
 				const int64_t time_ms = block * static_cast<int64_t>(kBlock) * 1000 / kRate;
 				block++;
 				const ct_live_callbacks c = Callbacks();
-				if(c.audio)
-					c.audio(c.user, pcm.data(), kBlock, time_ms);
+				for(int i = 0; i < CT_LIVE_SHAPES && c.audio; i++)
+				{
+					if(!wanted[i])
+						continue;
+					for(size_t k = 0; k < kBlock * 2; k++)
+						pcm[k] = static_cast<int16_t>(std::clamp(mix[i][k], -1.0f, 1.0f) * 32767.0f);
+					c.audio(c.user, i, pcm.data(), kBlock, time_ms);
+				}
 			}
 		}
 
-		// ------------------------------------------------------------------ the connection
+		// ------------------------------------------------------------------ the places
 
-		void Main()
+		/** (with out_mutex) No place is left that may still get through: the stream ends, and says how. */
+		bool OverLocked()
 		{
-			std::thread mixer(&Engine::MixerMain, this);
-			bool was_live = false;
-			int failures = 0;
-			while(!stop)
+			if(stop || TryingLocked())
+				return stop;
+			// Every place gave up: say why. The last one was taken away: simply over
+			std::lock_guard<std::mutex> lock(stats_mutex);
+			ended = CT_LIVE_OFF;
+			for(const auto &o : outlets)
 			{
-				SetState(was_live ? CT_LIVE_RECONNECTING : CT_LIVE_CONNECTING);
-				Rtmp rtmp;
-				std::string why;
-				if(rtmp.Open(url, ca_file, stop, why) && rtmp.SendMetadata(meta))
+				if(o->Done())
+					continue;
+				ended = CT_LIVE_FAILED;
+				ended_places.push_back(o->Numbers());
+				if(!ended_places.back().error.empty())
+					ended_error = ended_places.back().error;
+			}
+			stop = true;
+			return true;
+		}
+
+		/** Forgets the places that ended; false when the stream is over. */
+		bool Tidy()
+		{
+			std::vector<std::shared_ptr<Outlet>> through; // joined after the lock is let go
+			std::lock_guard<std::mutex> lock(out_mutex);
+			for(auto it = outlets.begin(); it != outlets.end();)
+			{
+				if((*it)->Done())
 				{
-					failures = 0;
-					was_live = true;
-					RunLive(rtmp);
-					const bool lost = !stop;
-					rtmp.Close(!lost);
-					if(!lost)
-						break;
-					{
-						std::lock_guard<std::mutex> lock(stats_mutex);
-						reconnects++;
-						error = "The connection to the server was lost (" + (rtmp.Error().empty() ? std::string("it closed") : rtmp.Error()) + ").";
-					}
+					through.push_back(*it);
+					it = outlets.erase(it);
 				}
 				else
-				{
-					rtmp.Close(false);
-					if(stop)
-						break;
-					failures++;
-					SetError(why.empty() ? "The server did not take the stream. Check the address and the stream key." : why);
-					if(failures >= (was_live ? kReconnectTries : kFirstTries))
-					{
-						SetState(CT_LIVE_FAILED);
-						End(mixer);
-						return;
-					}
-				}
-				// Wait a little longer after each failed try: 2, 4, 8, 15, 15, ... seconds
-				const int wait_s = std::min(15, 1 << std::min(failures + 1, 4));
-				SetState(was_live ? CT_LIVE_RECONNECTING : CT_LIVE_CONNECTING);
-				std::unique_lock<std::mutex> lk(wait_mutex);
-				wait_cv.wait_for(lk, std::chrono::seconds(wait_s), [this] { return stop.load(); });
+					++it;
 			}
-			SetState(CT_LIVE_OFF);
-			End(mixer);
+			return !OverLocked();
 		}
 
-		void End(std::thread &mixer)
+		/** Every place says goodbye; waits for them, a few seconds at most. */
+		void End()
 		{
-			stop = true;
-			wait_cv.notify_all();
-			if(mixer.joinable())
-				mixer.join();
+			std::vector<std::shared_ptr<Outlet>> last;
 			{
-				std::lock_guard<std::mutex> lock(q_mutex);
-				accepting = false;
-				queue.clear();
-				queued_bytes = 0;
+				std::lock_guard<std::mutex> lock(out_mutex);
+				stop = true;
+				for(const auto &o : outlets)
+					o->End();
+				last = outlets;
 			}
+			for(const auto &o : last)
+			{
+				while(!o->Done())
+				{
+					std::unique_lock<std::mutex> lk(wait_mutex);
+					wait_cv.wait_for(lk, std::chrono::milliseconds(20), [&o] { return o->Done(); });
+				}
+			}
+			{
+				std::lock_guard<std::mutex> lock(out_mutex);
+				outlets.clear();
+			}
+			last.clear();
 			running = false;
 		}
 
-		void RunLive(Rtmp &rtmp)
+		bool SetPlace(const std::string &id, const std::string &address, int shape)
 		{
-			// The sound's and the picture's headers first, then what comes from now
+			if(id.empty() || shape < 0 || shape >= CT_LIVE_SHAPES)
+				return false;
+			std::lock_guard<std::mutex> lock(out_mutex);
+			if(!running || OverLocked())
+				return false;
+			for(const auto &o : outlets)
 			{
-				const std::vector<uint8_t> aac = {0xaf, 0x00, 0x11, 0x90};
-				rtmp.Send(8, 0, aac.data(), aac.size());
-			}
-			int64_t base_ms = 0;
-			{
-				std::lock_guard<std::mutex> lock(q_mutex);
-				queue.clear();
-				queued_bytes = 0;
-				const std::vector<uint8_t> avc = AvcHeader();
-				avc_sent = !avc.empty();
-				avc_dirty = false;
-				if(avc_sent)
-					rtmp.Send(9, 0, avc.data(), avc.size());
-				accepting = true;
-				base_ms = from_ms = (NowUs() - t0_us.load()) / 1000;
-				need_key = true;
-				dropping = false;
-			}
-			{
-				std::lock_guard<std::mutex> lock(stats_mutex);
-				live_since_us = NowUs();
-			}
-			SetState(CT_LIVE_LIVE);
-			AskKeyframe();
-			int64_t rate_at = NowUs();
-			uint64_t rate_bytes = rtmp.BytesSent();
-			int64_t rest_until = 0; // asked to stop: until then what is queued still goes out, nothing new
-			for(;;)
-			{
-				Item item;
-				bool have = false;
+				if(o->Id() == id && o->Shape() == shape && !o->Ending() && !o->Done())
 				{
-					std::unique_lock<std::mutex> lk(q_mutex);
-					if(!rest_until)
-						q_cv.wait_for(lk, std::chrono::milliseconds(50), [this] { return !queue.empty() || stop.load(); });
-					if(!rest_until && stop)
-					{
-						// Those seconds were played already: thrown away (until 1.3.7), a slow upload lost a stream's end
-						accepting = false;
-						rest_until = NowUs() + kRestMs * 1000;
-					}
-					if(rest_until && (queue.empty() || NowUs() > rest_until))
-						break;
-					if(!queue.empty())
-					{
-						item = std::move(queue.front());
-						queue.pop_front();
-						queued_bytes -= static_cast<int64_t>(item.body.size());
-						have = true;
-					}
-				}
-				if(have)
-				{
-					const int64_t ts = item.time_ms - base_ms; // never below 0: Video() and Audio() take nothing older
-					if(!rtmp.Send(item.type, static_cast<uint32_t>(ts & 0xffffffff), item.body.data(), item.body.size()))
-						break;
-				}
-				if(!rtmp.Poll())
-					break;
-				const int64_t t = NowUs();
-				if(t - rate_at >= 2000000)
-				{
-					const uint64_t sent = rtmp.BytesSent();
-					std::lock_guard<std::mutex> lock(stats_mutex);
-					kbps = static_cast<int>((sent - rate_bytes) * 8 * 1000 / static_cast<uint64_t>(std::max<int64_t>(1, t - rate_at)));
-					rate_at = t;
-					rate_bytes = sent;
+					o->SetAddress(address);
+					return true;
 				}
 			}
-			std::lock_guard<std::mutex> lock(q_mutex);
-			accepting = false;
-			queue.clear();
-			queued_bytes = 0;
+			// New, or in the other shape now, or switched on again while it says goodbye: that one ends, this one begins
+			for(const auto &o : outlets)
+			{
+				if(o->Id() == id)
+					o->End();
+			}
+			outlets.push_back(std::make_shared<Outlet>(this, id, shape, address));
+			outlets.back()->Start();
+			return true;
+		}
+
+		void RemovePlace(const std::string &id)
+		{
+			std::lock_guard<std::mutex> lock(out_mutex);
+			for(const auto &o : outlets)
+			{
+				if(o->Id() == id)
+					o->End();
+			}
+		}
+
+		void NoPicture(int shape, const std::string &why)
+		{
+			std::lock_guard<std::mutex> lock(out_mutex);
+			for(const auto &o : outlets)
+			{
+				if(o->Shape() == shape)
+					o->GiveUp(why);
+			}
 		}
 
 		// ------------------------------------------------------------------ from the app
 
-		void Video(const uint8_t *data, size_t size, int64_t time_ms, bool key)
+		void Video(int shape, const uint8_t *data, size_t size, int64_t time_ms, bool key)
 		{
 			// The parameter sets are kept even before the stream runs (an encoder's codec config may come first)
-			if(!data || !size)
+			if(!data || !size || shape < 0 || shape >= CT_LIVE_SHAPES)
 				return;
-			std::vector<uint8_t> nals;
+			auto body = std::make_shared<std::vector<uint8_t>>();
+			body->reserve(size + 64);
+			body->assign({0x27, 0x01, 0, 0, 0});
 			std::vector<uint8_t> new_sps, new_pps;
 			bool idr = false;
 			EachNal(data, size, [&](int type, const uint8_t *nal, size_t n) {
@@ -613,116 +734,80 @@ class Engine
 				else
 				{
 					idr = idr || type == 5;
-					nals.push_back(static_cast<uint8_t>(n >> 24));
-					nals.push_back(static_cast<uint8_t>(n >> 16));
-					nals.push_back(static_cast<uint8_t>(n >> 8));
-					nals.push_back(static_cast<uint8_t>(n));
-					nals.insert(nals.end(), nal, nal + n);
+					body->push_back(static_cast<uint8_t>(n >> 24));
+					body->push_back(static_cast<uint8_t>(n >> 16));
+					body->push_back(static_cast<uint8_t>(n >> 8));
+					body->push_back(static_cast<uint8_t>(n));
+					body->insert(body->end(), nal, nal + n);
 				}
 			});
 			key = key || idr;
-			bool ask = false;
+			if(key)
+				(*body)[0] = 0x17;
+			Pictures &p = pictures[shape];
+			Body header;
+			uint64_t version = 0;
 			{
-				std::lock_guard<std::mutex> lock(q_mutex);
-				if(!new_sps.empty() && new_sps != sps)
+				std::lock_guard<std::mutex> lock(p.mutex);
+				const bool other_sps = !new_sps.empty() && new_sps != p.sps;
+				const bool other_pps = !new_pps.empty() && new_pps != p.pps;
+				if(other_sps)
+					p.sps = new_sps;
+				if(other_pps)
+					p.pps = new_pps;
+				if(other_sps || other_pps)
 				{
-					sps = new_sps;
-					avc_dirty = true;
+					p.header = AvcHeader(p.sps, p.pps);
+					p.version++;
 				}
-				if(!new_pps.empty() && new_pps != pps)
+				header = p.header;
+				version = p.header ? p.version : 0;
+			}
+			if(body->size() <= 5 || !running)
+				return;
+			Outlet::Took took;
+			{
+				const Body picture = std::move(body);
+				std::lock_guard<std::mutex> lock(out_mutex);
+				for(const auto &o : outlets)
 				{
-					pps = new_pps;
-					avc_dirty = true;
-				}
-				if(nals.empty() || !accepting)
-					return;
-				// Taken before this connection, by an encoder that is far behind: it has no time in this stream. The key frame
-				// asked for when it began is still to come (until 1.3.9 all of them went out at 0, a jump at the start)
-				if(time_ms < from_ms)
-					return;
-				// The upload cannot keep up: pictures wait for the next key frame, the sound goes on
-				if(BacklogMsLocked() > kMaxBacklogMs)
-				{
-					dropping = true;
-					need_key = true;
-					const int64_t now = NowUs();
-					ask = now - last_key_ask_us > 1000000;
-					if(ask)
-						last_key_ask_us = now;
-					std::lock_guard<std::mutex> s(stats_mutex);
-					dropped++;
-				}
-				else if(need_key && !key)
-				{
-					if(dropping)
-					{
-						std::lock_guard<std::mutex> s(stats_mutex);
-						dropped++;
-					}
-					const int64_t now = NowUs();
-					ask = now - last_key_ask_us > 1000000;
-					if(ask)
-						last_key_ask_us = now;
-				}
-				else
-				{
-					if(key && (avc_dirty || !avc_sent))
-					{
-						Item h;
-						h.type = 9;
-						h.time_ms = time_ms;
-						h.body = AvcHeader();
-						if(!h.body.empty())
-						{
-							Push(std::move(h));
-							avc_sent = true;
-							avc_dirty = false;
-						}
-					}
-					if(!avc_sent)
-						return; // nothing a viewer could decode yet
-					need_key = false;
-					dropping = false;
-					Item it;
-					it.type = 9;
-					it.time_ms = time_ms;
-					it.body.reserve(nals.size() + 5);
-					it.body = {static_cast<uint8_t>(key ? 0x17 : 0x27), 0x01, 0, 0, 0};
-					it.body.insert(it.body.end(), nals.begin(), nals.end());
-					if(queued_bytes + static_cast<int64_t>(it.body.size()) <= kMaxQueuedBytes)
-					{
-						Push(std::move(it));
-						std::lock_guard<std::mutex> s(stats_mutex);
-						frames++;
-					}
-					else
-					{
-						// Never a hole a viewer's decoder would trip over: on from the next key frame
-						dropping = true;
-						need_key = true;
-						std::lock_guard<std::mutex> s(stats_mutex);
-						dropped++;
-					}
+					if(o->Shape() != shape)
+						continue;
+					const Outlet::Took t = o->Picture(picture, header, version, time_ms, key);
+					took.sent = took.sent || t.sent;
+					took.want_key = took.want_key || t.want_key;
 				}
 			}
-			if(ask)
-				AskKeyframe();
+			if(took.sent)
+				frames++;
+			if(!took.want_key)
+				return;
+			{
+				// At most once a second, whoever wants one
+				std::lock_guard<std::mutex> lock(p.mutex);
+				const int64_t now = NowUs();
+				if(now - p.last_key_ask_us <= 1000000)
+					return;
+				p.last_key_ask_us = now;
+			}
+			AskKeyframe(shape);
 		}
 
-		void Audio(const uint8_t *data, size_t size, int64_t time_ms)
+		void Audio(int shape, const uint8_t *data, size_t size, int64_t time_ms)
 		{
-			if(!running || !data || !size)
+			if(!running || !data || !size || shape < 0 || shape >= CT_LIVE_SHAPES)
 				return;
-			std::lock_guard<std::mutex> lock(q_mutex);
-			if(!accepting || time_ms < from_ms || queued_bytes + static_cast<int64_t>(size) > kMaxQueuedBytes)
-				return;
-			Item it;
-			it.type = 8;
-			it.time_ms = time_ms;
-			it.body.reserve(size + 2);
-			it.body = {0xaf, 0x01};
-			it.body.insert(it.body.end(), data, data + size);
-			Push(std::move(it));
+			auto body = std::make_shared<std::vector<uint8_t>>();
+			body->reserve(size + 2);
+			body->assign({0xaf, 0x01});
+			body->insert(body->end(), data, data + size);
+			const Body sound = std::move(body);
+			std::lock_guard<std::mutex> lock(out_mutex);
+			for(const auto &o : outlets)
+			{
+				if(o->Shape() == shape)
+					o->Sound(sound, time_ms);
+			}
 		}
 
 		void Pcm(int part, int slot, const int16_t *pcm, size_t frames, int channels, int rate)
@@ -749,9 +834,14 @@ class Engine
 						own.Write(pcm, frames, channels, rate);
 					break;
 				case CT_LIVE_EFFECT:
-					effects.phase = 0.0;
-					effects.last[0] = effects.last[1] = 0.0f;
-					effects.Write(pcm, frames, channels, rate);
+					for(int i = 0; i < CT_LIVE_SHAPES; i++)
+					{
+						if(slot != 0 && !(slot & (1 << i)))
+							continue;
+						effects[i].phase = 0.0;
+						effects[i].last[0] = effects[i].last[1] = 0.0f;
+						effects[i].Write(pcm, frames, channels, rate);
+					}
 					break;
 				case CT_LIVE_MUSIC:
 					music.Write(pcm, frames, channels, rate);
@@ -768,12 +858,12 @@ class Engine
 			}
 		}
 
-		bool Start(const char *address, const char *ca, int width, int height, int fps, int video_kbps, int audio_kbps, std::string &why)
+		bool Start(const ct_live_picture *shapes, int audio_kbps, const char *ca, const ct_live_place *places, size_t count, std::string &why)
 		{
 			std::lock_guard<std::mutex> lock(run_mutex);
 			if(running)
 			{
-				if(stop)
+				if(stop || !Trying())
 				{
 					why = "The last stream is still ending. Try again in a moment.";
 					return false;
@@ -782,27 +872,35 @@ class Engine
 			}
 			if(thread.joinable())
 				thread.join();
-			Url u;
-			if(!address || !ParseUrl(address, u))
+			Url first;
+			bool any = false;
+			for(size_t i = 0; places && i < count && !any; i++)
+				any = places[i].id && *places[i].id && places[i].url && ParseUrl(places[i].url, first);
+			if(!any || !shapes)
 			{
-				why = "The address is not one the app can use: it starts with rtmp:// or rtmps:// and ends with the stream key.";
+				why = kBadAddress;
 				return false;
 			}
-			url = u;
 			ca_file = ca ? ca : "";
-			meta.width = std::max(320, width) & ~1;
-			meta.height = std::max(180, height) & ~1;
-			meta.fps = std::clamp(fps, 10, 60);
-			meta.video_kbps = std::clamp(video_kbps, 100, 50000);
-			meta.audio_kbps = std::clamp(audio_kbps, 32, 512);
+			for(int i = 0; i < CT_LIVE_SHAPES; i++)
+			{
+				meta[i].width = std::max(180, shapes[i].width) & ~1;
+				meta[i].height = std::max(180, shapes[i].height) & ~1;
+				meta[i].fps = std::clamp(shapes[i].fps, 10, 60);
+				meta[i].video_kbps = std::clamp(shapes[i].video_kbps, 100, 50000);
+				meta[i].audio_kbps = std::clamp(audio_kbps, 32, 512);
+			}
 			{
 				std::lock_guard<std::mutex> l(audio_mutex);
 				game.Reset(kFifoSamples);
 				own.Reset(kFifoSamples);
 				voices.clear();
 				// Up to 20 seconds of alert sounds may wait
-				effects.Reset(kRate * 20);
-				effects.whole = true;
+				for(Fifo &f : effects)
+				{
+					f.Reset(kRate * 20);
+					f.whole = true;
+				}
 				// The music player keeps a fraction of a second ahead
 				music.Reset(kRate * 2);
 				music.whole = true;
@@ -812,27 +910,36 @@ class Engine
 				presses.Reset(kRate * 2);
 				presses.whole = true;
 			}
-			{
-				std::lock_guard<std::mutex> l(q_mutex);
-				queue.clear();
-				queued_bytes = 0;
-				accepting = false;
-				avc_sent = false;
-			}
+			frames = 0;
+			live_since_us = 0;
 			{
 				std::lock_guard<std::mutex> l(stats_mutex);
-				state = CT_LIVE_CONNECTING;
-				error.clear();
-				frames = dropped = 0;
-				reconnects = 0;
-				kbps = 0;
-				live_since_us = 0;
-				shown = u.shown;
+				ended = CT_LIVE_OFF;
+				ended_error.clear();
+				ended_places.clear();
+				shown = first.shown;
 			}
 			t0_us = NowUs();
-			stop = false;
-			running = true;
-			thread = std::thread(&Engine::Main, this);
+			{
+				std::lock_guard<std::mutex> l(out_mutex);
+				outlets.clear();
+				for(size_t i = 0; i < count; i++)
+				{
+					const std::string id = places[i].id ? places[i].id : "";
+					if(id.empty() || std::any_of(outlets.begin(), outlets.end(), [&](const auto &o) { return o->Id() == id; }))
+						continue;
+					outlets.push_back(std::make_shared<Outlet>(this, id, places[i].shape == CT_LIVE_UPRIGHT ? CT_LIVE_UPRIGHT : CT_LIVE_WIDE,
+						places[i].url ? places[i].url : ""));
+				}
+				stop = false;
+				running = true;
+				for(const auto &o : outlets)
+					o->Start();
+			}
+			thread = std::thread([this] {
+				Main();
+				End();
+			});
 			// The app's drawing of the game picture starts with the newest parameter sets and a key frame
 			Source s;
 			{
@@ -851,9 +958,12 @@ class Engine
 			std::lock_guard<std::mutex> lock(run_mutex);
 			if(!running)
 				return;
+			std::lock_guard<std::mutex> l(out_mutex);
+			OverLocked(); // one that has failed already stays that
 			stop = true;
 			wait_cv.notify_all();
-			q_cv.notify_all();
+			for(const auto &o : outlets)
+				o->End();
 		}
 
 		void Shutdown()
@@ -864,22 +974,380 @@ class Engine
 				thread.join();
 		}
 
+		/** All places together, and each. */
+		struct Sum
+		{
+			int state = CT_LIVE_OFF;
+			std::string error;
+			int kbps = 0;
+			uint64_t dropped = 0;
+			int reconnects = 0;
+			std::vector<PlaceNumbers> places;
+		};
+
+		Sum Numbers() const
+		{
+			Sum sum;
+			// The best any place has: live, else being made again, else on its way
+			auto rank = [](int state) { return state == CT_LIVE_LIVE ? 3 : state == CT_LIVE_RECONNECTING ? 2 : state == CT_LIVE_CONNECTING ? 1 : 0; };
+			std::lock_guard<std::mutex> lock(out_mutex);
+			{
+				std::lock_guard<std::mutex> s(stats_mutex);
+				if(!running || ended == CT_LIVE_FAILED)
+				{
+					sum.state = ended;
+					sum.error = ended_error;
+					sum.places = ended_places;
+					return sum;
+				}
+			}
+			for(const auto &o : outlets)
+			{
+				if(o->Done())
+					continue;
+				PlaceNumbers n = o->Numbers();
+				if(sum.state == CT_LIVE_OFF || rank(n.state) > rank(sum.state))
+					sum.state = n.state;
+				sum.kbps += n.kbps;
+				sum.dropped += n.dropped;
+				sum.reconnects += n.reconnects;
+				if(n.state != CT_LIVE_LIVE && !n.error.empty())
+					sum.error = n.error;
+				// One that comes back while the old connection still says goodbye: the new one counts
+				auto same = std::find_if(sum.places.begin(), sum.places.end(), [&n](const PlaceNumbers &p) { return p.id == n.id; });
+				if(same == sum.places.end())
+					sum.places.push_back(std::move(n));
+				else if(!n.ending)
+					*same = std::move(n);
+			}
+			return sum;
+		}
+
 		std::string StatsJson()
 		{
-			std::lock_guard<std::mutex> lock(stats_mutex);
-			const bool on_air = state == CT_LIVE_LIVE && live_since_us > 0;
-			std::string j = "{\"state\":\"" + std::string(StateName(state)) + "\"";
-			j += ",\"kbps\":" + std::to_string(on_air ? kbps : 0);
-			j += ",\"frames\":" + std::to_string(frames);
-			j += ",\"dropped\":" + std::to_string(dropped);
-			j += ",\"seconds\":" + std::to_string(on_air ? (NowUs() - live_since_us) / 1000000 : 0);
-			j += ",\"reconnects\":" + std::to_string(reconnects);
-			j += ",\"encoder\":" + JsonText(encoder);
-			j += ",\"error\":" + JsonText(error);
-			j += ",\"server\":" + JsonText(shown);
-			return j + "}";
+			const Sum sum = Numbers();
+			const int64_t since = live_since_us;
+			const bool on = since > 0 && sum.state != CT_LIVE_OFF && sum.state != CT_LIVE_FAILED;
+			std::string j = "{\"state\":\"" + std::string(StateName(sum.state)) + "\"";
+			j += ",\"kbps\":" + std::to_string(sum.kbps);
+			j += ",\"frames\":" + std::to_string(frames.load());
+			j += ",\"dropped\":" + std::to_string(sum.dropped);
+			j += ",\"seconds\":" + std::to_string(on ? (NowUs() - since) / 1000000 : 0);
+			j += ",\"reconnects\":" + std::to_string(sum.reconnects);
+			{
+				std::lock_guard<std::mutex> lock(stats_mutex);
+				j += ",\"encoder\":" + JsonText(encoder);
+				j += ",\"error\":" + JsonText(sum.error);
+				j += ",\"server\":" + JsonText(shown);
+			}
+			j += ",\"places\":{";
+			bool first = true;
+			for(const PlaceNumbers &p : sum.places)
+			{
+				j += (first ? "" : ",") + JsonText(p.id) + ":{\"shape\":\"" + ShapeName(p.shape) + "\",\"state\":\"" + StateName(p.state) + "\"";
+				j += ",\"error\":" + JsonText(p.error);
+				j += ",\"kbps\":" + std::to_string(p.kbps);
+				j += ",\"seconds\":" + std::to_string(p.seconds);
+				j += ",\"dropped\":" + std::to_string(p.dropped);
+				j += ",\"reconnects\":" + std::to_string(p.reconnects) + "}";
+				first = false;
+			}
+			return j + "}}";
 		}
 };
+
+// ------------------------------------------------------------------ one place
+
+Outlet::Outlet(Engine *engine, std::string id, int shape, std::string address)
+	: engine(engine), id(std::move(id)), shape(shape), address(std::move(address))
+{
+}
+
+Outlet::~Outlet()
+{
+	End();
+	if(thread.joinable())
+		thread.join();
+}
+
+void Outlet::SetAddress(const std::string &other)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	if(other == address && state != CT_LIVE_FAILED && refused.empty())
+		return;
+	address = other;
+	refused.clear();
+	if(state == CT_LIVE_FAILED)
+		state = CT_LIVE_CONNECTING; // it counts as trying from here on, not once its thread woke up
+	again = true;
+	cut = true;
+	cv.notify_all();
+}
+
+void Outlet::End()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	ending = true;
+	cut = true;
+	cv.notify_all();
+}
+
+void Outlet::GiveUp(const std::string &why)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	const bool gave_up = state == CT_LIVE_FAILED;
+	error = why.empty() ? "This device could not draw the stream's picture." : why;
+	state = CT_LIVE_FAILED;
+	if(gave_up)
+		return;
+	refused = error;
+	cut = true;
+	cv.notify_all();
+}
+
+int64_t Outlet::BacklogMs() const
+{
+	const Metadata &meta = engine->meta[shape];
+	return queued_bytes * 8 / std::max(1, meta.video_kbps + meta.audio_kbps);
+}
+
+PlaceNumbers Outlet::Numbers() const
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	PlaceNumbers n;
+	n.id = id;
+	n.shape = shape;
+	n.state = state;
+	n.error = error;
+	n.kbps = state == CT_LIVE_LIVE ? kbps : 0;
+	n.seconds = state == CT_LIVE_LIVE && since_us ? (NowUs() - since_us) / 1000000 : 0;
+	n.dropped = dropped;
+	n.reconnects = reconnects;
+	n.ending = ending;
+	return n;
+}
+
+Outlet::Took Outlet::Picture(const Body &body, const Body &header, uint64_t version, int64_t time_ms, bool key)
+{
+	Took took;
+	std::lock_guard<std::mutex> lock(mutex);
+	// Taken before this connection, by an encoder that is far behind: it has no time in this stream. The key frame
+	// asked for when it began is still to come (until 1.3.9 all of them went out at 0, a jump at the start)
+	if(!accepting || time_ms < from_ms)
+		return took;
+	// The upload cannot keep up: pictures wait for the next key frame, the sound goes on
+	if(BacklogMs() > kMaxBacklogMs)
+	{
+		dropping = true;
+		need_key = true;
+		dropped++;
+		took.want_key = true;
+		return took;
+	}
+	if(need_key && !key)
+	{
+		if(dropping)
+			dropped++;
+		took.want_key = true;
+		return took;
+	}
+	if(key && header && header_sent != version)
+	{
+		Push(9, time_ms, header);
+		header_sent = version;
+	}
+	if(!header_sent)
+		return took; // nothing a viewer could decode yet
+	if(queued_bytes + static_cast<int64_t>(body->size()) > kMaxQueuedBytes)
+	{
+		// Never a hole a viewer's decoder would trip over: on from the next key frame
+		dropping = true;
+		need_key = true;
+		dropped++;
+		return took;
+	}
+	need_key = false;
+	dropping = false;
+	Push(9, time_ms, body);
+	took.sent = true;
+	return took;
+}
+
+void Outlet::Sound(const Body &body, int64_t time_ms)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	if(accepting && time_ms >= from_ms && queued_bytes + static_cast<int64_t>(body->size()) <= kMaxQueuedBytes)
+		Push(8, time_ms, body);
+}
+
+/** Gives up (with the lock): waits until it gets another address or key, or ends. */
+void Outlet::Fail(std::unique_lock<std::mutex> &lock, const std::string &why)
+{
+	error = why;
+	refused.clear();
+	state = CT_LIVE_FAILED;
+	engine->wait_cv.notify_all();
+	cv.wait(lock, [this] { return ending || again; });
+}
+
+void Outlet::Main()
+{
+	bool was_live = false;
+	int failures = 0;
+	for(;;)
+	{
+		Url url;
+		{
+			std::unique_lock<std::mutex> lock(mutex);
+			if(ending)
+				break;
+			if(!refused.empty())
+			{
+				Fail(lock, std::string(refused));
+				was_live = false;
+				continue;
+			}
+			if(again)
+				failures = 0;
+			again = false;
+			cut = false;
+			if(!ParseUrl(address, url))
+			{
+				Fail(lock, kBadAddress);
+				was_live = false;
+				continue;
+			}
+			SetState(was_live ? CT_LIVE_RECONNECTING : CT_LIVE_CONNECTING);
+		}
+		Rtmp rtmp;
+		std::string why;
+		if(rtmp.Open(url, engine->ca_file, cut, why) && rtmp.SendMetadata(engine->meta[shape]))
+		{
+			failures = 0;
+			was_live = true;
+			RunLive(rtmp);
+			bool lost;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				lost = !Called();
+			}
+			rtmp.Close(!lost);
+			std::lock_guard<std::mutex> lock(mutex);
+			if(ending)
+				break;
+			if(!refused.empty())
+				continue;
+			reconnects++;
+			if(lost)
+				error = "The connection to the server was lost (" + (rtmp.Error().empty() ? std::string("it closed") : rtmp.Error()) + ").";
+		}
+		else
+		{
+			rtmp.Close(false);
+			std::unique_lock<std::mutex> lock(mutex);
+			if(Called())
+				continue;
+			failures++;
+			error = why.empty() ? "The server did not take the stream. Check the address and the stream key." : why;
+			if(failures >= (was_live ? kReconnectTries : kFirstTries))
+			{
+				Fail(lock, std::string(error));
+				was_live = false;
+				continue;
+			}
+		}
+		// Wait a little longer after each failed try: 2, 4, 8, 15, 15, ... seconds
+		std::unique_lock<std::mutex> lock(mutex);
+		SetState(was_live ? CT_LIVE_RECONNECTING : CT_LIVE_CONNECTING);
+		cv.wait_for(lock, std::chrono::seconds(std::min(15, 1 << std::min(failures + 1, 4))), [this] { return Called(); });
+	}
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		state = CT_LIVE_OFF;
+		accepting = false;
+		Forget();
+	}
+	done = true;
+	engine->wait_cv.notify_all();
+}
+
+void Outlet::RunLive(Rtmp &rtmp)
+{
+	// The sound's and the picture's headers first, then what comes from now
+	{
+		const std::vector<uint8_t> aac = {0xaf, 0x00, 0x11, 0x90};
+		rtmp.Send(8, 0, aac.data(), aac.size());
+	}
+	uint64_t version = 0;
+	if(const Body avc = engine->Header(shape, version))
+		rtmp.Send(9, 0, avc->data(), avc->size());
+	int64_t base_ms = 0;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		Forget();
+		header_sent = version;
+		base_ms = from_ms = engine->ClockMs();
+		need_key = true;
+		dropping = false;
+		accepting = true;
+		SetState(CT_LIVE_LIVE);
+		if(refused.empty())
+			error.clear();
+		kbps = 0;
+		since_us = NowUs();
+	}
+	int64_t none = 0;
+	engine->live_since_us.compare_exchange_strong(none, NowUs());
+	engine->AskKeyframe(shape);
+	int64_t rate_at = NowUs();
+	uint64_t rate_bytes = rtmp.BytesSent();
+	int64_t rest_until = 0; // asked to stop: until then what is queued still goes out, nothing new
+	for(;;)
+	{
+		Item item;
+		{
+			std::unique_lock<std::mutex> lock(mutex);
+			if(!rest_until)
+				cv.wait_for(lock, std::chrono::milliseconds(50), [this] { return !queue.empty() || Called(); });
+			if(again || !refused.empty())
+				break;
+			if(!rest_until && ending)
+			{
+				// Those seconds were played already: thrown away (until 1.3.7), a slow upload lost a stream's end
+				accepting = false;
+				rest_until = NowUs() + kRestMs * 1000;
+			}
+			if(rest_until && (queue.empty() || NowUs() > rest_until))
+				break;
+			if(!queue.empty())
+			{
+				item = std::move(queue.front());
+				queue.pop_front();
+				queued_bytes -= static_cast<int64_t>(item.body->size());
+			}
+		}
+		if(item.body)
+		{
+			const int64_t ts = item.time_ms - base_ms; // never below 0: Picture() and Sound() take nothing older
+			if(!rtmp.Send(item.type, static_cast<uint32_t>(ts & 0xffffffff), item.body->data(), item.body->size()))
+				break;
+		}
+		if(!rtmp.Poll())
+			break;
+		const int64_t t = NowUs();
+		if(t - rate_at >= 2000000)
+		{
+			const uint64_t sent = rtmp.BytesSent();
+			std::lock_guard<std::mutex> lock(mutex);
+			kbps = static_cast<int>((sent - rate_bytes) * 8 * 1000 / static_cast<uint64_t>(std::max<int64_t>(1, t - rate_at)));
+			rate_at = t;
+			rate_bytes = sent;
+		}
+	}
+	std::lock_guard<std::mutex> lock(mutex);
+	accepting = false;
+	Forget();
+}
 
 Engine &E()
 {
@@ -1065,25 +1533,30 @@ void ct_live_set_callbacks(const ct_live_callbacks *callbacks)
 	e.cb = callbacks ? *callbacks : ct_live_callbacks{};
 }
 
-int ct_live_start(const char *url, const char *ca_file, int width, int height, int fps, int video_kbps, int audio_kbps,
+int ct_live_start(const ct_live_picture *pictures, int audio_kbps, const char *ca_file, const ct_live_place *places, size_t count,
 	char *error, size_t error_size)
 {
 	std::string why;
-	const bool ok = E().Start(url, ca_file, width, height, fps, video_kbps, audio_kbps, why);
+	const bool ok = E().Start(pictures, audio_kbps, ca_file, places, count, why);
 	if(error && error_size)
 		std::snprintf(error, error_size, "%s", ok ? "" : why.c_str());
 	return ok ? 1 : 0;
 }
 
+int ct_live_set_place(const char *id, const char *url, int shape) { return E().SetPlace(id ? id : "", url ? url : "", shape) ? 1 : 0; }
+void ct_live_remove_place(const char *id) { E().RemovePlace(id ? id : ""); }
+int ct_live_uses(int shape) { return E().Uses(shape) ? 1 : 0; }
+void ct_live_no_picture(int shape, const char *why) { E().NoPicture(shape, why ? why : ""); }
+
 void ct_live_stop(void) { E().RequestStop(); }
 void ct_live_shutdown(void) { E().Shutdown(); }
 
-int ct_live_state(void) { return E().State(); }
+int ct_live_state(void) { return E().Numbers().state; }
 
 int ct_live_running(void)
 {
 	auto &e = E();
-	return e.running && !e.stop ? 1 : 0;
+	return e.running && !e.stop && e.Trying() ? 1 : 0;
 }
 
 int64_t ct_live_clock_ms(void)
@@ -1091,17 +1564,17 @@ int64_t ct_live_clock_ms(void)
 	auto &e = E();
 	if(!e.running)
 		return 0;
-	return (ctlive::NowUs() - e.t0_us.load()) / 1000;
+	return e.ClockMs();
 }
 
-void ct_live_video(const uint8_t *annexb, size_t size, int64_t time_ms, int key)
+void ct_live_video(int shape, const uint8_t *annexb, size_t size, int64_t time_ms, int key)
 {
-	E().Video(annexb, size, time_ms, key != 0);
+	E().Video(shape, annexb, size, time_ms, key != 0);
 }
 
-void ct_live_audio(const uint8_t *aac, size_t size, int64_t time_ms)
+void ct_live_audio(int shape, const uint8_t *aac, size_t size, int64_t time_ms)
 {
-	E().Audio(aac, size, time_ms);
+	E().Audio(shape, aac, size, time_ms);
 }
 
 void ct_live_set_encoder(const char *name)

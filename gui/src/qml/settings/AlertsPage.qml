@@ -25,6 +25,22 @@ C.SettingsPage {
         alerts.set(key, value);
     }
 
+    /** Which picture of the stream an alert shows on: asked once a place takes the upright one. */
+    readonly property bool twoPictures: !!Chiaki.live && Chiaki.live.knowsUpright
+    readonly property var pictures: ["wide", "upright", "both"]
+    readonly property var pictureNames: [qsTr("Wide"), qsTr("Upright"), qsTr("Both")]
+    /** The choice all kinds share, "" when they differ. */
+    readonly property string sharedPicture: {
+        let shared = null;
+        for (const k of alerts ? alerts.kinds : []) {
+            const where = values[k.id + "_where"] || "wide";
+            if (shared !== null && shared !== where)
+                return "";
+            shared = where;
+        }
+        return shared || "wide";
+    }
+
     /** For a link to another page: the settings window does it (SettingsView.openPage). */
     function openPage(key, rowTitle, byKeys) {
         for (let p = page.parent; p; p = p.parent) {
@@ -65,6 +81,26 @@ C.SettingsPage {
                 small: true
                 text: qsTr("Stream scenes")
                 onClicked: page.openPage("scenes", "", false)
+            }
+        }
+
+        C.SettingsRow {
+            visible: page.twoPictures
+            title: qsTr("Which picture")
+            subtitle: page.sharedPicture === ""
+                      ? qsTr("Each kind has its own choice below. One here sets them all.")
+                      : qsTr("Wide goes to Twitch and YouTube, upright to phones, as on TikTok. An alert is seen and heard only there. Each kind can have its own choice below.")
+            keywords: qsTr("wide upright vertical canvas tiktok which picture alerts both")
+            textMinimum: 200
+
+            C.Segmented {
+                Accessible.name: qsTr("Which picture alerts show on")
+                model: page.pictureNames
+                currentIndex: page.pictures.indexOf(page.sharedPicture)
+                onActivated: (index) => {
+                    for (const k of page.alerts.kinds)
+                        page.set(k.id + "_where", page.pictures[index]);
+                }
             }
         }
 
@@ -246,6 +282,21 @@ C.SettingsPage {
                         Accessible.name: kindRows.modelData.name
                         checked: !!page.values[kindRows.id + "_on"]
                         onToggled: page.set(kindRows.id + "_on", checked)
+                    }
+                }
+
+                C.SettingsRow {
+                    visible: page.twoPictures
+                    sub: true
+                    enabled: kindToggle.checked
+                    title: qsTr("Shows on")
+                    textMinimum: 120
+
+                    C.Segmented {
+                        Accessible.name: qsTr("Which picture %1 shows on").arg(kindRows.modelData.name)
+                        model: page.pictureNames
+                        currentIndex: Math.max(0, page.pictures.indexOf(page.values[kindRows.id + "_where"] || "wide"))
+                        onActivated: (index) => page.set(kindRows.id + "_where", page.pictures[index])
                     }
                 }
 

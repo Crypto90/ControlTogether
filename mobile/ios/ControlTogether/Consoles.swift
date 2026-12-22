@@ -1589,7 +1589,7 @@ struct ConsolePlayView: View {
                 GoLivePill()
                 ClipPill { menu = false }
             },
-            below: { LiveProblem() },
+            below: { LivePanel() },
             panel: { ownPanel },
             dock: { ownDock })
     }

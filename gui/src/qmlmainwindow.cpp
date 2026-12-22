@@ -14,7 +14,9 @@
 #include "chiaki/log.h"
 #include "chiaki/time.h"
 #include "streamsession.h"
+#include "livepreview.h"
 #include "livestream.h"
+#include "uprightpicture.h"
 #include "keymouse.h"
 #include "keymap.h"
 #ifdef Q_OS_MACOS
@@ -3521,11 +3523,13 @@ QmlMainWindow::~QmlMainWindow()
 #endif
 
     if (pl_gpu gpu = placeboGpu()) {
-        releaseLiveCapture();
         releaseSmallerCapture();
-        destroyLiveOverlay();
-        if (render_backend == RenderBackend::Vulkan && live_overlay_sem)
-            pl_vulkan_sem_destroy(gpu, &live_overlay_sem);
+        for (LiveCapture &capture : live_captures) {
+            releaseLiveCapture(capture);
+            destroyLiveOverlay(capture);
+            if (render_backend == RenderBackend::Vulkan && capture.overlay_sem)
+                pl_vulkan_sem_destroy(gpu, &capture.overlay_sem);
+        }
         pl_unmap_avframe(gpu, &direct_frame);
         if (quick_tex)
             pl_tex_destroy(gpu, &quick_tex);
@@ -7305,7 +7309,9 @@ void QmlMainWindow::resizeSwapchain()
     quick_tex = new_quick_tex;
     quick_vk_image = new_quick_vk_image;
     quick_vk_format = vk_format;
-    quick_sem_value = 0;
+    // quick_sem_value goes on: the semaphore is still the same one, and its counter only ever goes up. Counting from 0
+    // again (until 1.4.2) made each signal one it had already passed: an AMD driver refused those pictures
+    // (VK_ERROR_UNKNOWN), and no wait for the graphics card waited, until the count had caught up
     swapchain_size = new_swapchain_size;
     quick_window->setRenderTarget(QQuickRenderTarget());
 }
@@ -7361,8 +7367,10 @@ void QmlMainWindow::sync()
     }
 
     // The stream's display is going away: let go of its picture before Qt frees it
-    if (!live_overlay_item && live_overlay_tex)
-        destroyLiveOverlay();
+    for (LiveCapture &capture : live_captures) {
+        if (!capture.overlay_item && capture.overlay_tex)
+            destroyLiveOverlay(capture);
+    }
 
     if (!quick_tex)
         return;
@@ -7383,9 +7391,9 @@ void QmlMainWindow::sync()
         return;
     const qint64 sync_quick_render_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     quick_need_render.storeRelaxed(quick_render->sync() ? 1 : 0);
-    {
-        QQuickItem *overlay_item = live_overlay_item.data();
-        live_overlay_provider = overlay_item && overlay_item->isTextureProvider() ? overlay_item->textureProvider() : nullptr;
+    for (LiveCapture &capture : live_captures) {
+        QQuickItem *overlay_item = capture.overlay_item.data();
+        capture.overlay_provider = overlay_item && overlay_item->isTextureProvider() ? overlay_item->textureProvider() : nullptr;
     }
     const qint64 sync_quick_render_end_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (sync_quick_render_end_us >= sync_quick_render_begin_us) {
@@ -7494,10 +7502,12 @@ void QmlMainWindow::beginFrame()
     }
 
     // The stream drew the display's picture: Qt may only draw into it again once that is done
-    if (live_overlay_wait && live_overlay_sem) {
-        if (waitTimelineSemaphore(live_overlay_sem, live_overlay_sem_value, kQuickGpuWaitNs) == VK_TIMEOUT)
+    for (LiveCapture &capture : live_captures) {
+        if (!capture.overlay_wait || !capture.overlay_sem)
+            continue;
+        if (waitTimelineSemaphore(capture.overlay_sem, capture.overlay_sem_value, kQuickGpuWaitNs) == VK_TIMEOUT)
             qCWarning(chiakiGui) << "The stream's picture was not drawn within" << kQuickGpuWaitNs / 1000000000ull << "s";
-        live_overlay_wait = false;
+        capture.overlay_wait = false;
     }
 
     quick_window->setRenderTarget(QQuickRenderTarget::fromVulkanImage(
@@ -8767,7 +8777,7 @@ void QmlMainWindow::render()
         }
         close_started_frame(true);
         // No game picture yet (or none any more): the stream still gets its scene or display
-        captureLiveFrame(nullptr);
+        captureLiveFrames(nullptr);
         bool scheduled_pending = finalize_render();
         if (!scheduled_pending)
             schedulePostRenderWork();
@@ -8933,8 +8943,8 @@ void QmlMainWindow::render()
     RenderStep("close_started_frame()");
     close_started_frame(true);
     // Going live: the same picture once more at stream size, after the screen got its own
-    RenderStep("captureLiveFrame()");
-    captureLiveFrame(draw_direct_frame ? &direct_render_frame : hint_frame);
+    RenderStep("captureLiveFrames()");
+    captureLiveFrames(draw_direct_frame ? &direct_render_frame : hint_frame);
     // And for guests who get the smaller picture: the game alone
     RenderStep("captureSmallerFrame()");
     captureSmallerFrame(draw_direct_frame ? &direct_render_frame : hint_frame);
@@ -9313,51 +9323,67 @@ bool QmlMainWindow::renderFrameGen(struct pl_frame &target, const struct pl_rend
 
 // ------------------------------------------------------------------ going live
 
-void QmlMainWindow::setLiveOverlay(QQuickItem *item)
+void QmlMainWindow::setLiveOverlay(QQuickItem *item, bool upright)
 {
-    live_overlay_item = item;
+    live_captures[upright ? 1 : 0].overlay_item = item;
     // The stream's display changed: the scene has to be synced for the render thread to see it
     scheduleUpdate(true, UpdateRequestReason::SceneChanged);
 }
 
-void QmlMainWindow::releaseLiveCapture()
+void QmlMainWindow::setUprightGame(const QRectF &place, bool whole, const QPointF &focus, double zoom, bool blurred)
+{
+    QMutexLocker locker(&upright_game_mutex);
+    const QRectF in = place.intersected(QRectF(0, 0, 1, 1));
+    upright_game.x = static_cast<float>(in.x());
+    upright_game.y = static_cast<float>(in.y());
+    upright_game.width = static_cast<float>(in.width());
+    upright_game.height = static_cast<float>(in.height());
+    upright_game.whole = whole;
+    upright_game.focus_x = static_cast<float>(focus.x());
+    upright_game.focus_y = static_cast<float>(focus.y());
+    upright_game.zoom = static_cast<float>(std::clamp(zoom, 1.0, 4.0));
+    upright_game.blurred = blurred;
+}
+
+void QmlMainWindow::releaseLiveCapture(LiveCapture &capture)
 {
     pl_gpu gpu = placeboGpu();
     if (!gpu)
         return;
-    for (LiveReadback &slot : live_readback) {
+    for (LiveReadback &slot : capture.readback) {
         pl_buf_destroy(gpu, &slot.y);
         pl_buf_destroy(gpu, &slot.uv);
         slot.pending = false;
     }
-    pl_tex_destroy(gpu, &live_y);
-    pl_tex_destroy(gpu, &live_uv);
-    pl_renderer_destroy(&live_renderer);
-    live_width = live_height = 0;
-    live_readback_next = 0;
-    live_sync_y.clear();
-    live_sync_uv.clear();
+    pl_tex_destroy(gpu, &capture.y);
+    pl_tex_destroy(gpu, &capture.uv);
+    pl_tex_destroy(gpu, &capture.tiny);
+    pl_renderer_destroy(&capture.renderer);
+    capture.width = capture.height = 0;
+    capture.readback_next = 0;
+    capture.sync_y.clear();
+    capture.sync_uv.clear();
 }
 
-void QmlMainWindow::destroyLiveOverlay()
+void QmlMainWindow::destroyLiveOverlay(LiveCapture &capture)
 {
     pl_gpu gpu = placeboGpu();
-    if (gpu && live_overlay_tex)
-        pl_tex_destroy(gpu, &live_overlay_tex);
-    live_overlay_tex = {};
-    live_overlay_image = VK_NULL_HANDLE;
-    live_overlay_size = QSize();
-    live_overlay_provider = nullptr;
+    if (gpu && capture.overlay_tex)
+        pl_tex_destroy(gpu, &capture.overlay_tex);
+    capture.overlay_tex = {};
+    capture.overlay_image = VK_NULL_HANDLE;
+    capture.overlay_size = QSize();
+    capture.overlay_provider = nullptr;
 }
 
-bool QmlMainWindow::acquireLiveOverlay(struct pl_overlay *overlay, struct pl_overlay_part *part, int width, int height)
+bool QmlMainWindow::acquireLiveOverlay(LiveCapture &capture, struct pl_overlay *overlay, struct pl_overlay_part *part, int width, int height)
 {
     // Qt draws the display for the stream into a texture of its own (StreamView's live
     // overlay); with OpenGL the scene cannot change while the game is drawn, so only Vulkan
-    // live_overlay_provider is only set in sync(), while the GUI thread waits
+    // capture.overlay_provider is only set in sync(), while the GUI thread waits
     if (render_backend != RenderBackend::Vulkan)
         return false;
-    QSGTextureProvider *provider = live_overlay_provider.data();
+    QSGTextureProvider *provider = capture.overlay_provider.data();
     QSGTexture *texture = provider ? provider->texture() : nullptr;
     if (!texture)
         return false;
@@ -9371,16 +9397,16 @@ bool QmlMainWindow::acquireLiveOverlay(struct pl_overlay *overlay, struct pl_ove
         return false;
 
     pl_gpu gpu = placeboGpu();
-    if (!live_overlay_sem) {
+    if (!capture.overlay_sem) {
         struct pl_vulkan_sem_params sem_params = {
             .type = VK_SEMAPHORE_TYPE_TIMELINE,
         };
-        live_overlay_sem = pl_vulkan_sem_create(gpu, &sem_params);
-        if (!live_overlay_sem)
+        capture.overlay_sem = pl_vulkan_sem_create(gpu, &sem_params);
+        if (!capture.overlay_sem)
             return false;
     }
-    if (image != live_overlay_image || size != live_overlay_size) {
-        destroyLiveOverlay();
+    if (image != capture.overlay_image || size != capture.overlay_size) {
+        destroyLiveOverlay(capture);
         struct pl_vulkan_wrap_params wrap_params = {
             .image = image,
             .width = size.width(),
@@ -9388,27 +9414,27 @@ bool QmlMainWindow::acquireLiveOverlay(struct pl_overlay *overlay, struct pl_ove
             .format = VK_FORMAT_R8G8B8A8_UNORM,
             .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
         };
-        live_overlay_tex = pl_vulkan_wrap(gpu, &wrap_params);
-        if (!live_overlay_tex)
+        capture.overlay_tex = pl_vulkan_wrap(gpu, &wrap_params);
+        if (!capture.overlay_tex)
             return false;
-        live_overlay_image = image;
-        live_overlay_size = size;
-        live_overlay_provider = provider;
+        capture.overlay_image = image;
+        capture.overlay_size = size;
+        capture.overlay_provider = provider;
     }
     // Lent to libplacebo for this one picture; Qt gets it back in releaseLiveOverlay()
     struct pl_vulkan_release_params release_params = {
-        .tex = live_overlay_tex,
+        .tex = capture.overlay_tex,
         .layout = layout,
         .qf = VK_QUEUE_FAMILY_IGNORED,
     };
     pl_vulkan_release_ex(gpu, &release_params);
-    live_overlay_layout = layout;
+    capture.overlay_layout = layout;
 
     *part = {};
     part->src = {0, 0, static_cast<float>(size.width()), static_cast<float>(size.height())};
     part->dst = {0, 0, static_cast<float>(width), static_cast<float>(height)};
     *overlay = {};
-    overlay->tex = live_overlay_tex;
+    overlay->tex = capture.overlay_tex;
     overlay->repr = pl_color_repr_rgb;
     overlay->repr.alpha = PL_ALPHA_PREMULTIPLIED;
     overlay->color = pl_color_space_srgb;
@@ -9417,31 +9443,31 @@ bool QmlMainWindow::acquireLiveOverlay(struct pl_overlay *overlay, struct pl_ove
     return true;
 }
 
-void QmlMainWindow::releaseLiveOverlay()
+void QmlMainWindow::releaseLiveOverlay(LiveCapture &capture)
 {
-    live_overlay_sem_value++;
+    capture.overlay_sem_value++;
     struct pl_vulkan_hold_params hold_params = {
-        .tex = live_overlay_tex,
-        .layout = live_overlay_layout,
+        .tex = capture.overlay_tex,
+        .layout = capture.overlay_layout,
         .qf = VK_QUEUE_FAMILY_IGNORED,
         .semaphore = {
-            .sem = live_overlay_sem,
-            .value = live_overlay_sem_value,
+            .sem = capture.overlay_sem,
+            .value = capture.overlay_sem_value,
         },
     };
     if (pl_vulkan_hold_ex(placeboGpu(), &hold_params))
-        live_overlay_wait = true;
+        capture.overlay_wait = true;
 }
 
-void QmlMainWindow::collectLiveReadbacks(bool wait)
+void QmlMainWindow::collectLiveReadbacks(int shape, bool wait)
 {
+    LiveCapture &capture = live_captures[shape];
     pl_gpu gpu = placeboGpu();
-    if (!gpu || !live_y)
+    if (!gpu || !capture.y)
         return;
-    live::Engine &engine = live::Engine::Get();
     // Oldest first: each one handed over replaces the one before
     for (int i = 0; i < 3; i++) {
-        LiveReadback &slot = live_readback[(live_readback_next + i) % 3];
+        LiveReadback &slot = capture.readback[(capture.readback_next + i) % 3];
         if (!slot.pending)
             continue;
         const uint64_t timeout = wait ? 100000000ULL : 0;
@@ -9449,37 +9475,60 @@ void QmlMainWindow::collectLiveReadbacks(bool wait)
             continue;
         slot.pending = false;
         if (slot.y->data && slot.uv->data) {
-            engine.PushFrame(slot.y->data, live_width, slot.uv->data, live_width, live_width, live_height);
+            handOverLiveFrame(shape, slot.y->data, slot.uv->data);
             continue;
         }
-        live_sync_y.resize(slot.y->params.size);
-        live_sync_uv.resize(slot.uv->params.size);
-        if (pl_buf_read(gpu, slot.y, 0, live_sync_y.data(), live_sync_y.size())
-            && pl_buf_read(gpu, slot.uv, 0, live_sync_uv.data(), live_sync_uv.size()))
-            engine.PushFrame(live_sync_y.data(), live_width, live_sync_uv.data(), live_width, live_width, live_height);
+        capture.sync_y.resize(slot.y->params.size);
+        capture.sync_uv.resize(slot.uv->params.size);
+        if (pl_buf_read(gpu, slot.y, 0, capture.sync_y.data(), capture.sync_y.size())
+            && pl_buf_read(gpu, slot.uv, 0, capture.sync_uv.data(), capture.sync_uv.size()))
+            handOverLiveFrame(shape, capture.sync_y.data(), capture.sync_uv.data());
     }
 }
 
-void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
+/** To the stream's encoder and to the preview window; each takes what it wants. */
+void QmlMainWindow::handOverLiveFrame(int shape, const uint8_t *y, const uint8_t *uv)
 {
+    const int width = live_captures[shape].width, height = live_captures[shape].height;
+    live::Engine::Get().PushFrame(static_cast<live::Shape>(shape), y, width, uv, width, width, height);
+    LivePreview::Get().Push(shape, static_cast<int64_t>(chiaki_time_now_monotonic_us()), y, width, uv, width, width, height);
+}
+
+void QmlMainWindow::captureLiveFrames(const struct pl_frame *image)
+{
+    for (int shape = 0; shape < live::kShapes; shape++)
+        captureLiveFrame(shape, image);
+}
+
+void QmlMainWindow::captureLiveFrame(int shape, const struct pl_frame *image)
+{
+    LiveCapture &capture = live_captures[shape];
+    const live::Shape live_shape = static_cast<live::Shape>(shape);
+    const bool upright = live_shape == live::Shape::Upright;
     live::Engine &engine = live::Engine::Get();
-    if (!engine.Running()) {
-        if (live_renderer)
-            releaseLiveCapture();
+    const LivePreview &preview = LivePreview::Get();
+    const bool on_air = engine.Running() && engine.Uses(live_shape);
+    if (!on_air && !preview.Wanted(shape)) {
+        if (capture.renderer)
+            releaseLiveCapture(capture);
         return;
     }
-    collectLiveReadbacks(false);
-    if (!engine.WantsFrame(static_cast<int64_t>(chiaki_time_now_monotonic_us())))
+    collectLiveReadbacks(shape, false);
+    // While live the preview shows the stream's own pictures; before that it has some drawn for itself
+    const int64_t now_us = static_cast<int64_t>(chiaki_time_now_monotonic_us());
+    if (on_air ? !engine.WantsFrame(live_shape, now_us) : !preview.Due(shape, now_us))
         return;
     // A scene (Be right back, ...) covers everything: no need to draw the game under it
-    if (live_scene_active.loadAcquire() != 0)
+    if (capture.scene_active.loadAcquire() != 0)
         image = nullptr;
 
     pl_gpu gpu = placeboGpu();
-    const int width = engine.Width();
-    const int height = engine.Height();
-    if (!live_renderer || width != live_width || height != live_height) {
-        releaseLiveCapture();
+    const int width = on_air ? engine.Width(live_shape) : preview.Width(shape);
+    const int height = on_air ? engine.Height(live_shape) : preview.Height(shape);
+    if (width < 2 || height < 2)
+        return;
+    if (!capture.renderer || width != capture.width || height != capture.height) {
+        releaseLiveCapture(capture);
         const enum pl_fmt_caps caps = static_cast<enum pl_fmt_caps>(PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_HOST_READABLE);
         pl_fmt r8 = pl_find_fmt(gpu, PL_FMT_UNORM, 1, 8, 8, caps);
         pl_fmt rg8 = pl_find_fmt(gpu, PL_FMT_UNORM, 2, 8, 8, caps);
@@ -9492,24 +9541,28 @@ void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
             .h = height,
             .format = r8,
             .renderable = true,
+            // For making it black
+            .blit_dst = (r8->caps & PL_FMT_CAP_BLITTABLE) && (rg8->caps & PL_FMT_CAP_BLITTABLE),
             .host_readable = true,
         };
         struct pl_tex_params uv_params = y_params;
         uv_params.w = width / 2;
         uv_params.h = height / 2;
         uv_params.format = rg8;
-        live_y = pl_tex_create(gpu, &y_params);
-        live_uv = pl_tex_create(gpu, &uv_params);
-        live_renderer = pl_renderer_create(placebo_log, gpu);
-        if (!live_y || !live_uv || !live_renderer) {
+        capture.y = pl_tex_create(gpu, &y_params);
+        capture.uv = pl_tex_create(gpu, &uv_params);
+        if (upright)
+            capture.tiny = CreateUprightTiny(gpu);
+        capture.renderer = pl_renderer_create(placebo_log, gpu);
+        if (!capture.y || !capture.uv || !capture.renderer) {
             qCWarning(chiakiGui) << "Live: could not create the textures for the stream picture";
-            releaseLiveCapture();
+            releaseLiveCapture(capture);
             return;
         }
         // Read back without waiting where the GPU allows it, else right away. Buffers that
         // stay mapped (Vulkan) are read in place; others (OpenGL) are copied out once done.
         const bool can_map = gpu->limits.max_mapped_size >= static_cast<size_t>(width) * height;
-        for (LiveReadback &slot : live_readback) {
+        for (LiveReadback &slot : capture.readback) {
             struct pl_buf_params y_buf = {
                 .size = static_cast<size_t>(width) * height,
                 .host_readable = !can_map,
@@ -9520,7 +9573,7 @@ void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
             slot.y = pl_buf_create(gpu, &y_buf);
             slot.uv = pl_buf_create(gpu, &uv_buf);
             if (!slot.y || !slot.uv) {
-                for (LiveReadback &s : live_readback) {
+                for (LiveReadback &s : capture.readback) {
                     pl_buf_destroy(gpu, &s.y);
                     pl_buf_destroy(gpu, &s.uv);
                 }
@@ -9528,26 +9581,26 @@ void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
                 break;
             }
         }
-        live_width = width;
-        live_height = height;
-        qCInfo(chiakiGui) << "Live: drawing the stream picture at" << width << "x" << height;
+        capture.width = width;
+        capture.height = height;
+        qCInfo(chiakiGui) << "Live: drawing the" << (upright ? "upright" : "wide") << "stream picture at" << width << "x" << height;
     }
 
-    const bool mapped = live_readback[0].y != nullptr;
-    LiveReadback &slot = live_readback[live_readback_next];
+    const bool mapped = capture.readback[0].y != nullptr;
+    LiveReadback &slot = capture.readback[capture.readback_next];
     if (mapped && slot.pending) {
         // The GPU is three pictures behind: wait for the oldest instead of piling up more
-        collectLiveReadbacks(true);
+        collectLiveReadbacks(shape, true);
         if (slot.pending)
             return;
     }
 
     struct pl_frame target = {};
     target.num_planes = 2;
-    target.planes[0].texture = live_y;
+    target.planes[0].texture = capture.y;
     target.planes[0].components = 1;
     target.planes[0].component_mapping[0] = PL_CHANNEL_Y;
-    target.planes[1].texture = live_uv;
+    target.planes[1].texture = capture.uv;
     target.planes[1].components = 2;
     target.planes[1].component_mapping[0] = PL_CHANNEL_U;
     target.planes[1].component_mapping[1] = PL_CHANNEL_V;
@@ -9561,12 +9614,27 @@ void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
     target.crop = {0, 0, static_cast<float>(width), static_cast<float>(height)};
     pl_frame_set_chroma_location(&target, PL_CHROMA_LEFT);
     // The whole game picture, with black bars if it is not 16:9
-    if (image)
+    if (image && !upright)
         pl_rect2df_aspect_copy(&target.crop, &image->crop, 0.0);
 
     struct pl_overlay overlay;
     struct pl_overlay_part overlay_part;
-    const bool with_overlay = acquireLiveOverlay(&overlay, &overlay_part, width, height);
+    struct pl_render_params params = pl_render_default_params;
+    bool game_drawn = true;
+    if (image && upright) {
+        UprightGame game;
+        {
+            QMutexLocker locker(&upright_game_mutex);
+            game = upright_game;
+        }
+        game_drawn = DrawUprightGame(gpu, capture.renderer, capture.tiny, game, image, target, width, height, params);
+        // Only what is laid over it is left
+        image = nullptr;
+        target.crop = {0, 0, static_cast<float>(width), static_cast<float>(height)};
+        params.border = PL_CLEAR_SKIP;
+        params.background = PL_CLEAR_SKIP;
+    }
+    const bool with_overlay = acquireLiveOverlay(capture, &overlay, &overlay_part, width, height);
     if (with_overlay) {
         // The display covers the whole stream picture, not just the game in it
         overlay_part.dst = {0, 0, static_cast<float>(width), static_cast<float>(height)};
@@ -9574,10 +9642,14 @@ void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
         target.num_overlays = 1;
     }
 
-    struct pl_render_params params = pl_render_default_params;
-    const bool rendered = pl_render_image(live_renderer, image, &target, &params);
+    if (!image && !with_overlay && !(upright && params.border == PL_CLEAR_SKIP)) {
+        // Neither the game nor anything over it: black, not what was there before (pl_render_image() leaves that)
+        const float black[3] = { 0, 0, 0 };
+        pl_frame_clear(gpu, &target, black);
+    }
+    const bool rendered = game_drawn && pl_render_image(capture.renderer, image, &target, &params);
     if (with_overlay)
-        releaseLiveOverlay();
+        releaseLiveOverlay(capture);
     if (!rendered) {
         qCWarning(chiakiGui) << "Live: could not draw the stream picture";
         return;
@@ -9585,35 +9657,35 @@ void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
 
     if (mapped) {
         struct pl_tex_transfer_params y_transfer = {
-            .tex = live_y,
+            .tex = capture.y,
             .row_pitch = static_cast<size_t>(width),
             .buf = slot.y,
         };
         struct pl_tex_transfer_params uv_transfer = {
-            .tex = live_uv,
+            .tex = capture.uv,
             .row_pitch = static_cast<size_t>(width),
             .buf = slot.uv,
         };
         if (pl_tex_download(gpu, &y_transfer) && pl_tex_download(gpu, &uv_transfer)) {
             slot.pending = true;
-            live_readback_next = (live_readback_next + 1) % 3;
+            capture.readback_next = (capture.readback_next + 1) % 3;
         }
         pl_gpu_flush(gpu);
     } else {
-        live_sync_y.resize(static_cast<size_t>(width) * height);
-        live_sync_uv.resize(static_cast<size_t>(width) * (height / 2));
+        capture.sync_y.resize(static_cast<size_t>(width) * height);
+        capture.sync_uv.resize(static_cast<size_t>(width) * (height / 2));
         struct pl_tex_transfer_params y_transfer = {
-            .tex = live_y,
+            .tex = capture.y,
             .row_pitch = static_cast<size_t>(width),
-            .ptr = live_sync_y.data(),
+            .ptr = capture.sync_y.data(),
         };
         struct pl_tex_transfer_params uv_transfer = {
-            .tex = live_uv,
+            .tex = capture.uv,
             .row_pitch = static_cast<size_t>(width),
-            .ptr = live_sync_uv.data(),
+            .ptr = capture.sync_uv.data(),
         };
         if (pl_tex_download(gpu, &y_transfer) && pl_tex_download(gpu, &uv_transfer))
-            engine.PushFrame(live_sync_y.data(), width, live_sync_uv.data(), width, width, height);
+            handOverLiveFrame(shape, capture.sync_y.data(), capture.sync_uv.data());
     }
 }
 

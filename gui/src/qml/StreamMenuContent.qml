@@ -18,6 +18,12 @@ import "picturewords.js" as PictureWords
 FocusScope {
     id: streamMenu
 
+    // As the pages have it: the menu lies in a popup or in a window of its own, where nothing hands it down
+    Material.theme: Material.Dark
+    Material.accent: "#8c52ff"
+    Material.primary: "#161230"
+    Material.background: "#0d0b1f"
+
     /** Gets the focus when the menu opens. */
     readonly property Item initialFocusItem: resumeButton
     /** Bind to whether the menu is open: it slides in and out by itself. */
@@ -41,6 +47,8 @@ FocusScope {
     signal sourceRequested()
     signal keysSettingsRequested()
     signal controllersSettingsRequested()
+    /** Live streaming: where the stream goes and how it looks. */
+    signal liveSettingsRequested()
     /** Drag the things on the game picture into place. */
     signal arrangeRequested()
 
@@ -79,6 +87,8 @@ FocusScope {
     }
 
     onShownChanged: {
+        // A place that needs the player (a stream key that stopped working): the live panel is open at once
+        livePanel.active = shown && Chiaki.live.live && Object.values(Chiaki.live.placeStates).some((s) => s.state === "failed" || s.state === "missing");
         if (!shown)
             closeMenus();
     }
@@ -666,7 +676,7 @@ FocusScope {
                 }
             }
 
-            // Going live from here, to Twitch or another service (set up under Settings → Live streaming)
+            // Going live from here, to one place or several (set up under Settings → Live streaming): the panel below
             C.PillButton {
                 id: liveButton
                 visible: !!streamMenu.session
@@ -675,16 +685,12 @@ FocusScope {
                 font.pixelSize: 14
                 firstInFocusChain: true
                 lastInFocusChain: true
-                text: Chiaki.live.live ? qsTr("Stop live") : qsTr("Go live")
-                Accessible.description: qsTr("Streams what you see and hear to %1").arg(Chiaki.live.server)
+                text: Chiaki.live.state === "live" ? qsTr("Live") : Chiaki.live.live ? qsTr("Going live…") : qsTr("Go live")
+                Accessible.description: Chiaki.live.live ? qsTr("Every place you stream to, and Stop") : qsTr("Streams what you see and hear")
                 onClicked: {
-                    if (Chiaki.live.live) {
-                        Chiaki.live.stop();
-                        return;
-                    }
-                    const problem = Chiaki.live.start();
-                    liveProblem.text = problem;
-                    liveProblemTimer.restart();
+                    livePanel.active = !livePanel.active;
+                    if (livePanel.item && visualFocus)
+                        livePanel.item.firstItem.forceActiveFocus(Qt.TabFocusReason);
                 }
             }
 
@@ -713,34 +719,24 @@ FocusScope {
         }
     }
 
-    // What is missing for going live, under the buttons for a moment
-    Rectangle {
-        visible: liveProblem.text.length > 0
-        x: topBar.x + topBar.width - width
-        y: topBar.y + topBar.height + 8
-        width: Math.min(liveProblem.implicitWidth + 28, topBar.width)
-        height: liveProblem.implicitHeight + 16
-        radius: 12
-        color: Qt.rgba(14 / 255, 11 / 255, 30 / 255, 0.92)
-        border.width: 1
-        border.color: Qt.rgba(0.94, 0.27, 0.43, 0.55)
+    // The places a live stream goes to, under its button; by itself where one of them needs the player
+    Loader {
+        id: livePanel
+        active: false
+        z: 5
+        x: Math.max(topBar.x, topBar.x + topBar.width - width)
+        y: topBar.y + topBar.height + 10
+        width: Math.min(440, topBar.width)
         opacity: streamMenu.reveal
-
-        Text {
-            id: liveProblem
-            x: 14
-            y: 8
-            width: parent.width - 28
-            wrapMode: Text.WordWrap
-            font.pixelSize: 13
-            font.weight: Font.Bold
-            color: "#ffc2d1"
-        }
-
-        Timer {
-            id: liveProblemTimer
-            interval: 8000
-            onTriggered: liveProblem.text = ""
+        sourceComponent: Component {
+            LivePanel {
+                maximumHeight: streamMenu.height - livePanel.y - streamMenu.margin
+                onSettingsRequested: streamMenu.liveSettingsRequested()
+                onCloseRequested: {
+                    livePanel.active = false;
+                    streamMenu.focusItem(liveButton);
+                }
+            }
         }
     }
 
@@ -1268,7 +1264,7 @@ FocusScope {
                 // Twitch alerts: what is up now and waiting, and a pause
                 DockButton {
                     id: alertsButton
-                    readonly property int waiting: Chiaki.alerts ? Chiaki.alerts.waiting + (Chiaki.alerts.current.kind ? 1 : 0) : 0
+                    readonly property int waiting: Chiaki.alerts ? Chiaki.alerts.pending : 0
                     visible: !!Chiaki.twitch && Chiaki.twitch.state === "logged_in"
                     iconName: "heart"
                     text: waiting > 0 ? qsTr("Alerts · %1").arg(waiting) : qsTr("Alerts")
@@ -1285,7 +1281,7 @@ FocusScope {
                         background: PlayTogetherBar.MenuGround {}
 
                         PlayTogetherBar.MenuEntry {
-                            enabled: !!Chiaki.alerts && !!Chiaki.alerts.current.kind
+                            enabled: !!Chiaki.alerts && Chiaki.alerts.showing
                             iconName: "forward"
                             text: qsTr("Skip this alert")
                             onTriggered: Chiaki.alerts.skip()

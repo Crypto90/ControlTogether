@@ -43,7 +43,8 @@ int ct_look_remove(const char *folder, const char *id);
 /*
  * The looks installed in `folder`, as one JSON object {id: meta}; each meta is
  * {"id","name","author","version","description","colors":{role:"#rrggbb"},"alerts":{…} (as the pack
- * has it, cleaned by the pages), "typeface":{…}, "licensee","licence" (kept, never shown),
+ * has it, cleaned by the pages), "typeface":{…}, "upright":{"x":0..1,"top":bool} (which part of its
+ * picture stands in a live stream's upright one, where the pack says it), "licensee","licence" (kept, never shown),
  * "files":{"<name>":{"size", "w", "h" (pictures)}}}. Returns the length the whole needs; it is
  * written only when it fits (with its terminating zero).
  */

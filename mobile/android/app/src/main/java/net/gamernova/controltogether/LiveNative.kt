@@ -6,9 +6,9 @@ import java.nio.ByteBuffer
 
 /**
  * Going live, the native side (cpp/live_jni.cpp over the core's ctlive.h): the core mixes the
- * stream's sound and sends it all (FLV over RTMP or RTMPS); the native side encodes the sound as
- * AAC and decodes the game picture a second time for the stream's own screen. One stream for the
- * whole app.
+ * stream's sound and sends it all (FLV over RTMP or RTMPS), to one place or several, in a wide and
+ * an upright picture; the native side encodes the sound as AAC and decodes the game picture once
+ * more for the stream. One stream for the whole app.
  */
 object LiveNative {
     init {
@@ -30,10 +30,26 @@ object LiveNative {
     const val PART_ROOM_MUSIC = 5
     const val PART_PRESSES = 6
 
-    /** Goes live (the key at the end of the address, never logged): null if it started, else why not. */
-    external fun start(url: String, caFile: String, width: Int, height: Int, fps: Int, videoKbps: Int, audioKbps: Int): String?
+    /** The two pictures a stream can have (`shape`, ctlive.h CT_LIVE_WIDE and CT_LIVE_UPRIGHT). */
+    const val WIDE = 0
+    const val UPRIGHT = 1
+    const val SHAPES = 2
+
+    /**
+     * Goes live to these places at once, each its address (the key at its end, never logged) and shape. `pictures`: width,
+     * height, frames a second and kbit/s of the wide picture, then of the upright one. Null if it started, else why not.
+     */
+    external fun start(ids: Array<String>, urls: Array<String>, shapes: IntArray, caFile: String, pictures: IntArray, audioKbps: Int): String?
+    /** While live: another place, or this one anew (another key, address or shape, or it had given up); the others go on. */
+    external fun setPlace(id: String, url: String, shape: Int): Boolean
+    /** While live: this place ends, the others go on. */
+    external fun removePlace(id: String)
+    /** Whether a place takes this picture (one that gave up does not). */
+    external fun uses(shape: Int): Boolean
+    /** This device cannot make this picture: its places say `why`, the others go on. */
+    external fun noPicture(shape: Int, why: String)
     external fun stop()
-    /** The sound's encoder goes once the stream ended by itself. */
+    /** The sound's encoders go once the stream ended by itself. */
     external fun stopSound()
     external fun state(): Int
     external fun running(): Boolean
@@ -42,18 +58,26 @@ object LiveNative {
     /** The numbers as JSON (ctlive.h ct_live_stats_json). */
     external fun stats(): ByteArray
 
-    /** One picture of the H.264 encoder (Annex B), or its codec config (the parameter sets). */
-    external fun video(buffer: ByteBuffer, offset: Int, size: Int, timeMs: Long, key: Boolean)
+    /** One picture of this shape's H.264 encoder (Annex B), or its codec config (the parameter sets). */
+    external fun video(shape: Int, buffer: ByteBuffer, offset: Int, size: Int, timeMs: Long, key: Boolean)
     external fun setEncoder(name: String)
-    /** The core wants a key frame (a new connection): asked by the encoder's thread. */
-    external fun takeKeyframe(): Boolean
+    /** The core wants a key frame of this shape (a new connection): asked by its encoder's thread. */
+    external fun takeKeyframe(shape: Int): Boolean
 
-    /** The stream's screen's surface the game picture is decoded onto, or null. */
+    /** The surface the game picture is decoded onto (LiveGame's texture), or null. */
     external fun gameSurface(surface: Surface?)
-    /** [width, height] of the game picture; 0 x 0 before it came. */
-    external fun gameSize(): IntArray
+    /** The game's drawing (LiveGame's thread, its OpenGL context current): made (0: not on this device), and let go. */
+    external fun glNew(): Long
+    external fun glFree(gl: Long)
+    /** The game into the framebuffer bound now, at its place (gamePlace); false before a picture of it came. */
+    external fun glDraw(gl: Long, texture: Int, matrix: FloatArray, place: FloatArray, width: Int, height: Int): Boolean
+    /** All of the game as RGBA, the top row first; null before a picture of it came. */
+    external fun glStill(gl: Long, texture: Int, matrix: FloatArray, width: Int, height: Int): ByteArray?
+    /** Where the game goes, before a page says it: x, y, w, h, whole, blurred, zoom, fx, fy (ctlive.h ct_live_game). */
+    external fun gamePlace(shape: Int): FloatArray
     external fun wantGameKeyframe()
 
+    /** `slot`: the player of a voice; the pictures that hear an effect, 1 the wide one, 2 the upright one, 3 both. */
     external fun pcm(part: Int, slot: Int, pcm: ShortArray, frames: Int, channels: Int, rate: Int)
     external fun musicQueued(): Int
     external fun levels(game: Int, voices: Int, mic: Int)

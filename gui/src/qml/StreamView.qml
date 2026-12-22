@@ -22,6 +22,8 @@ Item {
     // one, the menu did not show over the game on Windows, and the question when ending the
     // session (which holds every key and click until it is answered) stayed out of sight.
     readonly property var streamWindow: Qt.platform.os === "osx" ? hostWindow : Chiaki.window
+    /** The stream menu, while it is open in a window of its own (some renderers); else null. */
+    readonly property var menuWindow: separateMenuWindow.visible ? separateMenuWindow : null
     property bool sessionError: false
     property bool sessionLoading: true
     /** The console was woken first (AutoConnectView): the connecting screen keeps its "Waking it" step. */
@@ -599,6 +601,10 @@ Item {
                 menuController.close();
                 settingsWindow.page = "controllers";
             }
+            onLiveSettingsRequested: {
+                menuController.close();
+                settingsWindow.page = "live";
+            }
             onArrangeRequested: {
                 menuController.close();
                 view.hud.editing = true;
@@ -611,6 +617,9 @@ Item {
     readonly property bool talkOnly: !!Chiaki.session && Chiaki.session.coplayTalkOnly
     /** Viewers see the scenes: the app's own live stream, or OBS through the overlay. */
     readonly property bool scenesWatched: Chiaki.live.live || !!Chiaki.settings.overlayEnabled
+    /** The live stream's two pictures are drawn: for a place that takes them, or for the preview windows. */
+    readonly property bool drawsWide: (Chiaki.live.live && Chiaki.live.wide) || Chiaki.live.previewWide
+    readonly property bool drawsUpright: (Chiaki.live.live && Chiaki.live.upright) || Chiaki.live.previewUpright
     /** What opens the stream menu here, for the lines that name it. */
     readonly property string menuKeys: Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut()
                                                                  : (Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O")
@@ -818,7 +827,7 @@ Item {
         readonly property bool sceneUp: !!Chiaki.scenes && Chiaki.scenes.shown !== "game"
         /** A Twitch alert is up: it goes on top of whatever the stream shows. */
         readonly property bool alertUp: !!Chiaki.alerts && !!Chiaki.alerts.current.kind
-        active: Chiaki.live.live && !useSeparateMenuWindow && (!!Chiaki.live.values.overlays || sceneUp || alertUp)
+        active: view.drawsWide && !useSeparateMenuWindow && (!!Chiaki.live.values.overlays || sceneUp || alertUp)
         onSceneUpChanged: if (active) Chiaki.window.setLiveScene(sceneUp)
         onActiveChanged: Chiaki.window.setLiveScene(active && sceneUp)
         sourceComponent: Component {
@@ -877,6 +886,44 @@ Item {
         }
     }
 
+    // The upright picture of the stream (TikTok, YouTube Shorts), the same way: its own display,
+    // scenes and alerts (UprightStage.qml), while a place takes one. It also says where the game goes.
+    Loader {
+        id: uprightOverlayLoader
+        anchors.fill: parent
+        readonly property bool sceneUp: liveOverlayLoader.sceneUp
+        active: view.drawsUpright && !useSeparateMenuWindow
+        onSceneUpChanged: if (active) Chiaki.window.setLiveScene(sceneUp, true)
+        onActiveChanged: Chiaki.window.setLiveScene(active && sceneUp, true)
+        sourceComponent: Component {
+            Item {
+                UprightStage {
+                    id: uprightCanvas
+                    scene: Chiaki.scenes ? Chiaki.scenes.shown : "game"
+                    enabled: false
+                }
+
+                ShaderEffectSource {
+                    id: uprightTexture
+                    sourceItem: uprightCanvas
+                    hideSource: true
+                    live: true
+                    recursive: false
+                    textureSize: Chiaki.live.uprightSize
+                    format: ShaderEffectSource.RGBA8
+                    // As above: one pixel that nobody can make out, beside the wide one's
+                    x: parent.width - 2
+                    y: parent.height - 1
+                    width: 1
+                    height: 1
+                    opacity: 0.01
+                    Component.onCompleted: Chiaki.window.setLiveOverlay(uprightTexture, true)
+                    Component.onDestruction: Chiaki.window.setLiveOverlay(null, true)
+                }
+            }
+        }
+    }
+
     // Twitch alerts on the streamer's own screen too, if they want (Settings → Alerts)
     Loader {
         active: !useSeparateMenuWindow && !!Chiaki.alerts && !!Chiaki.alerts.values.on_screen
@@ -884,6 +931,7 @@ Item {
         sourceComponent: Component {
             Item {
                 StreamAlert {
+                    anywhere: true
                     // As wide as 16:9 makes it, in the middle
                     readonly property real fit: Math.min(parent.width / 1920, parent.height / 1080)
                     x: (parent.width - 1920 * fit) / 2
@@ -1027,6 +1075,37 @@ Item {
     StreamMusicWindow {
         id: musicWindow
         view: view
+    }
+
+    /** On the game's own monitor the previews stay in front, of the stream menu's window too. */
+    function previewsForward() {
+        for (const it of [widePreview.item, uprightPreview.item]) {
+            if (it && it.inFront && it.visible)
+                it.raise();
+        }
+    }
+
+    // What goes out live, wide and upright, each in a window for another monitor (the stream menu's Go live)
+    Loader {
+        id: widePreview
+        active: Chiaki.live.previewWide
+        sourceComponent: Component {
+            LivePreviewWindow {
+                view: widePreview.parent
+                upright: false
+            }
+        }
+    }
+
+    Loader {
+        id: uprightPreview
+        active: Chiaki.live.previewUpright
+        sourceComponent: Component {
+            LivePreviewWindow {
+                view: uprightPreview.parent
+                upright: true
+            }
+        }
     }
 
     // The streamer's viewer queue, from the room panel: beside the picture, as the music
@@ -1315,6 +1394,7 @@ Item {
         height: separateMenuHeight > 0 ? separateMenuHeight : view.height
         open: useSeparateMenuWindow && menuController.open
         closing: useSeparateMenuWindow && menuController.closing
+        onCameForward: view.previewsForward()
         onCloseRequested: menuController.close()
         onDisplaySettingsRequested: {
             menuController.close();
@@ -1356,6 +1436,18 @@ Item {
         onControllersSettingsRequested: {
             menuController.close();
             settingsWindow.page = "controllers";
+        }
+        onLiveSettingsRequested: {
+            menuController.close();
+            settingsWindow.page = "live";
+        }
+        onMusicRequested: {
+            menuController.close();
+            musicWindow.open = true;
+        }
+        onQueueRequested: {
+            menuController.close();
+            queueWindow.open = true;
         }
         onArrangeRequested: {
             menuController.close();

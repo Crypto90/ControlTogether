@@ -6,23 +6,30 @@ import org.streetpea.chiaking
 
 import "../controls" as C
 
-// Live streaming: going live to Twitch (or any RTMP server) straight from the app, with
-// what this player sees and hears. Set up here; "Go live" and "Stop live" are in the
-// stream menu. Everything lives in Chiaki.live (livecontroller.h); the stream key goes to
-// the system's password store, never into the settings file.
+// Live streaming: going live to Twitch, YouTube, TikTok or any RTMP server straight from the app, several of
+// them at once, with what this player sees and hears: wide as on screen, and upright for phones. Set up here;
+// "Go live" and "Stop live" are in the stream menu. Everything lives in Chiaki.live (livecontroller.h); the
+// stream keys go to the system's password store, never into the settings file.
 C.SettingsPage {
     id: page
     title: qsTr("Live streaming")
-    description: qsTr("Stream what you see and hear to Twitch, straight from this computer, without OBS. Host and guests each go live on their own; everybody in the session sees who is live.")
+    description: qsTr("Stream what you see and hear, straight from this computer and without OBS, to one place or several at once. Host and guests each go live on their own; everybody in the session sees who is live.")
 
     readonly property var live: Chiaki.live
     readonly property var values: live ? live.values : ({})
-    readonly property bool custom: values.service === "custom"
+    readonly property var places: live ? live.places : []
+    readonly property bool anyWide: places.some((p) => p.shape !== "upright")
+    readonly property bool anyUpright: places.some((p) => p.shape === "upright")
     readonly property var qualities: ["720p30", "720p60", "1080p30", "1080p60"]
     readonly property var qualityNames: [qsTr("720p, 30 frames a second"), qsTr("720p, 60 frames a second"),
         qsTr("1080p, 30 frames a second"), qsTr("1080p, 60 frames a second")]
+    readonly property var uprightQualities: ["720p30", "1080p30", "1080p60"]
+    readonly property var uprightQualityNames: [qsTr("720 × 1280, 30 frames a second"), qsTr("1080 × 1920, 30 frames a second"),
+        qsTr("1080 × 1920, 60 frames a second")]
     /** With OpenGL the display cannot be drawn into the stream (see StreamView's live overlay). */
     readonly property bool overlaysPossible: Chiaki.window.runtimeRendererBackend !== 1
+    /** The place whose settings are open, "" for none. */
+    property string openPlace: ""
 
     function set(key, value) {
         live.set(key, value);
@@ -38,120 +45,88 @@ C.SettingsPage {
         }
     }
 
+    /** "6", "4.5": kbit/s as Mbit/s, for reading. */
+    function mbits(kbps) {
+        return Number(kbps / 1000).toLocaleString(Qt.locale(), "f", kbps % 1000 ? 1 : 0);
+    }
+
     // ------------------------------------------------ where it goes
 
     C.SettingsGroup {
         title: qsTr("Where to")
+        note: qsTr("Go live streams to every place that is on, at the same time.")
+        card: false
 
-        C.SettingsRow {
-            title: qsTr("Service")
-            subtitle: page.custom ? qsTr("Any service that takes RTMP or RTMPS: YouTube, Kick, your own server.")
-                                  : qsTr("Twitch picks its nearest server, and the stream goes there encrypted (RTMPS).")
-            keywords: qsTr("twitch youtube kick rtmp rtmps server stream platform")
-            textMinimum: 200
+        Repeater {
+            // By number: a change in the list then changes a card instead of making all of them anew under one's fingers
+            model: page.places.length
 
-            C.Segmented {
-                model: [qsTr("Twitch"), qsTr("Other service")]
-                currentIndex: page.custom ? 1 : 0
-                onActivated: (index) => page.set("service", index === 1 ? "custom" : "twitch")
+            LivePlace {
+                required property int index
+                place: page.places[index] || ({ id: "", service: "other", name: "", shape: "wide", server: "", on: false, keySaved: false, keyAt: 0, missing: "" })
+                open: page.openPlace === place.id && place.id.length > 0
+                onOpenRequested: (open) => page.openPlace = open ? place.id : ""
             }
         }
 
-        C.SettingsRow {
-            visible: page.custom
-            sub: true
-            title: qsTr("Server address")
-            subtitle: qsTr("As your service shows it, starting with rtmp:// or rtmps://.")
-            keywords: qsTr("rtmp url ingest server")
-            textMinimum: 180
+        C.PillButton {
+            id: addButton
+            iconName: "plus"
+            text: qsTr("Add a place")
+            onClicked: addMenu.popup(addButton, 0, addButton.height + 6)
 
-            C.Field {
-                Layout.preferredWidth: 320
-                Layout.fillWidth: true
-                Accessible.name: qsTr("Server address")
-                // Streamer mode: hidden unless it is being typed (some services put the key in it)
-                echoMode: Chiaki.settings.streamerMode && readOnly ? TextInput.Password : TextInput.Normal
-                hint: "rtmps://"
-                text: page.values.server || ""
-                onEditingFinished: page.set("server", text.trim())
-            }
-        }
+            C.Menu {
+                id: addMenu
 
-        C.SettingsRow {
-            id: keyRow
-            title: qsTr("Stream key")
-            subtitle: {
-                let where = page.live.keyStore ? qsTr("Kept in %1, never in the settings file.").arg(page.live.keyStore)
-                                               : qsTr("This computer has no password store the app can use: the key is kept until the app quits.");
-                if (page.custom)
-                    return qsTr("If your service gives you one; else leave it empty.") + " " + where;
-                return qsTr("On Twitch: Creator Dashboard → Settings → Stream.") + " " + where;
-            }
-            keywords: qsTr("key secret password twitch dashboard")
-            textMinimum: 180
-            property string note: ""
+                Repeater {
+                    model: [{ service: "twitch", name: "Twitch", detail: qsTr("Wide") }, { service: "youtube", name: "YouTube", detail: qsTr("Wide or upright") },
+                            { service: "tiktok", name: "TikTok", detail: qsTr("Upright") }, { service: "other", name: qsTr("Another service"), detail: qsTr("Kick, your own server") }]
 
-            ColumnLayout {
-                spacing: 6
-
-                RowLayout {
-                    spacing: 8
-
-                    C.Badge {
-                        tone: page.live.keySaved ? "good" : "wait"
-                        dot: true
-                        text: page.live.keySaved ? qsTr("Saved") : qsTr("Not saved yet")
-                    }
-
-                    C.TextLink {
-                        visible: page.live.keySaved
-                        text: qsTr("Remove")
-                        onClicked: {
-                            page.live.clearKey();
-                            keyRow.note = "";
-                        }
-                    }
-
-                    C.TextLink {
-                        visible: !page.custom
-                        text: qsTr("Open Twitch")
-                        onClicked: Qt.openUrlExternally("https://dashboard.twitch.tv/settings/stream")
+                    C.MenuEntry {
+                        required property var modelData
+                        iconName: "broadcast"
+                        text: modelData.name
+                        detail: modelData.detail
+                        onTriggered: page.openPlace = page.live.addPlace(modelData.service)
                     }
                 }
+            }
+        }
 
-                RowLayout {
-                    spacing: 8
+        // What all of it asks of the connection
+        Rectangle {
+            Layout.fillWidth: true
+            visible: page.live.upload > 0
+            implicitHeight: uploadColumn.implicitHeight + 28
+            radius: 16
+            color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.08)
+            border.width: 1
+            border.color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.35)
 
-                    C.Field {
-                        id: keyField
-                        Layout.preferredWidth: 240
-                        Accessible.name: qsTr("Stream key")
-                        // Never shown, not even while typing
-                        echoMode: TextInput.Password
-                        hint: page.live.keySaved ? qsTr("Paste a new key to replace it") : qsTr("Paste your stream key")
-                        onAccepted: saveKey.clicked()
-                    }
+            Column {
+                id: uploadColumn
+                x: 18
+                y: 14
+                width: parent.width - 36
+                spacing: 3
 
-                    C.PillButton {
-                        id: saveKey
-                        small: true
-                        kind: "primary"
-                        enabled: keyField.text.trim().length > 0
-                        text: qsTr("Save")
-                        onClicked: {
-                            keyRow.note = page.live.saveKey(keyField.text);
-                            keyField.text = "";
-                        }
-                    }
+                Text {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    color: C.Theme.text
+                    font.pixelSize: 14
+                    font.weight: Font.ExtraBold
+                    text: page.places.filter((p) => p.on).length > 1 ? qsTr("Together about %1 Mbit/s of upload").arg(page.mbits(Math.round(page.live.upload / 100) * 100))
+                                                                      : qsTr("About %1 Mbit/s of upload").arg(page.mbits(Math.round(page.live.upload / 100) * 100))
                 }
 
                 Text {
-                    visible: keyRow.note.length > 0
-                    Layout.maximumWidth: 330
+                    width: parent.width
                     wrapMode: Text.WordWrap
-                    font.pixelSize: 12
-                    color: C.Theme.wait
-                    text: keyRow.note
+                    color: C.Theme.textDim
+                    font.pixelSize: 13
+                    text: (page.places.filter((p) => p.on).length > 1 ? qsTr("Every place gets a stream of its own from this computer.") + " " : "")
+                        + qsTr("The friends in your room need some too.")
                 }
             }
         }
@@ -164,7 +139,8 @@ C.SettingsPage {
         note: qsTr("Changes here apply the next time you go live.")
 
         C.SettingsRow {
-            title: qsTr("Picture")
+            visible: page.anyWide || !page.anyUpright
+            title: page.anyUpright ? qsTr("Wide picture") : qsTr("Picture")
             subtitle: qsTr("720p at 30 frames a second suits most uploads; 1080p and 60 frames need more.")
             keywords: qsTr("resolution fps frame rate 720 1080 60")
             textMinimum: 200
@@ -178,7 +154,9 @@ C.SettingsPage {
         }
 
         C.SettingsRow {
-            title: qsTr("Bitrate")
+            visible: page.anyWide || !page.anyUpright
+            sub: page.anyUpright
+            title: qsTr("Bit rate")
             subtitle: (page.values.video_kbps || 0) > 0
                       ? qsTr("Your own choice. What Twitch recommends for this picture: %1 kbit/s.").arg(page.live.defaultKbps)
                       : qsTr("What Twitch recommends for this picture. Keep it well below your upload speed.")
@@ -191,7 +169,7 @@ C.SettingsPage {
                 C.ValueSlider {
                     Layout.preferredWidth: 190
                     valueWidth: 86
-                    Accessible.name: qsTr("Bitrate")
+                    Accessible.name: qsTr("Bit rate")
                     from: 1000
                     to: 9000
                     stepSize: 250
@@ -208,6 +186,68 @@ C.SettingsPage {
                 }
             }
         }
+
+        C.SettingsRow {
+            visible: page.anyUpright
+            title: qsTr("Upright picture")
+            subtitle: qsTr("Phones show 30 frames a second well; 60 need a strong computer beside a game.")
+            keywords: qsTr("vertical portrait resolution fps frame rate tiktok shorts")
+            textMinimum: 200
+
+            C.Dropdown {
+                Accessible.name: qsTr("Upright picture")
+                model: page.uprightQualityNames
+                currentIndex: Math.max(0, page.uprightQualities.indexOf(page.values.upright_quality || "1080p30"))
+                onActivated: (choice) => page.set("upright_quality", page.uprightQualities[choice])
+            }
+        }
+
+        C.SettingsRow {
+            visible: page.anyUpright
+            sub: true
+            title: qsTr("Bit rate, upright")
+            subtitle: (page.values.upright_kbps || 0) > 0
+                      ? qsTr("Your own choice. What suits this picture: %1 kbit/s.").arg(page.live.uprightDefaultKbps)
+                      : qsTr("What suits this picture.")
+            keywords: qsTr("bitrate upload kbps mbps bandwidth vertical")
+            textMinimum: 200
+
+            RowLayout {
+                spacing: 10
+
+                C.ValueSlider {
+                    Layout.preferredWidth: 190
+                    valueWidth: 86
+                    Accessible.name: qsTr("Bit rate, upright")
+                    from: 1000
+                    to: 9000
+                    stepSize: 250
+                    snapMode: QQC.Slider.SnapAlways
+                    value: (page.values.upright_kbps || 0) > 0 ? page.values.upright_kbps : page.live.uprightDefaultKbps
+                    valueText: qsTr("%1 kbit/s").arg(Math.round(value))
+                    onMoved: page.set("upright_kbps", Math.round(value))
+                }
+
+                C.TextLink {
+                    visible: (page.values.upright_kbps || 0) > 0
+                    text: qsTr("Default")
+                    onClicked: page.set("upright_kbps", 0)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------ the upright picture
+
+    C.SettingsGroup {
+        visible: page.anyUpright
+        title: qsTr("The upright picture")
+        note: qsTr("What people see on TikTok and other phone streams. The wide stream stays as it is, and both show your stream scenes at the same moment.")
+        card: false
+
+        UprightPicture {
+            Layout.fillWidth: true
+        }
     }
 
     // ------------------------------------------------ what goes in
@@ -217,7 +257,8 @@ C.SettingsPage {
         note: qsTr("The stream never shows the stream menu, the chat or invites. Players who asked to be left out of streams are not heard, and appear without name, picture or webcam.")
 
         C.SettingsRow {
-            title: qsTr("The display on the game picture")
+            visible: page.anyWide || !page.anyUpright
+            title: page.anyUpright ? qsTr("The display on the wide picture") : qsTr("The display on the game picture")
             subtitle: page.overlaysPossible
                       ? qsTr("Players, webcams and controllers, as arranged under Overlays & OBS.")
                       : qsTr("Needs the Vulkan renderer (Picture → Rendering). With OpenGL the stream shows the game alone.")
@@ -335,7 +376,7 @@ C.SettingsPage {
 
         C.SettingsRow {
             readonly property var stats: page.live.stats
-            title: page.live.state === "live" ? qsTr("Live on %1").arg(page.custom ? page.live.server.replace(/^rtmps?:\/\//, "").split("/")[0] : "Twitch")
+            title: page.live.state === "live" ? qsTr("Live on %1").arg(page.live.where)
                  : page.live.state === "failed" ? qsTr("Not live") : qsTr("Going live…")
             subtitle: {
                 if (page.live.state === "failed")
@@ -355,7 +396,7 @@ C.SettingsPage {
                 small: true
                 kind: "danger"
                 visible: page.live.live
-                text: qsTr("Stop live")
+                text: page.places.filter((p) => p.on).length > 1 ? qsTr("Stop all") : qsTr("Stop live")
                 onClicked: page.live.stop()
             }
         }

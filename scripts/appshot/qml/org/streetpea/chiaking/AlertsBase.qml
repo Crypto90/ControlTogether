@@ -8,6 +8,12 @@ QtObject {
     property real left: 0
     property int waiting: 0
     property var next: []
+    property var currentUpright: ({})
+    property real leftUpright: 0
+    property int waitingUpright: 0
+    property var nextUpright: []
+    property bool showing: false
+    property int pending: 0
     property bool paused: false
     property var style: ({})
     property bool hearing: false

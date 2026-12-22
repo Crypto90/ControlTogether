@@ -4,8 +4,9 @@
 // the commands in their order, the metadata, the AVC and AAC headers, the pictures and the sound
 // with their timestamps, a lost connection made again, an upload that cannot keep up (pictures wait
 // for the next key frame), saying goodbye, a refused stream key that never shows in the words, a
-// certificate that does not fit, a server that is not there; the mix of the stream's sound; the
-// sessions' taps; the room list's Twitch logins; the QR code.
+// certificate that does not fit, a server that is not there; several places at once with a wide and an
+// upright picture (joining, leaving, another key, one refused, one that is slow, a picture the device
+// cannot make); the mix of the stream's sound; the sessions' taps; the room list's Twitch logins; the QR code.
 
 #include "ctlive.h"
 #include "ctlive_internal.h"
@@ -75,10 +76,10 @@ static std::vector<std::string> said;
 
 static std::string Stats()
 {
-	char buf[2048];
-	ct_live_stats_json(buf, sizeof(buf));
-	said.push_back(buf);
-	return buf;
+	std::vector<char> buf(ct_live_stats_json(nullptr, 0) + 1024);
+	ct_live_stats_json(buf.data(), buf.size());
+	said.push_back(buf.data());
+	return buf.data();
 }
 
 /** A field of the numbers: the text of a string, or the number as written. */
@@ -105,6 +106,17 @@ static std::string Field(const std::string &json, const char *name)
 }
 
 static long Number(const std::string &json, const char *name) { return std::atol(Field(json, name).c_str()); }
+
+/** One place's numbers; empty if it is not there. */
+static std::string Place(const std::string &json, const std::string &id)
+{
+	const size_t places = json.find("\"places\":");
+	const size_t at = places == std::string::npos ? places : json.find("\"" + id + "\":{", places);
+	return at == std::string::npos ? std::string() : json.substr(at, json.find('}', at) + 1 - at);
+}
+
+/** What a place does now ("?": it is not there). */
+static std::string Of(const std::string &id) { return Field(Place(Stats(), id), "state"); }
 
 // ------------------------------------------------------------------ synthetic H.264 and AAC
 
@@ -858,7 +870,12 @@ struct App
 		int64_t time_ms;
 		std::vector<int16_t> pcm;
 	};
+	/** The wide picture's sound. */
 	std::deque<Block> blocks;
+	/** The upright one's newest block, and how often it came. */
+	std::vector<int16_t> upright;
+	int64_t upright_time = -1;
+	int upright_blocks = 0;
 	uint64_t block_count = 0;
 	bool block_size_ok = true;
 	bool block_times_ok = true;
@@ -875,6 +892,7 @@ static App app;
 /** The app's encoder, as the stream sends it on: pictures every 33 ms, sound every 21 ms. */
 struct Feeder
 {
+	int shape = CT_LIVE_WIDE;
 	std::atomic<bool> quit{false};
 	std::atomic<bool> allow_key{true};
 	std::atomic<bool> want_key{true};
@@ -900,14 +918,15 @@ struct Feeder
 	{
 		auto next_video = Clock::now();
 		auto next_audio = Clock::now();
-		uint32_t audio_id = 0;
+		uint32_t audio_id = shape == CT_LIVE_UPRIGHT ? 0x8000 : 0; // told apart in Whole()
+		const std::vector<uint8_t> &sps = shape == CT_LIVE_UPRIGHT ? kSps2 : kSps1;
 		while(!quit)
 		{
 			const auto now = Clock::now();
 			if(now >= next_audio)
 			{
 				const std::vector<uint8_t> a = Aac(audio_id++);
-				ct_live_audio(a.data(), a.size(), ct_live_clock_ms());
+				ct_live_audio(shape, a.data(), a.size(), ct_live_clock_ms());
 				next_audio += std::chrono::milliseconds(21);
 			}
 			if(now >= next_video)
@@ -916,21 +935,28 @@ struct Feeder
 				bool key = false;
 				if(allow_key && (want_key.exchange(false) || id % 60 == 0))
 					key = true;
-				const std::vector<uint8_t> f = key ? Cat({kAud, kSps1, kPps, Slice(true, id, frame_size)}) : Cat({kAud, Slice(false, id, frame_size)});
-				ct_live_video(f.data(), f.size(), ct_live_clock_ms(), key ? 1 : 0);
+				const std::vector<uint8_t> f = key ? Cat({kAud, sps, kPps, Slice(true, id, frame_size)}) : Cat({kAud, Slice(false, id, frame_size)});
+				ct_live_video(shape, f.data(), f.size(), ct_live_clock_ms(), key ? 1 : 0);
 				next_video += std::chrono::milliseconds(33);
 			}
 			std::this_thread::sleep_until(std::min(next_audio, next_video));
 		}
 	}
 };
-static Feeder feeder;
+static Feeder feeder, upright_feeder;
 
-static void OnAudio(void *, const int16_t *pcm, size_t frames, int64_t time_ms)
+static void OnAudio(void *, int shape, const int16_t *pcm, size_t frames, int64_t time_ms)
 {
 	std::lock_guard<std::mutex> lock(app.mutex);
 	if(frames != 1024)
 		app.block_size_ok = false;
+	if(shape == CT_LIVE_UPRIGHT)
+	{
+		app.upright.assign(pcm, pcm + frames * 2);
+		app.upright_time = time_ms;
+		app.upright_blocks++;
+		return;
+	}
 	if(app.first_block_time < 0)
 		app.first_block_time = time_ms;
 	if(app.last_block_time >= 0)
@@ -945,10 +971,10 @@ static void OnAudio(void *, const int16_t *pcm, size_t frames, int64_t time_ms)
 		app.blocks.pop_front();
 }
 
-static void OnKeyframe(void *)
+static void OnKeyframe(void *, int shape)
 {
 	app.keyframe_asks++;
-	feeder.want_key = true;
+	(shape == CT_LIVE_UPRIGHT ? upright_feeder : feeder).want_key = true;
 }
 
 static void OnVideoConfig(void *, int codec, int w, int h, const uint8_t *data, size_t size)
@@ -1062,13 +1088,29 @@ static void Off()
 	CHECK(!ct_live_running());
 }
 
-static int Start(const std::string &url, const char *ca, std::string &error, int video_kbps = 2500)
+struct To
 {
+	const char *id;
+	std::string url;
+	int shape;
+};
+
+static int StartAt(const std::vector<To> &to, const char *ca, std::string &error, int video_kbps = 2500)
+{
+	const ct_live_picture pictures[CT_LIVE_SHAPES] = {{1280, 720, 30, video_kbps}, {1080, 1920, 60, 4000}};
+	std::vector<ct_live_place> places;
+	for(const To &t : to)
+		places.push_back({t.id, t.url.c_str(), t.shape});
 	char buf[512];
-	const int ok = ct_live_start(url.c_str(), ca, 1280, 720, 30, video_kbps, 160, buf, sizeof(buf));
+	const int ok = ct_live_start(pictures, 160, ca, places.data(), places.size(), buf, sizeof(buf));
 	error = buf;
 	said.push_back(error);
 	return ok;
+}
+
+static int Start(const std::string &url, const char *ca, std::string &error, int video_kbps = 2500)
+{
+	return StartAt({{"twitch", url, CT_LIVE_WIDE}}, ca, error, video_kbps);
 }
 
 /** Pictures (not headers) of one connection in order: their numbers and whether each was a key frame. */
@@ -1170,7 +1212,7 @@ static void TestPlain()
 	CHECK(app.configs == 0 && app.frames == 0); // nothing goes to the app while not live
 	// The encoder's parameter sets may come before the stream runs
 	const std::vector<uint8_t> sets = Cat({kSps1, kPps});
-	ct_live_video(sets.data(), sets.size(), 0, 0);
+	ct_live_video(CT_LIVE_WIDE, sets.data(), sets.size(), 0, 0);
 	ct_live_set_encoder("test encoder");
 
 	std::string error;
@@ -1199,12 +1241,12 @@ static void TestPlain()
 		for(; base + a * 21 < t; a++)
 		{
 			const std::vector<uint8_t> s = Aac(static_cast<uint32_t>(a));
-			ct_live_audio(s.data(), s.size(), base + a * 21);
+			ct_live_audio(CT_LIVE_WIDE, s.data(), s.size(), base + a * 21);
 		}
 		const bool key = i % 30 == 0;
 		const std::vector<uint8_t> f = i == 60 ? Cat({kAud, kSps2, kPps, Slice(true, static_cast<uint32_t>(i), 300)})
 			: Cat({kAud, Slice(key, static_cast<uint32_t>(i), 300)});
-		ct_live_video(f.data(), f.size(), t, key ? 1 : 0);
+		ct_live_video(CT_LIVE_WIDE, f.data(), f.size(), t, key ? 1 : 0);
 	}
 	CHECK(WaitFor([&] { const ConnLog l = server.Snapshot(0); return l.Pictures() == 90 && l.Sounds() == static_cast<size_t>(a); }, 5000));
 	ConnLog log = server.Snapshot(0);
@@ -1522,10 +1564,10 @@ static void TestLateEncoder()
 	CHECK(WaitFor([] { return ct_live_state() == CT_LIVE_LIVE; }, 5000));
 	const int64_t now = ct_live_clock_ms();
 	const int asks_before = app.keyframe_asks;
-	const auto sound = [&](uint32_t id, int64_t at) { const std::vector<uint8_t> s = Aac(id); ct_live_audio(s.data(), s.size(), now + at); };
+	const auto sound = [&](uint32_t id, int64_t at) { const std::vector<uint8_t> s = Aac(id); ct_live_audio(CT_LIVE_WIDE, s.data(), s.size(), now + at); };
 	const auto picture = [&](uint32_t id, int64_t at, bool key) {
 		const std::vector<uint8_t> f = key ? Cat({kAud, kSps1, kPps, Slice(true, id, 300)}) : Cat({kAud, Slice(false, id, 300)});
-		ct_live_video(f.data(), f.size(), now + at, key ? 1 : 0);
+		ct_live_video(CT_LIVE_WIDE, f.data(), f.size(), now + at, key ? 1 : 0);
 	};
 	sound(0, -1021); // taken a second before the connection
 	sound(1, 0);
@@ -1749,6 +1791,351 @@ static void TestNobodyThere()
 	std::printf("nobody there: failed after three tries in %lld ms: done\n", static_cast<long long>(took));
 }
 
+// ---- the game in the upright picture
+
+/** Where the game goes, with the numbers of the desktop's test (test/uprightpicture.cpp): a 640 x 360 game in 540 x 960. */
+static void TestGameCut()
+{
+	const int gw = 640, gh = 360, W = 540, H = 960;
+	// What the desktop's test sees there: how far right (red) and down (green) in the game, 0 to 255; -1 outside of its place
+	auto at = [&](const ct_live_game &g, double x, double y) {
+		ct_live_cut c;
+		ct_live_game_cut(&g, W, H, gw, gh, &c);
+		const double u = (x - c.x) / c.w, v = (y - c.y) / c.h;
+		if(u < 0 || u > 1 || v < 0 || v > 1)
+			return std::pair<double, double>(-1, -1);
+		return std::pair<double, double>((c.sx + u * c.sw) * 255, (c.sy + v * c.sh) * 255);
+	};
+	auto near = [](std::pair<double, double> p, double r, double g) {
+		const bool ok = std::abs(p.first - r) <= 1.5 && std::abs(p.second - g) <= 1.5;
+		if(!ok)
+			std::printf("    is %.1f %.1f, not %.1f %.1f\n", p.first, p.second, r, g);
+		return ok;
+	};
+	ct_live_game g;
+	ct_live_game_behind(&g); // fills it, cut around the middle
+	CHECK(near(at(g, 0.5, 0.5), 128, 128));
+	CHECK(near(at(g, 0.01, 0.01), 88, 3) && near(at(g, 0.99, 0.99), 167, 252));
+	g.fx = 0; // held inside the game
+	CHECK(near(at(g, 0.01, 0.5), 1, 128) && near(at(g, 0.99, 0.5), 80, 128));
+	g.fx = g.fy = 1;
+	g.zoom = 2;
+	CHECK(near(at(g, 0.99, 0.99), 254, 254) && near(at(g, 0.01, 0.01), 215, 129));
+	// Below the webcams
+	ct_live_game_behind(&g);
+	g.y = 0.4f;
+	g.h = 0.6f;
+	CHECK(at(g, 0.5, 0.38).first < 0 && near(at(g, 0.01, 0.41), 62, 5) && near(at(g, 0.99, 0.99), 194, 252));
+	// All of it, in the middle of its place: 540 x 303.75
+	g.h = 0.35f;
+	g.whole = 1;
+	CHECK(near(at(g, 0.01, 0.575), 3, 128) && near(at(g, 0.99, 0.575), 252, 128));
+	ct_live_cut c;
+	ct_live_game_cut(&g, W, H, gw, gh, &c);
+	CHECK(std::abs(c.h * H - 303.75) < 0.1 && std::abs(c.y * H - (384 + (336 - 303.75) / 2)) < 0.1 && c.sw == 1 && c.sh == 1);
+	// The wide picture: all of a 4:3 game between black bars; a zoom under 1 is none
+	ct_live_game_wide(&g);
+	ct_live_game_cut(&g, 1280, 720, 1024, 768, &c);
+	CHECK(std::abs(c.x * 1280 - 160) < 0.1 && std::abs(c.w * 1280 - 960) < 0.1 && c.y == 0 && c.h == 1);
+	ct_live_game_behind(&g);
+	g.zoom = 0;
+	ct_live_game_cut(&g, W, H, gw, gh, &c);
+	CHECK(std::abs(c.sw * gw - 202.5) < 0.1 && c.sh == 1);
+	std::printf("the game in the upright picture: filling it, another part, closer, below the webcams, whole: done\n");
+}
+
+// ---- several places at once
+
+/** Every picture of this connection follows the one before it, the first is a key frame; pictures and sounds are this shape's (`upright`: from 100000 and 0x8000). */
+static bool Whole(const ConnLog &log, bool upright)
+{
+	const auto pics = Pictures(log);
+	if(pics.empty() || !pics[0].second)
+		return false;
+	for(size_t i = 0; i < pics.size(); i++)
+	{
+		if((pics[i].first >= 100000) != upright || (i && pics[i].first != pics[i - 1].first + 1))
+			return false;
+	}
+	for(const Msg &m : log.media)
+	{
+		if(m.type == 8 && m.body.size() > 5 && m.body[1] == 1 && ((m.body[4] & 0x80) != 0) != upright)
+			return false;
+	}
+	return TimesInOrder(log) && log.media.size() > 2 && log.media[2].ts < 1000;
+}
+
+/** The parameter sets in the connection's first AVC header are these. */
+static bool HeaderIs(const ConnLog &log, const std::vector<uint8_t> &with)
+{
+	const std::vector<uint8_t> sps = Bare(with);
+	for(const Msg &m : log.media)
+		if(m.type == 9 && m.body.size() > 13 + sps.size() && m.body[1] == 0)
+			return std::equal(sps.begin(), sps.end(), m.body.begin() + 13);
+	return false;
+}
+
+static void Feed(bool on, size_t size = 400)
+{
+	if(!on)
+	{
+		feeder.Stop();
+		upright_feeder.Stop();
+		return;
+	}
+	feeder.next_id = 0;
+	feeder.allow_key = feeder.want_key = true;
+	upright_feeder.shape = CT_LIVE_UPRIGHT;
+	upright_feeder.next_id = 100000;
+	upright_feeder.want_key = true;
+	feeder.Start(size);
+	upright_feeder.Start(size);
+}
+
+static void TestPlaces()
+{
+	Server twitch(nullptr), youtube(nullptr), tiktok(nullptr);
+	std::string error;
+	CHECK(StartAt({{"twitch", twitch.Url(), CT_LIVE_WIDE}, {"youtube", youtube.Url(), CT_LIVE_WIDE}, {"tiktok", tiktok.Url(), CT_LIVE_UPRIGHT}}, nullptr, error));
+	CHECK(ct_live_uses(CT_LIVE_WIDE) && ct_live_uses(CT_LIVE_UPRIGHT) && !ct_live_uses(2) && !ct_live_uses(-1));
+	Feed(true);
+	auto pictures = [](Server &s, size_t conn) { return s.Snapshot(conn).Pictures(); };
+	CHECK(WaitFor([&] { return pictures(twitch, 0) > 80 && pictures(youtube, 0) > 80 && pictures(tiktok, 0) > 80; }, 15000));
+	std::string s = Stats();
+	CHECK(Field(s, "state") == "live" && ct_live_state() == CT_LIVE_LIVE && Field(s, "error").empty());
+	CHECK(Field(s, "server") == "rtmp://127.0.0.1:" + std::to_string(twitch.port));
+	for(const char *id : {"twitch", "youtube", "tiktok"})
+	{
+		const std::string p = Place(s, id);
+		CHECK(Field(p, "state") == "live" && Field(p, "error").empty() && Number(p, "dropped") == 0 && Number(p, "reconnects") == 0);
+		CHECK(Field(p, "shape") == (std::string(id) == "tiktok" ? "upright" : "wide"));
+		CHECK(Number(p, "kbps") > 50 && Number(p, "seconds") >= 1);
+	}
+	CHECK(Number(s, "kbps") >= Number(Place(s, "twitch"), "kbps") + Number(Place(s, "tiktok"), "kbps"));
+	// Both wide places take the same pictures: counted once
+	CHECK(Number(s, "frames") <= static_cast<long>(feeder.next_id + upright_feeder.next_id - 100000));
+	// Each place gets its shape's pictures only, with their own parameter sets and size, and all of the sound
+	{
+		const ConnLog t = twitch.Snapshot(0), y = youtube.Snapshot(0), k = tiktok.Snapshot(0);
+		CHECK(Whole(t, false) && Whole(y, false) && Whole(k, true));
+		CHECK(HeaderIs(t, kSps1) && HeaderIs(y, kSps1) && HeaderIs(k, kSps2));
+		CHECK(t.Sounds() > 80 && y.Sounds() > 80 && k.Sounds() > 80);
+		std::map<std::string, std::string> mt = t.meta.props, mk = k.meta.props;
+		CHECK(mt["width"] == "1280" && mt["height"] == "720" && mt["framerate"] == "30" && mt["videodatarate"] == "2500");
+		CHECK(mk["width"] == "1080" && mk["height"] == "1920" && mk["framerate"] == "60" && mk["videodatarate"] == "4000" && mk["audiodatarate"] == "160");
+	}
+
+	// An alert that shows on one picture is heard there alone; the rest of the sound is in both
+	{
+		SoundFeed feed;
+		feed.game_l = feed.game_r = 4000;
+		feed.Start();
+		auto upright_is = [](int value, int ms = 2500) {
+			return WaitFor([&] {
+				std::lock_guard<std::mutex> lock(app.mutex);
+				return !app.upright.empty() && std::all_of(app.upright.begin(), app.upright.end(), [&](int16_t v) { return std::abs(v - value) <= 16; });
+			}, ms);
+		};
+		CHECK(MixIs(4000, 4000) && upright_is(4000));
+		std::vector<int16_t> alert(14400 * 2, 2000);
+		ct_live_pcm(CT_LIVE_EFFECT, 1 << CT_LIVE_UPRIGHT, alert.data(), 14400, 2, 48000);
+		CHECK(upright_is(6000));
+		CHECK(!MixIs(6000, 6000, 1, 500) && upright_is(4000));
+		ct_live_pcm(CT_LIVE_EFFECT, 1 << CT_LIVE_WIDE, alert.data(), 14400, 2, 48000);
+		CHECK(MixIs(6000, 6000));
+		CHECK(!upright_is(6000, 500) && MixIs(4000, 4000));
+		ct_live_pcm(CT_LIVE_EFFECT, 3, alert.data(), 14400, 2, 48000);
+		CHECK(upright_is(6000) && MixIs(6000, 6000, 1));
+		CHECK(MixIs(4000, 4000));
+		feed.Stop();
+	}
+
+	// The upright one is taken away: it hears a goodbye, the others do not notice
+	ct_live_remove_place("tiktok");
+	CHECK(!ct_live_uses(CT_LIVE_UPRIGHT) && ct_live_uses(CT_LIVE_WIDE)); // no more upright pictures are drawn for it
+	CHECK(WaitFor([&] { const ConnLog l = tiktok.Snapshot(0); return l.closed && l.HasCommand("FCUnpublish") && l.HasCommand("deleteStream"); }, 5000));
+	CHECK(!tiktok.Snapshot(0).broken);
+	CHECK(WaitFor([] { return Of("tiktok") == "?"; }, 3000));
+	{
+		int before;
+		{
+			std::lock_guard<std::mutex> lock(app.mutex);
+			before = app.upright_blocks;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		std::lock_guard<std::mutex> lock(app.mutex);
+		CHECK(app.upright_blocks == before); // no sound is made for it either
+	}
+	const size_t then = pictures(twitch, 0);
+	CHECK(WaitFor([&] { return pictures(twitch, 0) > then + 30; }, 4000));
+
+	// It comes back while live, with a key frame first
+	CHECK(ct_live_set_place("tiktok", tiktok.Url().c_str(), CT_LIVE_UPRIGHT));
+	CHECK(ct_live_uses(CT_LIVE_UPRIGHT));
+	CHECK(WaitFor([&] { return pictures(tiktok, 1) > 20; }, 5000));
+	CHECK(Whole(tiktok.Snapshot(1), true) && Of("tiktok") == "live");
+
+	// Switched off and on again while the goodbye is still being said
+	ct_live_remove_place("tiktok");
+	CHECK(ct_live_set_place("tiktok", tiktok.Url().c_str(), CT_LIVE_UPRIGHT));
+	CHECK(WaitFor([&] { return pictures(tiktok, 2) > 20; }, 8000));
+	CHECK(Whole(tiktok.Snapshot(2), true) && tiktok.Snapshot(1).HasCommand("deleteStream"));
+
+	// Set as it is: nothing happens. Another key: this place connects anew at once
+	CHECK(ct_live_set_place("youtube", youtube.Url().c_str(), CT_LIVE_WIDE));
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(youtube.Count() == 1);
+	const int64_t t0 = NowMs();
+	const std::string other = youtube.Url() + "_new";
+	CHECK(ct_live_set_place("youtube", other.c_str(), CT_LIVE_WIDE));
+	CHECK(WaitFor([&] { return pictures(youtube, 1) > 10; }, 4000));
+	CHECK(youtube.Snapshot(1).accepted_ms - t0 < 1500);
+	CHECK(youtube.Snapshot(1).commands.back().amf.strings.size() > 1 && youtube.Snapshot(1).commands.back().amf.strings[1] == std::string(kKey) + "_new");
+	CHECK(Whole(youtube.Snapshot(1), false));
+
+	// The other shape: the wide connection ends, an upright one begins
+	CHECK(ct_live_set_place("youtube", other.c_str(), CT_LIVE_UPRIGHT));
+	CHECK(WaitFor([&] { return pictures(youtube, 2) > 20; }, 8000));
+	CHECK(Whole(youtube.Snapshot(2), true) && HeaderIs(youtube.Snapshot(2), kSps2));
+	CHECK(Field(Place(Stats(), "youtube"), "shape") == "upright");
+
+	// Twitch never noticed any of it
+	CHECK(twitch.Count() == 1 && Whole(twitch.Snapshot(0), false) && Number(Place(Stats(), "twitch"), "dropped") == 0);
+
+	// One after the other leaves; with the last one the stream is over, and nothing is wrong
+	ct_live_remove_place("twitch");
+	CHECK(WaitFor([] { return Of("twitch") == "?"; }, 5000));
+	CHECK(ct_live_state() == CT_LIVE_LIVE && !ct_live_uses(CT_LIVE_WIDE));
+	ct_live_remove_place("tiktok");
+	ct_live_remove_place("youtube");
+	CHECK(WaitFor([] { return ct_live_state() == CT_LIVE_OFF; }, 5000));
+	CHECK(!ct_live_running() && Field(Stats(), "error").empty() && !Has(Stats(), "tiktok"));
+	CHECK(!ct_live_set_place("twitch", twitch.Url().c_str(), CT_LIVE_WIDE)); // nothing runs any more
+	CHECK(WaitFor([&] { return youtube.Snapshot(2).HasCommand("deleteStream") && tiktok.Snapshot(2).HasCommand("deleteStream"); }, 3000));
+	Off();
+	Feed(false);
+	std::printf("several places: each its shape's pictures, joining, leaving, another key, another shape, the last one ends it: done\n");
+}
+
+static void TestPlaceRefused()
+{
+	Server twitch(nullptr), tiktok(nullptr);
+	tiktok.reject = std::string("Stream key ") + kKey + " is not valid";
+	std::string error;
+	CHECK(!StartAt({{"a", "nonsense", CT_LIVE_WIDE}, {"b", "", CT_LIVE_UPRIGHT}}, nullptr, error)); // none can be used
+	CHECK(Has(error, "The address is not one the app can use"));
+	CHECK(!StartAt({}, nullptr, error));
+	CHECK(StartAt({{"mine", std::string("http://example.com/live/") + kKey, CT_LIVE_WIDE}, {"twitch", twitch.Url(), CT_LIVE_WIDE},
+		{"tiktok", tiktok.Url(), CT_LIVE_UPRIGHT}}, nullptr, error));
+	Feed(true);
+	// The one whose address is none has failed at once and says why, the others go on
+	CHECK(WaitFor([] { return Of("mine") == "failed" && Of("twitch") == "live"; }, 5000));
+	CHECK(Has(Field(Place(Stats(), "mine"), "error"), "The address is not one the app can use"));
+	// The refused key is given up after three tries (4 and 8 seconds apart)
+	CHECK(WaitFor([] { return Of("tiktok") == "failed"; }, 20000));
+	CHECK(tiktok.Count() == 3);
+	const std::string s = Stats();
+	CHECK(Field(s, "state") == "live" && ct_live_running());
+	CHECK(Has(Field(Place(s, "tiktok"), "error"), "is not valid") && !Has(s, kKey));
+	CHECK(Has(Field(s, "error"), "is not valid"));
+	CHECK(!ct_live_uses(CT_LIVE_UPRIGHT) && ct_live_uses(CT_LIVE_WIDE)); // nobody left who takes the upright picture
+	CHECK(twitch.Count() == 1 && Whole(twitch.Snapshot(0), false));
+	// Tried again with the same key, which works now
+	{
+		std::lock_guard<std::mutex> lock(tiktok.mutex);
+		tiktok.reject.clear();
+	}
+	CHECK(ct_live_set_place("tiktok", tiktok.Url().c_str(), CT_LIVE_UPRIGHT));
+	CHECK(ct_live_uses(CT_LIVE_UPRIGHT)); // at once
+	CHECK(WaitFor([&] { return tiktok.Snapshot(3).Pictures() > 20; }, 5000));
+	CHECK(Whole(tiktok.Snapshot(3), true) && Field(Place(Stats(), "tiktok"), "error").empty());
+
+	// This device cannot make the upright picture: those places say so, the others go on
+	const char *none = "This device's video encoder cannot make a second picture.";
+	ct_live_no_picture(CT_LIVE_UPRIGHT, none);
+	CHECK(Of("tiktok") == "failed" && Field(Place(Stats(), "tiktok"), "error") == none);
+	CHECK(!ct_live_uses(CT_LIVE_UPRIGHT) && ct_live_state() == CT_LIVE_LIVE);
+	CHECK(WaitFor([&] { return tiktok.Snapshot(3).HasCommand("deleteStream"); }, 3000)); // it says goodbye there
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(Of("tiktok") == "failed" && tiktok.Count() == 4);
+	CHECK(ct_live_set_place("tiktok", tiktok.Url().c_str(), CT_LIVE_UPRIGHT)); // "Try again"
+	CHECK(WaitFor([&] { return tiktok.Snapshot(4).Pictures() > 10; }, 5000));
+	CHECK(twitch.Count() == 1 && Whole(twitch.Snapshot(0), false));
+
+	// Nobody is left who can: the stream has failed, and says each one's reason until the next start
+	ct_live_no_picture(CT_LIVE_UPRIGHT, none);
+	ct_live_no_picture(CT_LIVE_WIDE, "This device's video encoder (H.264) could not start.");
+	CHECK(ct_live_state() == CT_LIVE_FAILED && !ct_live_running());
+	ct_live_shutdown();
+	const std::string end = Stats();
+	CHECK(Field(end, "state") == "failed" && !Field(end, "error").empty());
+	CHECK(Field(Place(end, "tiktok"), "error") == none && Field(Place(end, "twitch"), "state") == "failed");
+	Feed(false);
+	std::printf("a place refused, an address that is none, a picture the device cannot make: the others go on: done\n");
+}
+
+static void TestPlaceSlow()
+{
+	Server twitch(nullptr), slow(nullptr, 4096);
+	std::string error;
+	CHECK(StartAt({{"twitch", twitch.Url(), CT_LIVE_WIDE}, {"slow", slow.Url(), CT_LIVE_WIDE}}, nullptr, error));
+	CHECK(WaitFor([] { return Of("twitch") == "live" && Of("slow") == "live"; }, 5000));
+	Feed(true, 60000);
+	CHECK(WaitFor([&] { return twitch.Snapshot(0).Pictures() > 10 && slow.Snapshot(0).Pictures() > 10; }, 8000));
+	slow.pause = true;
+	CHECK(WaitFor([] { return Number(Place(Stats(), "slow"), "dropped") > 10; }, 20000));
+	const size_t then = twitch.Snapshot(0).Pictures();
+	CHECK(WaitFor([&] { return twitch.Snapshot(0).Pictures() > then + 60; }, 6000));
+	std::string s = Stats();
+	CHECK(Number(Place(s, "twitch"), "dropped") == 0 && Number(s, "dropped") == Number(Place(s, "slow"), "dropped"));
+	CHECK(Whole(twitch.Snapshot(0), false));
+	// It reads again: on from a key frame, without a hole a viewer would see
+	slow.pause = false;
+	const uint32_t from = feeder.next_id;
+	CHECK(WaitFor([&] { const auto p = Pictures(slow.Snapshot(0)); return !p.empty() && p.back().first > from + 5; }, 15000));
+	const auto pics = Pictures(slow.Snapshot(0));
+	for(size_t i = 1; i < pics.size(); i++)
+		CHECK(pics[i].first == pics[i - 1].first + 1 || pics[i].second);
+	CHECK(slow.Count() == 1);
+	slow.pause = true;
+	const long dropped = Number(Place(Stats(), "slow"), "dropped");
+	CHECK(WaitFor([&] { return Number(Place(Stats(), "slow"), "dropped") > dropped; }, 20000));
+	// Stopped with one stuck: no longer than for one alone
+	const int64_t t0 = NowMs();
+	ct_live_stop();
+	CHECK(WaitFor([&] { return twitch.Snapshot(0).HasCommand("deleteStream"); }, 3000));
+	ct_live_shutdown();
+	const int64_t took = NowMs() - t0;
+	CHECK(took < 7000);
+	Feed(false);
+	slow.pause = false;
+	Off();
+	std::printf("a slow place drops alone; ended with it stuck after %lld ms: done\n", static_cast<long long>(took));
+}
+
+static void TestPlaceLost()
+{
+	Server twitch(nullptr), youtube(nullptr);
+	youtube.drop_after = 20;
+	std::string error;
+	CHECK(StartAt({{"twitch", twitch.Url(), CT_LIVE_WIDE}, {"youtube", youtube.Url(), CT_LIVE_WIDE}}, nullptr, error));
+	Feed(true);
+	bool other_live = true;
+	CHECK(WaitFor([&] {
+		if(Of("youtube") == "reconnecting")
+			other_live = other_live && Of("twitch") == "live" && ct_live_state() == CT_LIVE_LIVE;
+		return youtube.Snapshot(1).Pictures() > 20;
+	}, 12000));
+	CHECK(other_live && Whole(youtube.Snapshot(1), false));
+	CHECK(twitch.Count() == 1 && Whole(twitch.Snapshot(0), false));
+	const std::string s = Stats();
+	CHECK(Number(Place(s, "youtube"), "reconnects") == 1 && Number(Place(s, "twitch"), "reconnects") == 0 && Number(s, "reconnects") == 1);
+	CHECK(Number(s, "seconds") >= Number(Place(s, "youtube"), "seconds") + 2); // since the first place was live
+	Off();
+	Feed(false);
+	std::printf("one place's lost connection is made again, the other's holds: done\n");
+}
+
 // ---- To a real server: ctlive-test --to <rtmp url> <file.h264> <file.aac>
 // Streams a real H.264 elementary stream (Annex B, an access unit delimiter before each picture, no
 // B-frames) and real AAC-LC (ADTS, 48 kHz stereo) in real time to `url`, as an app would: CI makes both
@@ -1829,14 +2216,16 @@ static int StreamTo(const char *url, const char *h264_path, const char *aac_path
 		return 1;
 	}
 	char error[256] = {};
-	if(!ct_live_start(url, nullptr, 1280, 720, 30, 3000, 160, error, sizeof(error)))
+	const ct_live_picture pictures[CT_LIVE_SHAPES] = {{1280, 720, 30, 3000}, {1080, 1920, 30, 4000}};
+	const ct_live_place place = {"test", url, CT_LIVE_WIDE};
+	if(!ct_live_start(pictures, 160, nullptr, &place, 1, error, sizeof(error)))
 	{
 		std::printf("FAILED to start: %s\n", error);
 		return 1;
 	}
 	if(!WaitFor([] { return ct_live_state() == CT_LIVE_LIVE; }, 10000))
 	{
-		char stats[512];
+		char stats[2048];
 		ct_live_stats_json(stats, sizeof(stats));
 		std::printf("FAILED: not on air: %s\n", stats);
 		ct_live_shutdown();
@@ -1855,19 +2244,19 @@ static int StreamTo(const char *url, const char *h264_path, const char *aac_path
 			std::this_thread::sleep_for(std::chrono::milliseconds(2));
 		if(video_next)
 		{
-			ct_live_video(units[v].data(), units[v].size(), t0 + video_at, HasIdr(units[v]) ? 1 : 0);
+			ct_live_video(CT_LIVE_WIDE, units[v].data(), units[v].size(), t0 + video_at, HasIdr(units[v]) ? 1 : 0);
 			v++;
 		}
 		else
 		{
-			ct_live_audio(sounds[a].data(), sounds[a].size(), t0 + audio_at);
+			ct_live_audio(CT_LIVE_WIDE, sounds[a].data(), sounds[a].size(), t0 + audio_at);
 			a++;
 		}
 	}
-	char stats[512];
+	char stats[2048];
 	ct_live_stats_json(stats, sizeof(stats));
 	std::printf("sent: %s\n", stats);
-	const bool none_dropped = std::strstr(stats, "\"dropped\":0") != nullptr;
+	const bool none_dropped = Number(stats, "dropped") == 0;
 	ct_live_shutdown();
 	if(!none_dropped)
 	{
@@ -1899,6 +2288,11 @@ int main(int argc, char **argv)
 	TestRefusedKey();
 	TestTls();
 	TestNobodyThere();
+	TestGameCut();
+	TestPlaces();
+	TestPlaceRefused();
+	TestPlaceSlow();
+	TestPlaceLost();
 
 	for(const std::string &s : said)
 		CHECK(!Has(s, kKey));

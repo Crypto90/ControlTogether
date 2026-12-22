@@ -189,6 +189,17 @@ week" below).
   in the corner of each scene. A supporter may switch them off (`scenes/show_brand`);
   without a valid supporter key they always show.
 
+### Upright
+
+A live stream for phones (`docs/live-streaming.md`, "The upright picture") shows the same scenes standing upright,
+1080 × 1920, in the app's own look and in every other, also in those made before there was one: the words, the QR code
+and the people are laid out anew in the part TikTok and YouTube leave free, and the look's wide picture is cut to the
+part that belongs there, over its own ground colour. A pack may say which part, with a top-level object
+`"upright": {"x": 0.6, "top": true}`: `x`, the part of the picture's width in the middle (0 to 1, 0.73 if it says
+nothing), and `top`, whether its art hangs from the upper edge, with the words below it (else it stands below the
+words). A project's look that says nothing gets it from the project's list of looks. The scene is chosen once and
+changes on both pictures at the same moment.
+
 ### The look of the week
 
 A new look of the project comes out every Friday (since 4 December 2026; before, on Mondays): its day

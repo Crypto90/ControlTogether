@@ -76,6 +76,11 @@
     <file>settings/FriendsPage.qml</file>
     <file>settings/OverlaysPage.qml</file>
     <file>settings/StreamingPage.qml</file>
+    <file>settings/LivePlace.qml</file>
+    <file>settings/TikTokSetup.qml</file>
+    <file>settings/livepaste.js</file>
+    <file>settings/LiveKeyPaste.qml</file>
+    <file>settings/UprightPicture.qml</file>
     <file>settings/ScenesPage.qml</file>
     <file>settings/TwitchPage.qml</file>
     <file>settings/AlertsPage.qml</file>
@@ -106,9 +111,21 @@
     <file>AutoConnectView.qml</file>
     <file>PsnView.qml</file>
     <file>StreamHud.qml</file>
+    <file>LivePanel.qml</file>
+    <file>LivePreviewWindow.qml</file>
     <file>scenes/StreamScene.qml</file>
     <file>scenes/SceneLobby.qml</file>
     <file>scenes/LobbyLayout.js</file>
+    <file>scenes/QrCode.qml</file>
+    <file>scenes/UprightHud.qml</file>
+    <file>scenes/UprightStage.qml</file>
+    <file>scenes/UprightPreview.qml</file>
+    <file>scenes/preview/game.jpg</file>
+    <file>scenes/preview/nova.jpg</file>
+    <file>scenes/preview/mika.jpg</file>
+    <file>scenes/preview/leo.jpg</file>
+    <file>scenes/preview/ava.jpg</file>
+    <file>scenes/UprightLayout.js</file>
     <file>scenes/StreamAlert.qml</file>
     <file>scenes/AlertMotion.js</file>
     <file>scenes/TwitchLayer.qml</file>

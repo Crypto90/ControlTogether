@@ -5,6 +5,7 @@ import QtQuick.Effects
 import org.streetpea.chiaking
 
 import "../controls" as C
+import "UprightLayout.js" as Upright
 
 // A stream scene, 1920 x 1080, drawn into the app's own live stream in place of the
 // game picture (StreamView's live overlay). The same scenes exist as pages of the
@@ -38,8 +39,17 @@ Item {
     }
     readonly property var players: d.players || []
 
-    width: 1920
-    height: 1080
+    /**
+     * The scenes standing upright, 1080 x 1920, for the upright picture of the live stream (docs/live-streaming.md):
+     * the same words and people in the part TikTok and YouTube leave free, the look's picture below them.
+     */
+    property bool upright: false
+    /** Where its words and the look's picture go; the look says which part of it (`upright`, {x, top}). */
+    readonly property var standing: Upright.uprightScene(look.upright)
+    readonly property var box: standing.box
+
+    width: upright ? 1080 : 1920
+    height: upright ? 1920 : 1080
 
     FontLoader {
         id: jakarta
@@ -329,7 +339,13 @@ Item {
     Loader {
         id: sceneLoader
         anchors.fill: parent
-        sourceComponent: root.scene === "starting" ? starting
+        sourceComponent: root.upright ? (root.scene === "starting" ? startingUpright
+                                         : root.scene === "lobby" ? lobbyUpright
+                                         : root.scene === "brb" ? brbUpright
+                                         : root.scene === "play" ? playUpright
+                                         : root.scene === "difficulties" ? difficultiesUpright
+                                         : root.scene === "ending" ? endingUpright : null)
+                       : root.scene === "starting" ? starting
                        : root.scene === "lobby" ? lobby
                        : root.scene === "brb" ? brb
                        : root.scene === "play" ? play
@@ -1283,6 +1299,508 @@ Item {
                     color: root.dim
                     font.pixelSize: 22
                     font.weight: Font.DemiBold
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ the scenes standing upright
+
+    /** The look's ground, and its picture where uprightScene() puts it: below the words, or above and behind them. */
+    component UprightGround: Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.darker(root.groundDeep, 1.35) }
+            GradientStop { position: 0.4; color: root.ground }
+            GradientStop { position: 0.46; color: root.ground }
+            GradientStop { position: 1; color: root.groundDeep }
+        }
+
+        // The app's own look has no picture: its two glows
+        Canvas {
+            id: uprightGlows
+            anchors.fill: parent
+            visible: root.backdrop.length === 0
+            readonly property color ca: root.a(root.accent, 0.42)
+            readonly property color cb: root.a(root.accent2, 0.30)
+            onCaChanged: requestPaint()
+            onCbChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.clearRect(0, 0, width, height);
+                const glow = (x, y, r, c) => {
+                    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+                    g.addColorStop(0, c);
+                    g.addColorStop(0.75, "rgba(0,0,0,0)");
+                    ctx.fillStyle = g;
+                    ctx.fillRect(0, 0, width, height);
+                };
+                glow(width * 0.1, height * 0.98, 1150, ca);
+                glow(width * 1.0, height * 0.72, 900, cb);
+            }
+        }
+
+        Image {
+            readonly property var at: root.standing.picture
+            visible: root.backdrop.length > 0
+            x: at.x
+            y: at.y
+            width: at.w
+            height: at.h
+            source: root.backdrop
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: true
+        }
+
+        // The picture comes out of the ground where it begins, and goes into it where it ends before the frame does
+        Rectangle {
+            visible: root.backdrop.length > 0 && !root.standing.top
+            y: root.standing.picture.y
+            width: parent.width
+            height: 380
+            gradient: Gradient {
+                GradientStop { position: 0; color: root.ground }
+                GradientStop { position: 0.35; color: root.a(root.ground, 0.82) }
+                GradientStop { position: 1; color: root.a(root.ground, 0) }
+            }
+        }
+
+        Rectangle {
+            visible: root.backdrop.length > 0 && root.standing.top
+            y: root.standing.picture.h - 520
+            width: parent.width
+            height: parent.height - y
+            gradient: Gradient {
+                GradientStop { position: 0; color: root.a(root.groundDeep, 0) }
+                GradientStop { position: 0.55; color: root.groundDeep }
+                GradientStop { position: 1; color: root.groundDeep }
+            }
+        }
+    }
+
+    /** What a scene says, in the free part, in the middle of it. */
+    component UprightBody: ColumnLayout {
+        x: root.box.x
+        width: root.box.w
+        // A little above the middle: the picture has its own room below
+        y: root.box.y + Math.max(0, (root.box.h - (root.standing.top ? 0 : 90) - implicitHeight) / 2)
+        spacing: 26
+    }
+
+    component UprightTitle: Grad {
+        id: uprightTitle
+        Layout.alignment: Qt.AlignHCenter
+        Layout.maximumWidth: root.box.w
+        // Two lines of about the same length instead of one word alone in the second
+        wrapWidth: text.length > 16 && text.length <= 30 ? root.box.w * 0.8 : root.box.w
+        horizontalAlignment: Text.AlignHCenter
+        /** Smaller for a long one of the streamer's own, so that it never takes more than about three lines. */
+        font.pixelSize: (text.length > 30 ? 84 : text.length > 18 ? 108 : 128) * root.faceSize
+    }
+
+    component UprightLine: T {
+        visible: text.length > 0
+        Layout.fillWidth: true
+        Layout.leftMargin: 50
+        Layout.rightMargin: 50
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
+        maximumLineCount: 3
+        color: root.body
+        font.pixelSize: 42
+        font.weight: Font.Bold
+    }
+
+    Component {
+        id: startingUpright
+
+        Item {
+            UprightGround {}
+
+            UprightBody {
+                T {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: qsTr("Live in")
+                    color: root.label
+                    font.pixelSize: 36
+                    font.letterSpacing: 7
+                    font.capitalization: Font.AllUppercase
+                }
+
+                T {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredHeight: 230
+                    verticalAlignment: Text.AlignVCenter
+                    text: root.d.countdown || ""
+                    font.pixelSize: 250
+                    font.weight: Font.ExtraBold
+                    font.letterSpacing: -9
+                    font.features: { "tnum": 1 }
+                }
+
+                UprightTitle {
+                    text: root.heading(root.texts.starting_title)
+                }
+
+                UprightLine {
+                    text: root.texts.starting_line || ""
+                }
+
+                Stack {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 20
+                    visible: root.players.length > 0
+                    size: 124
+                    max: 6
+                    edge: root.ground
+                }
+
+                T {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: root.players.length > 0
+                    text: root.players.length === 1 ? qsTr("1 in the room") : qsTr("%1 in the room").arg(root.players.length)
+                    color: root.soft
+                    font.pixelSize: 32
+                }
+            }
+        }
+    }
+
+    Component {
+        id: lobbyUpright
+
+        Item {
+            UprightGround {}
+
+            // The lobby as everywhere, in the free part: one big and the others below it
+            SceneLobby {
+                x: root.box.x
+                y: root.box.y
+                width: root.box.w
+                height: root.box.h
+                scene: root
+                upright: true
+            }
+        }
+    }
+
+    Component {
+        id: brbUpright
+
+        Item {
+            UprightGround {}
+
+            UprightBody {
+                Pill {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.bottomMargin: 20
+                    tone: "wait"
+                    scale: 1.45
+                    text: qsTr("Back in about %1 min").arg(root.d.breakMinutes || 1)
+                }
+
+                UprightTitle {
+                    text: root.heading(root.texts.brb_title)
+                }
+
+                UprightLine {
+                    text: root.texts.brb_line || ""
+                }
+
+                Stack {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 30
+                    visible: root.players.length > 0
+                    size: 132
+                    max: 6
+                    edge: root.ground
+                }
+
+                T {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: root.box.w
+                    visible: root.players.length > 0
+                    text: root.names(root.players.map((p) => p.name))
+                    color: root.soft
+                    font.pixelSize: 32
+                }
+            }
+        }
+    }
+
+    Component {
+        id: playUpright
+
+        Item {
+            UprightGround {}
+
+            UprightBody {
+                id: playBody
+                readonly property var queue: root.d.queue || ({})
+                readonly property bool address: (root.d.joinShown || "").length > 0 && root.d.joinMode !== "invite"
+                spacing: 24
+
+                UprightTitle {
+                    text: root.heading(playBody.queue.title || root.texts.play_title)
+                }
+
+                // Who watches on a phone cannot scan what the phone shows: the address comes first
+                Card {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 14
+                    Layout.preferredHeight: addressColumn.implicitHeight + 68
+                    brand: true
+                    radius: 40
+
+                    ColumnLayout {
+                        id: addressColumn
+                        x: 36
+                        y: 34
+                        width: parent.width - 72
+                        spacing: 10
+
+                        T {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: !playBody.address ? qsTr("Want in?") : root.d.joinMode === "app" ? qsTr("Get the app") : qsTr("Open in your browser")
+                            color: root.body
+                            font.pixelSize: 34
+                        }
+
+                        T {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: playBody.address ? root.d.joinShown : qsTr("Ask in the chat for an invite")
+                            color: "#ffffff"
+                            font.pixelSize: 60
+                            font.weight: Font.ExtraBold
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 30
+                        }
+
+                        T {
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            text: playBody.queue.title ? qsTr("Get in line with your name")
+                                : playBody.address && root.d.roomTitle ? qsTr("Public rooms → “%1”").arg(root.d.roomTitle) : ""
+                            color: root.lilac
+                            font.pixelSize: 34
+                        }
+                    }
+                }
+
+                Row {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 6
+                    visible: (root.d.qrRows || []).length > 0
+                    spacing: 26
+
+                    QrCode {
+                        width: 150
+                        height: 150
+                        rows: root.d.qrRows || []
+                        ink: root.panel
+                    }
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        T {
+                            text: qsTr("Or scan it")
+                            font.pixelSize: 36
+                        }
+
+                        T {
+                            text: qsTr("from another screen")
+                            color: root.soft
+                            font.pixelSize: 30
+                        }
+                    }
+                }
+
+                UprightLine {
+                    visible: text.length > 0 && !(playBody.queue.playing || []).length
+                    text: root.texts.play_line || ""
+                    font.pixelSize: 34
+                    maximumLineCount: 2
+                    color: root.soft
+                }
+
+                UprightLine {
+                    visible: (playBody.queue.playing || []).length > 0
+                    text: qsTr("Playing: %1").arg((playBody.queue.playing || []).join(", "))
+                    font.pixelSize: 34
+                    maximumLineCount: 1
+                }
+
+                UprightLine {
+                    visible: (playBody.queue.next || []).length > 0
+                    text: qsTr("Next: %1").arg((playBody.queue.next || []).join(", ")) + (playBody.queue.more ? " +" + playBody.queue.more : "")
+                    font.pixelSize: 34
+                    maximumLineCount: 1
+                    color: root.soft
+                }
+            }
+        }
+    }
+
+    Component {
+        id: difficultiesUpright
+
+        Item {
+            UprightGround {}
+
+            UprightBody {
+                C.Icon {
+                    Layout.alignment: Qt.AlignHCenter
+                    iconName: "wifi"
+                    size: 132
+                    color: root.wait
+                }
+
+                UprightTitle {
+                    text: root.heading(root.texts.difficulties_title)
+                }
+
+                UprightLine {
+                    text: root.texts.difficulties_line || ""
+                }
+
+                Card {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 60
+                    Layout.rightMargin: 60
+                    Layout.topMargin: 14
+                    Layout.preferredHeight: uprightRows.implicitHeight + 24
+
+                    Column {
+                        id: uprightRows
+                        x: 40
+                        y: 12
+                        width: parent.width - 80
+
+                        Repeater {
+                            model: root.d.connection || []
+
+                            RowLayout {
+                                required property var modelData
+                                width: uprightRows.width
+                                height: 88
+                                spacing: 22
+
+                                Rectangle {
+                                    Layout.preferredWidth: 18
+                                    Layout.preferredHeight: 18
+                                    radius: 9
+                                    color: modelData.tone === "good" ? root.good : modelData.tone === "wait" ? root.wait
+                                         : modelData.tone === "bad" ? root.bad : root.dim
+                                }
+
+                                T {
+                                    Layout.fillWidth: true
+                                    text: modelData.what
+                                    font.pixelSize: 34
+                                }
+
+                                T {
+                                    text: modelData.state
+                                    font.pixelSize: 32
+                                    color: modelData.tone === "good" ? "#c6f6e2" : modelData.tone === "wait" ? "#fde4a8"
+                                         : modelData.tone === "bad" ? "#ffc2d1" : root.soft
+                                }
+                            }
+                        }
+                    }
+                }
+
+                UprightLine {
+                    text: root.texts.difficulties_footer || ""
+                    color: root.soft
+                    font.pixelSize: 32
+                }
+            }
+        }
+    }
+
+    Component {
+        id: endingUpright
+
+        Item {
+            UprightGround {}
+
+            UprightBody {
+                UprightTitle {
+                    text: root.heading(root.texts.ending_title)
+                }
+
+                UprightLine {
+                    visible: text.length > 0
+                    text: root.d.game ? qsTr("We played %1").arg(root.d.game) : ""
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 16
+                    spacing: 24
+
+                    Repeater {
+                        model: [{ label: qsTr("Together for"), value: root.d.togetherText || "" },
+                                { label: qsTr("Players"), value: String(root.d.seenCount || 0) }]
+
+                        Card {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 100
+                            Layout.preferredHeight: 176
+                            radius: 34
+
+                            Column {
+                                anchors.centerIn: parent
+                                width: parent.width - 48
+                                spacing: 6
+
+                                T {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: modelData.label
+                                    color: root.label
+                                    font.pixelSize: 30
+                                }
+
+                                T {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: modelData.value
+                                    font.pixelSize: 58
+                                    font.weight: Font.ExtraBold
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Stack {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 20
+                    visible: root.players.length > 0
+                    size: 132
+                    max: 6
+                    edge: root.ground
+                }
+
+                UprightLine {
+                    text: (root.d.seenNames || []).length > 0 ? qsTr("Played by %1").arg(root.names(root.d.seenNames || [])) : ""
+                    font.pixelSize: 34
+                    maximumLineCount: 2
+                }
+
+                UprightLine {
+                    text: root.d.nextLine || ""
+                    color: root.lilac
+                    font.pixelSize: 36
                 }
             }
         }

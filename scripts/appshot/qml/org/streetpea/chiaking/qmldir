@@ -4,3 +4,4 @@ ChiakiWindow 1.0 ChiakiWindow.qml
 ChiakiSettings 1.0 ChiakiSettings.qml
 ChiakiSession 1.0 ChiakiSession.qml
 ClipView 1.0 ClipView.qml
+LivePreviewView 1.0 LivePreviewView.qml

@@ -521,11 +521,12 @@ internal fun GuestMenu(
         mbps = s?.let { it.kbps / 1000 }, loss = s?.loss?.takeIf { it >= 0 }, dropped = s?.dropped?.takeIf { it > 0 } ?: 0,
     )
     var volume by remember { mutableIntStateOf(keep.gameVolume) }
+    val livePanel = rememberLivePanel()
     StreamMenu(
         onClose = onClose, exitText = "Leave", onExit = onLeave, cap = menuCap(tv, padInUse),
         connection = { m -> ConnectionPill(conn, m) { LiveBadge() } },
-        extraExits = { GoLivePill(); ClipPill(onClip) },
-        below = { LiveProblem() },
+        extraExits = { GoLivePill(livePanel); ClipPill(onClip) },
+        below = { LivePanel(livePanel) },
         madeBy = madeByLine(),
         panel = { GuestPanel(session, desktop, onDesktop, onTalk, onCamera, onSettings, onFriends, onChat, onOwnMusic, onReact) },
         dock = {

@@ -57,6 +57,8 @@ export function alertDefaults() {
     d[`alerts/${k.id}_sound`] = 'app';
     d[`alerts/${k.id}_volume`] = 80;
     d[`alerts/${k.id}_seconds`] = k.seconds;
+    // Which picture of the stream: "wide", "upright" or "both". Twitch's on the wide one: TikTok's viewers do not know them
+    d[`alerts/${k.id}_where`] = 'wide';
     if (k.minKey) d[`alerts/${k.minKey}`] = k.minDefault;
   }
   Object.assign(d, {
@@ -101,12 +103,37 @@ export function soundLevel(values, kind) {
   return Math.trunc(Math.max(0, Math.min(100, own)) * Math.max(0, Math.min(100, all)) / 100);
 }
 
+/** The pictures of a stream an alert can show on, as bits, and by name (the desktop's alertlanes.h). */
+const WIDE = 1;
+const UPRIGHT = 2;
+const BOTH = 3;
+const PICTURES = ['', 'wide', 'upright', 'both'];
+
+/**
+ * The ones of `waiting` (the pictures of each, in the order they came) that start now, while `busy` pictures show
+ * one: never two at once on a picture, in the order they came there; one for both comes on both at the same moment,
+ * and nobody passes it on its own picture (alertlanes.h, StartNow()).
+ */
+export function startNow(waiting, busy) {
+  const start = [];
+  let taken = busy;
+  for (let i = 0; i < waiting.length && taken !== BOTH; i++) {
+    if (!(waiting[i] & taken)) start.push(i);
+    taken |= waiting[i];
+  }
+  return start;
+}
+
+const lane = () => ({ shown: null, since: 0, ms: 0 });
+
 export class LiveAlerts {
   /**
-   * @param {{values: function(string): any, now?: function(): number, onPage?: function(string): void,
-   *   onSound?: function({src: string, volume: number, here: boolean, stream: boolean}): void,
-   *   onChange?: function(): void, sceneShown?: function(): string, look?: object}} o
+   * @param {{values: function(string): any, now?: function(): number, onPage?: function(): void,
+   *   onSound?: function({src: string, volume: number, here: boolean, stream: boolean, on: string}): void,
+   *   onChange?: function(): void, sceneShown?: function(): string, look?: object, knowsUpright?: function(): boolean}} o
    *   look: the look in use (resolved by the stage): {id, style (resolvedAlertStyle), sounds: {sound: file}}
+   *   knowsUpright: whether the stream has an upright picture at all (a place that takes it); without one all show on
+   *   the wide one. onSound's on: "wide", "upright" or "both", the pictures whose places hear it.
    */
   constructor(o) {
     this.values = o.values;
@@ -115,10 +142,10 @@ export class LiveAlerts {
     this.onSound = o.onSound || (() => {});
     this.onChange = o.onChange || (() => {});
     this.sceneShown = o.sceneShown || (() => 'game');
+    this.knowsUpright = o.knowsUpright || (() => false);
     this.queue = [];
-    this.shown = null;
-    this.shownSince = 0;
-    this.shownMs = 0;
+    /** What each picture shows: the wide one, the upright one. */
+    this.lanes = [lane(), lane()];
     this.paused = false;
     this.serial = 0;
     this.testNext = false;
@@ -155,7 +182,7 @@ export class LiveAlerts {
     const withSound = KINDS.filter((k) => this.lookSounds[k.sound]).map((k) => k.id);
     if (this.lookSounds.chat) withSound.push('chat');
     this.style = Object.assign(style, { lookName: (look && look.name) || '', lookSounds: withSound });
-    if (this.shown) this.dress(this.shown);
+    for (const l of this.lanes) if (l.shown) this.dress(l.shown);
     for (const a of this.queue) this.dress(a.data);
   }
 
@@ -364,9 +391,31 @@ export class LiveAlerts {
     const who = d.name || '';
     d.initial = who ? who.slice(0, 1).toUpperCase() : '?';
     if (this.queue.length >= 50) this.queue.shift();
-    this.queue.push({ data: d, kind });
-    if (!this.shown) this.next();
-    else this.update();
+    this.queue.push({ data: d, kind, where: this.where(kind) });
+    this.next();
+  }
+
+  /** The pictures a kind shows on. */
+  where(kind) {
+    const where = this.values(`alerts/${kind}_where`);
+    if (!this.knowsUpright() || (where !== 'upright' && where !== 'both')) return WIDE;
+    return where === 'upright' ? UPRIGHT : BOTH;
+  }
+
+  /** The alert on the wide picture, or null. */
+  get shown() {
+    return this.lanes[0].shown;
+  }
+
+  /** The one the streamer sees in the stream menu: the wide picture's, else the upright one's. */
+  get anyShown() {
+    return this.lanes[0].shown || this.lanes[1].shown;
+  }
+
+  /** How many are up or waiting. */
+  pending() {
+    const [a, b] = this.lanes.map((l) => l.shown);
+    return this.queue.length + (a ? 1 : 0) + (b && b !== a ? 1 : 0);
   }
 
   /** While Be right back or Technical difficulties is up (if wanted), or paused: alerts wait. */
@@ -377,25 +426,34 @@ export class LiveAlerts {
     return scene === 'brb' || scene === 'difficulties';
   }
 
+  /** Starts what may start now: the first waiting for each picture that shows none. */
   next() {
-    this.shown = null;
     if (this.queue.length && !this.held()) {
-      const a = this.queue.shift();
-      this.shown = a.data;
-      this.shownSince = this.now();
-      this.shownMs = this.shown.seconds * 1000;
-      this.playSound(a.kind, !!this.values('alerts/on_screen') || !!this.shown.test, true);
+      const busy = (this.lanes[0].shown ? WIDE : 0) | (this.lanes[1].shown ? UPRIGHT : 0);
+      const start = startNow(this.queue.map((a) => a.where), busy);
+      const since = this.now();
+      for (const i of start) {
+        const a = this.queue[i];
+        this.lanes.forEach((l, at) => {
+          if (a.where & (1 << at)) Object.assign(l, { shown: a.data, since, ms: a.data.seconds * 1000 });
+        });
+        this.playSound(a.kind, !!this.values('alerts/on_screen') || !!a.data.test, PICTURES[a.where]);
+      }
+      this.queue = this.queue.filter((a, i) => !start.includes(i));
     }
-    this.runTimer(!!this.shown || this.queue.length > 0);
+    this.runTimer(!!this.anyShown || this.queue.length > 0);
     this.update();
   }
 
   tick() {
-    if (!this.shown) {
-      if (this.queue.length && !this.held()) this.next();
-      return;
+    const now = this.now();
+    let over = false;
+    for (const l of this.lanes) {
+      if (!l.shown || now - l.since < l.ms) continue;
+      l.shown = null;
+      over = true;
     }
-    if (this.now() - this.shownSince >= this.shownMs) this.next();
+    if (over || (!this.anyShown && this.queue.length && !this.held())) this.next();
   }
 
   runTimer(on) {
@@ -416,24 +474,26 @@ export class LiveAlerts {
     else this.update();
   }
 
+  /** Skip and Clear are for both pictures. */
   skip() {
+    for (const l of this.lanes) l.shown = null;
     this.next();
   }
 
   clear() {
     this.queue = [];
-    this.next();
+    this.skip();
   }
 
-  /** How much of its time the alert up has left, 0..1. */
-  left() {
-    if (!this.shown || this.shownMs <= 0) return 0;
-    return Math.max(0, Math.min(1, 1 - (this.now() - this.shownSince) / this.shownMs));
+  /** The waiting ones of a picture ("" of both). */
+  waitingFor(shape = '') {
+    const bit = shape === 'upright' ? UPRIGHT : shape === 'wide' ? WIDE : BOTH;
+    return this.queue.filter((a) => a.where & bit);
   }
 
   /** The next few waiting: {initial, color, icon, face}. */
-  nextList() {
-    return this.queue.slice(0, 3).map((a) => ({ initial: a.data.initial, color: a.data.color, icon: a.data.icon, face: a.data.face }));
+  nextList(shape = '') {
+    return this.waitingFor(shape).slice(0, 3).map((a) => ({ initial: a.data.initial, color: a.data.color, icon: a.data.icon, face: a.data.face }));
   }
 
   /** A kind's colours into an alert, and its label in the skin's words. */
@@ -481,12 +541,13 @@ export class LiveAlerts {
     return soundLevel(this.values, kind);
   }
 
-  playSound(kind, here, stream) {
+  /** here: also on this device; on: the pictures whose places hear it ("wide", "upright", "both"), "" for none. */
+  playSound(kind, here, on) {
     const volume = this.level(kind);
     if (volume <= 0) return;
     const src = this.soundSrc(kind);
     if (!src) return;
-    this.onSound({ src, volume, here: !!here, stream: !!stream });
+    this.onSound({ src, volume, here: !!here, stream: !!on, on: on || '' });
   }
 
   /** A message of somebody else in the room's chat or Twitch's: the chat sound, at most one every 1.5 s. */
@@ -496,16 +557,17 @@ export class LiveAlerts {
     if (now - this.chatSoundMs < 1500) return;
     this.chatSoundMs = now;
     const stream = !!this.values('alerts/chat_stream');
-    this.playSound('chat', true, stream);
+    this.playSound('chat', true, stream ? 'both' : '');
     if (stream) {
       this.chatCount++;
       this.update();
     }
   }
 
-  /** The data of the OBS page (/alerts/data). */
-  page() {
-    const kind = this.shown ? this.shown.kind : '';
+  /** The data of the OBS page (/alerts/data) for one of the stream's pictures. */
+  page(shape = 'wide') {
+    const { shown, since } = this.lanes[shape === 'upright' ? 1 : 0];
+    const kind = shown ? shown.kind : '';
     const style = JSON.parse(JSON.stringify(this.style));
     const base = this.look && this.look.id ? `/look/${this.look.id}/` : '';
     if (style.skin && style.skin.on) {
@@ -518,10 +580,10 @@ export class LiveAlerts {
       }
     }
     return {
-      current: this.shown || {},
-      shownMs: this.shown ? this.now() - this.shownSince : 0,
-      waiting: this.queue.length,
-      next: this.nextList(),
+      current: shown || {},
+      shownMs: shown ? this.now() - since : 0,
+      waiting: this.waitingFor(shape).length,
+      next: this.nextList(shape),
       volume: kind ? this.level(kind) : 0,
       chatSounds: this.chatCount,
       chatVolume: this.level('chat'),
@@ -530,7 +592,7 @@ export class LiveAlerts {
   }
 
   update() {
-    this.onPage(JSON.stringify(this.page()));
+    this.onPage();
     this.onChange();
   }
 }

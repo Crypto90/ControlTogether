@@ -215,6 +215,10 @@ export class LookStore {
     this.nextRaw = answer.next;
     this.skins = answer.skins;
     this.problem = '';
+    // For the live stream's page, which does not ask for the list itself: how the looks stand upright
+    const upright = {};
+    for (const l of answer.looks) if (l.upright) upright[l.id] = l.upright;
+    this.set('looks/upright', upright);
     this.onChange();
     if (this.brain) this.afterStore();
   }
