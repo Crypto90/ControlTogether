@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // The settings of going live in the phone, tablet and TV apps (livesettings.html): the desktop app's
-// seven pages, Live streaming, Twitch, Stream scenes, Browser sources, Alerts, Twitch elements and Viewer
-// actions (gui/src/qml/settings/StreamingPage.qml, TwitchPage.qml, ScenesPage.qml, BrowserSourcesPage.qml,
+// eight pages, Live streaming, Twitch, Chat, Stream scenes, Browser sources, Alerts, Twitch elements and Viewer
+// actions (gui/src/qml/settings/StreamingPage.qml, TwitchPage.qml, ChatPage.qml, ScenesPage.qml, BrowserSourcesPage.qml,
 // AlertsPage.qml, TwitchElementsPage.qml, ViewerActionsPage.qml), with their titles, explaining lines and options,
 // in the app's own pieces (js/setparts.js). The app keeps the settings and the secrets; the Twitch
 // login is made here. A Test shows the alert in a preview, drawn by the desktop's own OBS page, and
@@ -12,6 +12,7 @@
 import { http, on, pick, post } from './bridge.js';
 import { LiveSettings } from './store.js';
 import { KIND_NAMES, LiveAlerts } from './alerts.js';
+import { chatPage as makeChatPage } from './chatpage.js';
 import { readPlaces } from './places.js';
 import { sourcePasted, sourceShot, sourcesPage as makeSourcesPage, sourcesTold, streamShot } from './sourcespage.js';
 import { pasteAnswered, streamingPage as makeStreamingPage } from './streamingpage.js';
@@ -229,7 +230,7 @@ function twitchPage() {
       pill('primary', 'Open Twitch', '', () => post({ type: 'open', url: twitch.verifyUrl || 'https://www.twitch.tv/activate' })),
       pill('ghost', 'Copy code', '', () => { if (navigator.clipboard) navigator.clipboard.writeText(twitch.userCode).catch(() => {}); }),
       pill('ghost', 'Cancel', '', () => twitch.cancelLogIn())] });
-  const inRow = row({ title: '', subtitle: 'The app may read what happens on your channel and its chat, and make and complete its own channel point rewards. It never writes in the chat.',
+  const inRow = row({ title: '', subtitle: 'The app may read what happens on your channel and its chat, and make and complete its own channel point rewards. In the chat it writes only what you write yourself, in the chat\'s window.',
     controls: [pill('ghost', 'Log out', '', () => twitch.logOut())] });
   bind(() => {
     const s = twitch.state;
@@ -263,6 +264,11 @@ function twitchPage() {
     parts: [group('Your account', [outRow, codeRow, inRow]), events],
   };
 }
+
+// ------------------------------------------------------------------ Chat (js/live/chatpage.js)
+
+const chatPage = () => makeChatPage({ values, bind, post, openPage, switchOf, sliderOf, badge, twitch,
+  live: () => ['connecting', 'live', 'reconnecting'].includes(status.state) });
 
 /** "Twitch is not connected", with a way to the Twitch page. */
 function notConnected(text) {
@@ -436,8 +442,8 @@ function alertsPage() {
   bind(() => {
     const look = (alerts.style && alerts.style.lookSounds) || [];
     chatRow.setSubtitle(look.includes('chat')
-      ? `A soft sound when somebody writes, in Twitch's chat or the room's – never for your own messages, at most one every 1.5 seconds. The look “${alerts.style.lookName}” brings its own.`
-      : 'A soft sound when somebody writes, in Twitch\'s chat or the room\'s – never for your own messages, at most one every 1.5 seconds.');
+      ? `A soft sound when somebody writes, in your viewers' chat or the room's – never for your own messages, at most one every 1.5 seconds. The look “${alerts.style.lookName}” brings its own.`
+      : 'A soft sound when somebody writes, in your viewers\' chat or the room\'s – never for your own messages, at most one every 1.5 seconds.');
   });
   const sounds = group('Sounds', [
     row({ title: 'Alert sounds', subtitle: 'One level for all of them, on top of each kind\'s own. Off: alerts come without a sound.',
@@ -629,7 +635,7 @@ function actionsPage() {
 
 // ------------------------------------------------------------------ the pages
 
-const PAGES = [['streaming', 'Live streaming', streamingPage], ['twitch', 'Twitch', twitchPage], ['scenes', 'Stream scenes', scenesPage],
+const PAGES = [['streaming', 'Live streaming', streamingPage], ['twitch', 'Twitch', twitchPage], ['chat', 'Chat', chatPage], ['scenes', 'Stream scenes', scenesPage],
   ['sources', 'Browser sources', sourcesPage], ['alerts', 'Alerts', alertsPage], ['elements', 'Twitch elements', elementsPage], ['actions', 'Viewer actions', actionsPage]];
 const tabs = document.getElementById('tabs');
 const body = document.getElementById('body');

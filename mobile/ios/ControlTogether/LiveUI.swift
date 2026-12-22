@@ -57,6 +57,7 @@ struct LiveTopLayer: View {
                     .frame(maxHeight: .infinity, alignment: .top).padding(.top, 16)
                     .allowsHitTesting(false)
             }
+            LiveChatBeside()
             if live.testing {
                 ScrollView { LivePanelContent().padding(14) }.background(Ct.ground.ignoresSafeArea())
             }
@@ -68,6 +69,44 @@ struct LiveTopLayer: View {
             }
         }
     }
+}
+
+/// The viewers' chat: the right side of a wide screen, the part under the game's picture of an upright one.
+private struct LiveChatBeside: View {
+    @ObservedObject private var live = LiveStream.shared
+    @Environment(\.ctScreen) private var screen
+
+    var body: some View {
+        if let page = live.chatPage, !live.chatWaits {
+            let across = screen.width > screen.height
+            LivePageView(page: page)
+                .id(ObjectIdentifier(page))
+                .frame(width: across ? LiveChatRoom.width(screen) : nil)
+                // Upright the game lies in the middle of the screen, as wide as it is
+                .frame(maxHeight: across ? .infinity : max(320, screen.height / 2 - screen.width * 9 / 32))
+                .background(Ct.ground.ignoresSafeArea())
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: across ? .trailing : .bottom)
+        }
+    }
+}
+
+/// How much of the screen's right side the viewers' chat has: the game, its display and the touch buttons keep to the
+/// rest, so nothing of them is ever under it.
+enum LiveChatRoom {
+    static func width(_ screen: CtScreen) -> CGFloat { min(420, max(300, screen.width * 0.42)) }
+}
+
+private struct BesideLiveChat: ViewModifier {
+    @ObservedObject private var live = LiveStream.shared
+    @Environment(\.ctScreen) private var screen
+    func body(content: Content) -> some View {
+        content.padding(.trailing, live.chatPage != nil && !live.chatWaits && screen.width > screen.height ? LiveChatRoom.width(screen) : 0)
+    }
+}
+
+extension View {
+    /// Leaves the room of the viewers' chat free.
+    func besideLiveChat() -> some View { modifier(BesideLiveChat()) }
 }
 
 // MARK: - going live in the stream menu (StreamMenu.swift), as the desktop's top bar and dock

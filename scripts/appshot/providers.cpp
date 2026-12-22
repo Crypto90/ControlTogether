@@ -15,17 +15,22 @@
 #include "qrcodegen.hpp"
 #include "skinprovider.h"
 #include "skins.h"
+#include "streamchat.h"
 #include "websources.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QLoggingCategory>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
 #include <QTcpServer>
 #include <QTcpSocket>
+
+/** The app's log, for streamchat.cpp. */
+Q_LOGGING_CATEGORY(chiakiGui, "chiaki.gui", QtInfoMsg);
 
 namespace {
 
@@ -96,7 +101,12 @@ void PlayTiknova(QObject *parent)
 			QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, list]() {
 				if(!socket->peek(65536).contains("\r\n\r\n"))
 					return;
-				socket->readAll();
+				// Its event feed stays open, for the viewers' chat
+				if(socket->readAll().startsWith("GET /events"))
+				{
+					socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n");
+					return;
+				}
 				socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
 					+ QByteArray::number(list.size()) + "\r\n\r\n" + list);
 				socket->disconnectFromHost();
@@ -112,6 +122,13 @@ void FilmshotHook(QQmlEngine &engine)
 	PlayTiknova(&engine);
 	engine.rootContext()->setContextProperty(QStringLiteral("appshotSources"), new WebSources(
 		{ []() { return DataFile(QDir(DataDir()).filePath("sources.json")); }, nullptr }, &engine));
+	// The viewers' chat (gui/src/streamchat.cpp, chat.js), with its own test messages: APPSHOT_CHAT=1, and a second for each
+	auto *chat = new StreamChat({}, &engine);
+	chat->SetTwitch(true, false, QStringLiteral("alex_plays"), [](const QString &, const std::function<void(const QString &)> &done) { done({}); });
+	chat->SetWanted(true);
+	if(qEnvironmentVariableIsSet("APPSHOT_CHAT"))
+		chat->test();
+	engine.rootContext()->setContextProperty(QStringLiteral("appshotChat"), chat);
 	// The join page of a public room that browsers may join (PSRPT_PAGE_URL)
 	engine.rootContext()->setContextProperty(QStringLiteral("appshotQrRows"), QrRows(QStringLiteral("https://play.controltogether.com/")));
 	// "Version 0.9.1" at the start page's foot: the app's version, which render.sh passes on

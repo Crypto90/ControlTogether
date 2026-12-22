@@ -43,6 +43,7 @@ Window {
         live: { title: qsTr("Live streaming"), file: "settings/StreamingPage.qml", stream: true },
         scenes: { title: qsTr("Stream scenes"), file: "settings/ScenesPage.qml", stream: true },
         sources: { title: qsTr("Browser sources"), file: "settings/BrowserSourcesPage.qml", stream: true },
+        chat: { title: qsTr("Chat"), file: "settings/ChatPage.qml", stream: true },
         alerts: { title: qsTr("Alerts"), file: "settings/AlertsPage.qml", stream: true },
         twitch: { title: qsTr("Twitch"), file: "settings/TwitchPage.qml", stream: true },
         twitch_elements: { title: qsTr("Twitch elements"), file: "settings/TwitchElementsPage.qml", stream: true },

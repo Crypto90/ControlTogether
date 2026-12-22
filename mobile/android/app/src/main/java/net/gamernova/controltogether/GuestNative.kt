@@ -41,7 +41,7 @@ object GuestNative {
     // ---- the host lets us run its viewer queue for our stream (ctroom.h ct_session_queue_*: as HostNative's queue*)
 
     external fun queueOn(session: Long, on: Boolean)
-    /** Any of {"seats","turnMinutes","skipAbsent","open","mic","camera","chat"} (JSON, UTF-8); the rest stays as it is. */
+    /** Any of {"seats","turnMinutes","subscribersFirst","skipAbsent","twitchOnly","open","mic","camera","chat"} (JSON, UTF-8); the rest stays as it is. */
     external fun queueSet(session: Long, json: ByteArray)
     external fun queueRoundOver(session: Long)
     external fun queueKeepRound(session: Long)

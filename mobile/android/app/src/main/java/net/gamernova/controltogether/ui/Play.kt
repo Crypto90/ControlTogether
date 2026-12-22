@@ -231,6 +231,9 @@ fun PlayScreen(
         }
     }
 
+    // The viewers' chat opened (from the menu's Go live): the menu gives way to it
+    val viewersChat = net.gamernova.controltogether.LiveStream.chatPage
+    LaunchedEffect(viewersChat) { if (viewersChat != null) menu = false }
     LaunchedEffect(menu, chatOpen, musicOpen, bigCam) { onFront(menu || chatOpen || musicOpen || bigCam != null) }
     // A new message from somebody else shows for a few seconds while the chat is closed
     LaunchedEffect(chat.size) {
@@ -273,7 +276,7 @@ fun PlayScreen(
     val touchShown = phase is Phase.Playing && touch && !padInUse && !tv && !desktop && !talkOnly && !menu
 
     // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
-    Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(phase is Phase.Playing && !menu && !chatOpen && !musicOpen)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).besideLiveChat().gamePointer(phase is Phase.Playing && !menu && !chatOpen && !musicOpen)) {
         // The picture: fitted, zoomed or stretched (GameVideo; the renderer or the system draws it as
         // Settings › Picture says, Rendering.kt, with the decoder and colours chosen, GamePicture.kt)
         GameVideo(session, fit, zoom, Modifier.fillMaxSize())

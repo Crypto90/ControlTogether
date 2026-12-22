@@ -86,6 +86,7 @@ const Key kKeys[] = {
 	{ "upright_webcams", true },
 	{ "upright_controllers", true },
 	{ "upright_queue", true },
+	{ "upright_chat", true },
 	{ "upright_clear", true },
 	// which part of the game shows where it is cut: its middle, percent, and how much closer
 	{ "upright_x", 50 },

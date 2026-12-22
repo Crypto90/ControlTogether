@@ -29,13 +29,13 @@ const char kTokensKey[] = "twitch-tokens";
 
 /**
  * What the app asks to see. Read only, except channel points: the app may make its own
- * rewards and mark their redemptions done (viewer actions). user:read:chat reads the
- * channel's chat for the chat element; the app never writes in it.
+ * rewards and mark their redemptions done (viewer actions), and what the player types in the
+ * chat's window goes into the channel's chat (user:write:chat). user:read:chat reads it.
  */
 const char kScopes[] = "moderator:read:followers channel:read:subscriptions bits:read "
 	"channel:read:redemptions channel:manage:redemptions channel:read:hype_train channel:read:polls "
 	"channel:read:predictions channel:read:goals channel:read:charity moderator:read:shoutouts channel:read:ads "
-	"user:read:chat";
+	"user:read:chat user:write:chat";
 
 struct Subscription
 {
@@ -323,6 +323,7 @@ void TwitchClient::Validate(bool fresh)
 		}
 		user_login = o.value("login").toString();
 		user_id = o.value("user_id").toString();
+		can_write = o.value("scopes").toArray().contains(QStringLiteral("user:write:chat"));
 		settings->SetValue(QStringLiteral("twitch/login"), user_login);
 		settings->SetValue(QStringLiteral("twitch/user_id"), user_id);
 		if(fresh)
@@ -393,6 +394,7 @@ void TwitchClient::SetLoggedOut(const QString &error)
 	refresh_token.clear();
 	user_login.clear();
 	user_id.clear();
+	can_write = false;
 	settings->SetValue(QStringLiteral("twitch/login"), QString());
 	settings->SetValue(QStringLiteral("twitch/user_id"), QString());
 	events_state = QStringLiteral("off");
@@ -435,6 +437,22 @@ void TwitchClient::Helix(const QByteArray &method, const QString &path, const QJ
 		}
 		done(status, o);
 	});
+}
+
+void TwitchClient::SendChat(const QString &text, std::function<void(const QString &)> done)
+{
+	Helix("POST", QStringLiteral("/chat/messages"), QJsonObject{ { "broadcaster_id", user_id }, { "sender_id", user_id }, { "message", text } },
+		[done](int status, const QJsonObject &reply) {
+			if(status != 200)
+			{
+				done(status == 0 ? tr("Twitch cannot be reached right now.") : tr("Twitch did not take the message (%1).").arg(status));
+				return;
+			}
+			// Taken, but maybe not shown: Twitch says why (a blocked word, too fast)
+			const QJsonObject o = reply.value("data").toArray().at(0).toObject();
+			const QString why = o.value("drop_reason").toObject().value("message").toString();
+			done(o.value("is_sent").toBool(true) ? QString() : why.isEmpty() ? tr("Twitch did not show the message.") : why.left(200));
+		});
 }
 
 // ------------------------------------------------------------------ events

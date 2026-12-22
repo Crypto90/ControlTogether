@@ -220,7 +220,7 @@ mkdir -p "$OUT/web/sounds/presses" && cp -R "$ROOT/web/sounds/emotes" "$ROOT/web
 cp "$ROOT/web/sounds/presses/presses.mp3" "$ROOT/web/sounds/presses/presses.json" "$OUT/web/sounds/presses/"
 # Going live (web/js/live/bridge.js): its pages, the desktop's own OBS pages for the scenes, the alerts
 # and the Twitch elements with their icons, and the alerts' sounds and the scenes' music
-(cd "$ROOT/web" && cp live.html livesettings.html livescene.html livealerts.html livealertslayer.html livetwitch.html looknotice.html "$OUT/web/")
+(cd "$ROOT/web" && cp live.html livesettings.html livescene.html livealerts.html livealertslayer.html livetwitch.html livechat.html looknotice.html "$OUT/web/")
 mkdir -p "$OUT/web/live/obs/twitch" "$OUT/web/live/sounds"
 # ... the pictures of its settings' previews
 mkdir -p "$OUT/web/live/preview" && cp "$ROOT"/gui/src/qml/scenes/preview/*.jpg "$OUT/web/live/preview/"

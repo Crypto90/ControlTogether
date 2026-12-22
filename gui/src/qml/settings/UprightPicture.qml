@@ -204,6 +204,7 @@ GridLayout {
                 model: [{ key: "upright_webcams", people: true, title: qsTr("Webcams"), line: qsTr("Everybody's, without who asked to be left out of streams. A picture for who has none.") },
                         { key: "upright_controllers", people: true, title: qsTr("Controllers"), line: qsTr("With every press.") },
                         { key: "upright_queue", people: false, title: qsTr("Viewer queue"), line: qsTr("How to get in line, while your queue is on.") },
+                        { key: "upright_chat", people: false, title: qsTr("Chat"), line: qsTr("What your viewers write, the last messages.") },
                         { key: "upright_clear", people: false, title: qsTr("Keep clear of the apps' buttons"), line: qsTr("Faces, alerts and the queue stay out of the shaded parts.") }]
 
                 C.SettingsRow {

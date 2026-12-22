@@ -10,8 +10,7 @@
 // The place is kept for as long as the app runs.
 //
 // The streamer: the room panel's Viewer queue row opens the queue's screen (the desktop's
-// ViewerQueueWindow.qml), driven by the host state's "queue" and ct_host_queue_* (Hosting.swift). Phones do
-// not read Twitch chat: no "Only with a Twitch name" and no "Subscribers first" here.
+// ViewerQueueWindow.qml), driven by the host state's "queue" and ct_host_queue_* (Hosting.swift).
 //
 // A guest runs the queue (docs/viewer-queue.md, from 1.4.2): the host lets a streaming friend in the room run its
 // queue for their stream (the player menu). That guest's room panel has the same row and screen, driven by its
@@ -400,11 +399,11 @@ struct QueueWaitPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !q.over {
-                // The code proves the Twitch name: shown until the streamer's app heard it (a phone's never reads its chat)
+                // The code proves the name in the chat (Twitch, YouTube, TikTok): shown until the streamer's app heard it
                 if !q.twitch && !q.code.isEmpty && q.chat {
                     codeStep(q, host).padding(.top, 16)
                 } else if q.twitch {
-                    note("In line as \(q.name), proven by Twitch chat.").padding(.top, 14)
+                    note("In line as \(q.name), proven in the chat.").padding(.top, 14)
                 }
                 if !q.playing.isEmpty || !q.next.isEmpty {
                     Text("Playing: \(q.playing.isEmpty ? "–" : q.playing.joined(separator: ", "))   ·   Next: \(q.next.isEmpty ? "–" : q.next.joined(separator: ", "))")
@@ -426,10 +425,10 @@ struct QueueWaitPage: View {
         }
     }
 
-    /// "Type this in Alex's Twitch chat": the code with Copy, and why.
+    /// "Type this in Alex's chat": the code with Copy, and why.
     private func codeStep(_ q: QueueWait.Now, _ host: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Type this in \(host)'s Twitch chat").font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
+            Text("Type this in \(host)'s chat").font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
             HStack(spacing: 10) {
                 Text("!join \(q.code)").font(.system(size: 22, weight: .black, design: .monospaced)).foregroundColor(Ct.text)
                     .lineLimit(1).minimumScaleFactor(0.7)
@@ -449,8 +448,8 @@ struct QueueWaitPage: View {
                 }
             }
             note(q.onlyTwitch
-                 ? "Only viewers with a Twitch name get a turn here. The code shows the queue which name is yours, so nobody can take your place."
-                 : "The code shows the queue which Twitch name is yours, so nobody can take your place. Without it you wait as \"\(q.name.isEmpty ? "Viewer" : q.name)\".")
+                 ? "Only viewers with a name from the chat get a turn here. The code shows the queue which name is yours, so nobody can take your place."
+                 : "The code shows the queue which name in the chat is yours, so nobody can take your place. Without it you wait as \"\(q.name.isEmpty ? "Viewer" : q.name)\".")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -522,7 +521,10 @@ struct HostQueue: Equatable {
     var error = ""
     var seats = 1
     var turnMinutes = 0
+    var subscribersFirst = true
     var skipAbsent = true
+    /// Only who proved a name in the chat ("!join CODE").
+    var twitchOnly = false
     var open = true
     var mic = false
     var camera = false
@@ -548,7 +550,7 @@ struct HostQueue: Equatable {
     var lineCount = -1
     /// The round has a clock (roundLeft counts down); where not said, while roundLeft is above 0.
     var timed = false
-    /// Whose Twitch chat is read for "!join" (its login), "" none (a phone reads none).
+    /// Whose Twitch chat is read for "!join" (its login), "" none.
     var chatOf = ""
 
     /// How many wait in line.
@@ -565,7 +567,9 @@ struct HostQueue: Equatable {
         error = o["error"] as? String ?? ""
         seats = max(1, o["seats"] as? Int ?? 1)
         turnMinutes = o["turnMinutes"] as? Int ?? 0
+        subscribersFirst = o["subscribersFirst"] as? Bool ?? true
         skipAbsent = o["skipAbsent"] as? Bool ?? true
+        twitchOnly = o["twitchOnly"] as? Bool ?? false
         open = o["open"] as? Bool ?? true
         mic = o["mic"] as? Bool ?? false
         camera = o["camera"] as? Bool ?? false
@@ -593,7 +597,9 @@ struct HostQueue: Equatable {
         var q = HostQueue()
         q.seats = s.queueSeats
         q.turnMinutes = s.queueTurnMinutes
+        q.subscribersFirst = s.queueSubscribersFirst
         q.skipAbsent = s.queueSkipAbsent
+        q.twitchOnly = s.queueTwitchOnly
         q.mic = s.queueMic
         q.camera = s.queueCamera
         q.chat = s.queueChat
@@ -671,6 +677,15 @@ extension AppSettings {
         get { queueDefaults.object(forKey: "queue_skip_absent") == nil ? true : queueDefaults.bool(forKey: "queue_skip_absent") }
         set { queueDefaults.set(newValue, forKey: "queue_skip_absent") }
     }
+    /// Subscribers, VIPs and moderators go ahead; only who proved a name in the chat gets a turn.
+    var queueSubscribersFirst: Bool {
+        get { queueDefaults.object(forKey: "queue_subscribers_first") == nil ? true : queueDefaults.bool(forKey: "queue_subscribers_first") }
+        set { queueDefaults.set(newValue, forKey: "queue_subscribers_first") }
+    }
+    var queueTwitchOnly: Bool {
+        get { queueDefaults.bool(forKey: "queue_twitch_only") }
+        set { queueDefaults.set(newValue, forKey: "queue_twitch_only") }
+    }
     /// For everybody from the queue: microphone, webcam, chat.
     var queueMic: Bool {
         get { queueDefaults.bool(forKey: "queue_mic") }
@@ -685,11 +700,10 @@ extension AppSettings {
         set { queueDefaults.set(newValue, forKey: "queue_chat") }
     }
 
-    /// All of it for ct_host_queue_set, before the queue goes on. Phones do not read Twitch chat: nobody's Twitch name
-    /// is proven, so neither "Subscribers first" nor "Only with a Twitch name".
+    /// All of it for ct_host_queue_set, before the queue goes on.
     var queueJson: String {
-        ViewerQueues.json(["seats": queueSeats, "turnMinutes": queueTurnMinutes, "subscribersFirst": false, "skipAbsent": queueSkipAbsent,
-                           "twitchOnly": false, "open": true, "mic": queueMic, "camera": queueCamera, "chat": queueChat])
+        ViewerQueues.json(["seats": queueSeats, "turnMinutes": queueTurnMinutes, "subscribersFirst": queueSubscribersFirst, "skipAbsent": queueSkipAbsent,
+                           "twitchOnly": queueTwitchOnly, "open": true, "mic": queueMic, "camera": queueCamera, "chat": queueChat])
     }
 
     /// A change on the queue's screen, kept for the next time ("open" is for this time only, as the desktop's).
@@ -697,6 +711,8 @@ extension AppSettings {
         if let v = change["seats"] as? Int { queueSeats = v }
         if let v = change["turnMinutes"] as? Int { queueTurnMinutes = v }
         if let v = change["skipAbsent"] as? Bool { queueSkipAbsent = v }
+        if let v = change["subscribersFirst"] as? Bool { queueSubscribersFirst = v }
+        if let v = change["twitchOnly"] as? Bool { queueTwitchOnly = v }
         if let v = change["mic"] as? Bool { queueMic = v }
         if let v = change["camera"] as? Bool { queueCamera = v }
         if let v = change["chat"] as? Bool { queueChat = v }
@@ -858,6 +874,7 @@ struct ViewerQueueSheet<Runner: QueueRunner>: View {
             }
             PanelHint(text: q.roomLink ? "Your room link leads to the queue while it is on; the stream shows it with a QR code for phones."
                       : "Without a room link of your own (a membership) the link is a long one; the stream shows it with a QR code for phones.")
+            PanelHint(text: "Viewers type !join and the code their page shows in your chat while you are live: that proves their name.")
         }
     }
 
@@ -943,7 +960,7 @@ struct ViewerQueueSheet<Runner: QueueRunner>: View {
 
     private var inLine: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("In line  ·  \(q.waiting)").font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
+            Text("In line  ·  \(q.waiting)" + (q.subscribersFirst ? " · subscribers and VIPs first" : "")).font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
             if q.line.isEmpty {
                 Text("Nobody waits. Put the link on your stream.").font(Ct.font(13)).foregroundColor(Ct.textDim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -980,8 +997,13 @@ struct ViewerQueueSheet<Runner: QueueRunner>: View {
                 PanelHint(text: q.turnMinutes == 0 ? "No limit: until you press Round over, for whole rounds of a game."
                           : "The round ends by itself; Round over ends it sooner.")
             }
+            PanelSwitch(title: "Subscribers first", text: "Subscribers, VIPs and moderators go ahead of the others",
+                        on: q.subscribersFirst, id: "queue.subscribers") { host.queueSet(["subscribersFirst": $0]) }
             PanelSwitch(title: "Skip who isn't there", text: "Who does not come in within a minute of being called loses the turn",
                         on: q.skipAbsent, id: "queue.skip") { host.queueSet(["skipAbsent": $0]) }
+            PanelSwitch(title: "Only with a name from the chat",
+                        text: q.twitchOnly ? "Only who typed !join and their code in your chat is called" : "Off: a name typed on the page gets a turn too",
+                        on: q.twitchOnly, id: "queue.named") { host.queueSet(["twitchOnly": $0]) }
             if q.on {
                 PanelSwitch(title: "Newcomers may get in line", text: q.open ? "Switch off to let only who waits play" : "Closed: nobody new gets in line",
                             on: q.open, id: "queue.open") { host.queueSet(["open": $0]) }

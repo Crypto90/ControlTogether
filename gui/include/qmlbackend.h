@@ -114,6 +114,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(QObject* sources READ sourcesObject CONSTANT)
     // What the Twitch channel shows on the game picture: latest follower, goals, poll, chat, ...
     Q_PROPERTY(QObject* twitchElements READ twitchElementsObject CONSTANT)
+    /** The viewers' chat of every platform (StreamChat). */
+    Q_PROPERTY(QObject* streamChat READ streamChatObject CONSTANT)
     Q_PROPERTY(QObject* viewerActions READ viewerActionsObject CONSTANT)
     // Trying the microphone, the speakers and the webcam on the settings page, outside a session
     Q_PROPERTY(QObject* deviceCheck READ deviceCheckObject CONSTANT)
@@ -371,6 +373,7 @@ public:
     QObject *liveAlerts() const;
     QObject *sourcesObject() const;
     QObject *twitchElementsObject() const;
+    QObject *streamChatObject() const;
     QObject *viewerActionsObject() const;
     QObject *deviceCheckObject() const;
     QObject *permissionsObject() const;
@@ -713,6 +716,7 @@ private:
     class WebSources *web_sources = {};
     class PageSounds *page_sounds = {};
     class TwitchElements *twitch_elements = {};
+    class StreamChat *stream_chat = {};
     class ViewerActions *viewer_actions = {};
     class DeviceCheck *device_check = {};
     class GameComputerSetup *this_computer = {};

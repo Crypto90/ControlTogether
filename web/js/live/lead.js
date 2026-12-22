@@ -11,6 +11,7 @@ import { LiveAlerts } from './alerts.js';
 import { TwitchElements } from './elements.js';
 import { TwitchClient } from './twitch.js';
 import { ViewerActions } from './actions.js';
+import { DEFAULTS as CHAT, ReadAloud, StreamChat, onStream, readTwitch, samples } from './chat.js';
 import { roomLogin } from './text.js';
 import { readPlaces } from './places.js';
 import { chosenLook } from './lookpacks.js';
@@ -97,6 +98,7 @@ export function leading(o) {
     onEvent: (type, e) => {
       alerts.onTwitchEvent(type, e);
       elements.onTwitchEvent(type, e);
+      chat.take(readTwitch(type, e, Date.now(), chat.number()));
       actions.onTwitchEvent(type, e);
     },
   });
@@ -109,6 +111,98 @@ export function leading(o) {
       o.pushTwitch();
       mirror('twitch');
     },
+  });
+
+  // ---- the viewers' chat of every platform (chat.js, the same file as in the app for computers)
+  const chatSettings = () => {
+    const s = { blocked: values('alerts/blocked') };
+    for (const key of Object.keys(CHAT)) if (key !== 'blocked') s[key] = values(`chat/${key}`);
+    return s;
+  };
+  // YouTube's or TikTok's viewers wrote in the last ten minutes: there is a stream, wherever it is made
+  let elsewhereTill = 0;
+  let chatTimer = 0;
+  // The app has the chat open beside the game (livechat.html): it gets every message then
+  let watched = false;
+  function chatShown() {
+    clearTimeout(chatTimer);
+    chatTimer = 0;
+    const s = chatSettings();
+    elements.setChat(chat.picture(s, 6), s.signs !== false, chat.big ? onStream(chat.big, s) : null, Date.now() < elsewhereTill);
+    if (!watched) return;
+    const on = twitch.state === 'logged_in';
+    const queue = ((session && session.room) || {}).queue || {};
+    post({ type: 'chat', voice: values('chat/voice') ? voiceProblem : '', messages: chat.list('all', 200), counts: chat.counts(), big: chat.big ? chat.big.key : '', link: queue.on && queue.link ? queue.link : '',
+      platforms: [{ id: 'twitch', name: 'Twitch', state: !on ? 'off' : twitch.events === 'on' ? 'on' : 'connecting', line: on ? twitch.login : '',
+        writes: on && twitch.canWrite }] });
+  }
+  /** A busy chat is drawn ten times a second at most. */
+  const chatChanged = () => {
+    chatTimer = chatTimer || setTimeout(chatShown, 100);
+    // Hidden, deleted by a moderator or switched off while it is being read
+    if (reading && !(values('chat/voice') && aloud.still(chatSettings()))) {
+      post({ type: 'voice', text: '' });
+      voiceOver();
+    }
+  };
+  const chat = new StreamChat({
+    changed: chatChanged,
+    came: (m) => {
+      if (m.from !== 'twitch') elsewhereTill = Date.now() + 600000;
+      if (m.kind === 'say' && !m.badges.includes('broadcaster')) alerts.onChatMessage();
+      if (aloud.came(m, chatSettings())) readNext();
+    },
+    join: (j) => {
+      if (j.from === 'twitch' || values('chat/join') !== false) post(Object.assign({ type: 'queue-join' }, j));
+    },
+  });
+  // The voice: one text at a time, the app says it and tells when it was heard
+  const aloud = new ReadAloud(chat);
+  let reading = 0;
+  let voiceProblem = '';
+  let pauseTimer = 0;
+  function readNext() {
+    if (reading || pauseTimer) return;
+    const s = chatSettings();
+    const text = aloud.next(s, Date.now());
+    if (!text) return;
+    post({ type: 'voice', text, volume: Number(s.voice_volume) || 0, stream: s.voice_stream !== false });
+    // Whatever becomes of it, the next one gets its turn
+    reading = setTimeout(voiceOver, 90000);
+  }
+  function voiceOver() {
+    clearTimeout(reading);
+    reading = 0;
+    clearTimeout(pauseTimer);
+    pauseTimer = setTimeout(() => { pauseTimer = 0; readNext(); }, 350);
+  }
+  on('voiceDone', (problem) => {
+    if (reading) voiceOver();
+    if (String(problem || '') === voiceProblem) return;
+    voiceProblem = String(problem || '');
+    chatChanged();
+  });
+  /** The chat beside the game: {do: 'watch', on}, {do: 'hide', key, on}, {do: 'big', key}, {do: 'clear'}, {do: 'test'}, {do: 'send', text}. */
+  on('chatDo', (what) => {
+    const w = typeof what === 'string' ? JSON.parse(what) : what || {};
+    if (w.do === 'watch') {
+      watched = !!w.on;
+      if (watched) chatShown();
+    } else if (w.do === 'hide') chat.hide(String(w.key), !!w.on);
+    else if (w.do === 'big') chat.showBig(String(w.key || ''));
+    else if (w.do === 'clear') ['twitch', 'youtube', 'tiktok'].forEach((from) => chat.clear(from));
+    else if (w.do === 'send') twitch.sendChat(String(w.text || '')).then((problem) => post({ type: 'chat-sent', problem }));
+    else if (w.do === 'test') {
+      samples(Date.now()).forEach((m, i) => setTimeout(() => {
+        const id = `s${chat.number()}`;
+        chat.take({ add: Object.assign({}, m, { id, key: `${m.from}:${id}` }) });
+        // Not left among the real ones
+        setTimeout(() => {
+          chat.take({ gone: { from: m.from, id } });
+          if (!chat.all.length) elsewhereTill = 0;
+        }, 25000);
+      }, i * 900));
+    }
   });
 
   let session = null;
@@ -172,6 +266,7 @@ export function leading(o) {
   }
 
   let roomSent = null;
+  let queueChatSent = '';
   let loggedIn = false;
   function twitchChanged() {
     const now = twitch.state === 'logged_in';
@@ -179,9 +274,20 @@ export function leading(o) {
       loggedIn = now;
       elements.setLoggedIn(now, twitch.userId);
       if (now) actions.syncSoon();
+      else chat.clear('twitch');
     } else if (now) {
       elements.userId = twitch.userId;
     }
+    // The viewer queue's pages say in whose chat "!join CODE" is typed. Twitch counts while it is logged in: its
+    // connection comes back by itself, and the pages' code should not come and go with it
+    const queueChat = JSON.stringify([now, now ? twitch.login : '']);
+    if (queueChat !== queueChatSent) {
+      queueChatSent = queueChat;
+      post({ type: 'queue-chat', reads: now, twitch: now ? twitch.login : '' });
+      scenes.readsChat = now;
+      scenes.refresh();
+    }
+    chatChanged();
     // Live on Twitch and wanted in the public room list: the login, else ""
     const login = roomLogin(twitch.roomStream() || (elements.twitchLive && values('twitch/show_in_rooms') ? twitch.login : ''));
     if (login !== roomSent) {
@@ -228,6 +334,7 @@ export function leading(o) {
     settingsChanged(keys) {
       for (const key of keys) {
         if (key.startsWith('twitch_elements/')) elements.settingChanged(key);
+        if (key.startsWith('chat/') || key === 'alerts/blocked') chatChanged();
         if (['scenes/look', 'scenes/installed_looks', 'live/supporter', 'looks/proven', 'looks/proofs_needed', 'looks/redeemed'].includes(key)) {
           alerts.setLook(lookForAlerts());
         }
@@ -242,6 +349,7 @@ export function leading(o) {
       session = s;
       scenes.session = s;
       scenes.refresh();
+      if (watched) chatChanged();
     },
     setState(s) {
       scenes.state = s;

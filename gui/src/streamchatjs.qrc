@@ -1,0 +1,6 @@
+<RCC>
+  <!-- The chat's core (web/js/live/chat.js), the very file the phones' pages use: run by streamchat.cpp -->
+  <qresource prefix="/live/js">
+    <file alias="chat.mjs">../../web/js/live/chat.js</file>
+  </qresource>
+</RCC>

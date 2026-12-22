@@ -61,6 +61,15 @@ const char *QueueStateName(QueueState state)
 	return "wait";
 }
 
+const char *QueueAccountFrom(const std::string &account)
+{
+	if(account.empty())
+		return "";
+	if(account[0] == 't')
+		return "tiktok";
+	return account.compare(0, 2, "UC") == 0 ? "youtube" : "twitch";
+}
+
 std::string JoinCommandCode(const std::string &text)
 {
 	size_t i = 0;
@@ -525,7 +534,8 @@ std::string SharedEntry(const ViewerQueue &q, const QueueEntry &e, uint64_t now_
 {
 	const TicketRights r = q.RightsOf(e);
 	std::string j = "{\"id\":" + QueueJsonString(e.id) + ",\"name\":" + QueueJsonString(e.Shown()) + ",\"code\":" + QueueJsonString(e.code);
-	j += ",\"kind\":" + QueueJsonString(e.kind) + ",\"ready\":" + JsonBool(e.ready) + ",\"twitch\":" + JsonBool(!e.twitch_id.empty());
+	j += ",\"kind\":" + QueueJsonString(e.kind) + ",\"ready\":" + JsonBool(e.ready) + ",\"twitch\":" + JsonBool(!e.twitch_id.empty())
+		+ ",\"from\":" + QueueJsonString(QueueAccountFrom(e.twitch_id));
 	j += std::string(",\"sub\":") + JsonBool(e.badges & kBadgeSubscriber) + ",\"vip\":" + JsonBool(e.badges & kBadgeVip)
 		+ ",\"mod\":" + JsonBool(e.badges & kBadgeModerator);
 	j += std::string(",\"state\":\"") + QueueStateName(e.state) + "\",\"place\":" + std::to_string(q.PlaceOf(e));
@@ -560,7 +570,7 @@ std::string QueueStateJson(const ViewerQueue &q, const QueueSettings &settings, 
 	j += std::string(",\"timed\":") + JsonBool(ends != 0) + ",\"roundMark\":" + std::to_string(started);
 	j += ",\"allowed\":" + std::string(JsonBool(shared.allowed)) + ",\"why\":" + QueueJsonString(shared.why_not);
 	j += ",\"seatsMost\":" + std::to_string(shared.seats_most < 1 ? 1 : shared.seats_most);
-	j += ",\"chatOf\":" + QueueJsonString(shared.chat_of);
+	j += ",\"chatOf\":" + QueueJsonString(shared.chat_of) + ",\"chatRead\":" + JsonBool(shared.chat_read);
 	j += ",\"playing\":[";
 	bool first = true;
 	if(shared.on)

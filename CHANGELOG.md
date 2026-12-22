@@ -4,6 +4,14 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.4.5
+
+- **One chat for every platform.** What your viewers write, their gifts, subs and follows come together in one chat, each with the sign of the platform it is from: Twitch's in every app, TikTok's through [TikNova](https://github.com/Crypto90/TikNova) in the app for computers. There it is a window of its own for your other monitor; on phones, tablets and TVs it lies beside the game, which moves over instead of being covered. Open it with *Chat* under Go live in the stream menu, and write back to Twitch right there. [How it works](docs/live-streaming.md#one-chat-for-every-platform)
+- **On the stream too, wide and upright.** The last messages lie over the game, on the upright picture clear of where TikTok puts its own buttons and chat. Signs, gifts and links can be switched each, and your alerts' hidden words count here as well.
+- **Show a message big.** Choose what somebody wrote and it stands large on your stream for a few seconds. Or hide it there, copy it, or send that viewer the link to your viewer queue.
+- **Your chat, read out loud.** Switch it on under Settings, Chat, and the device's own voice reads the messages, or only gifts, subs and follows, for you and, if you like, for your viewers. Links, commands and hidden words are left out, and a message a moderator deletes stops in the middle.
+- **`!join` on phones, and from every chat.** Who streams from a phone or tablet now has viewers prove their place in the viewer queue with `!join`, as on computers, with *Subscribers first* and *Only with a name from the chat*. It counts in every chat the app reads.
+
 ## 1.4.4
 
 - **Any web page in your stream: browser sources.** Alerts, goals, a chat, a game: whatever you would add to OBS as a Browser Source now goes into the app's own stream, without OBS. Under Settings, Browser sources, paste its address and drag it to its place on the wide picture, the upright one or both, with its sound. *Only me* shows a page just to you, over your game: read your chat there while your viewers do not see it. In the apps for computers, phones, tablets and TVs. [How it works](docs/live-streaming.md#web-pages-in-the-stream-browser-sources)

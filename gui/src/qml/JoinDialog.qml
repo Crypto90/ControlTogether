@@ -853,7 +853,7 @@ FocusScope {
                             : qsTr("Getting in line…")
                     }
 
-                    // The code, until the Twitch name is proven
+                    // The code, until the name in the chat is proven
                     RowLayout {
                         visible: !queueCard.over && !queueCard.q.twitch && !!queueCard.q.code && queueCard.q.chat !== false
                         Layout.fillWidth: true
@@ -863,7 +863,7 @@ FocusScope {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 13
                             color: C.Theme.textSoft
-                            text: qsTr("Type this in %1's Twitch chat:").arg(queueCard.q.q_host || qsTr("the streamer"))
+                            text: qsTr("Type this in %1's chat:").arg(queueCard.q.q_host || qsTr("the streamer"))
                         }
                         Rectangle {
                             implicitWidth: codeText.implicitWidth + 28
@@ -889,9 +889,9 @@ FocusScope {
                         wrapMode: Text.WordWrap
                         font.pixelSize: 13
                         color: C.Theme.textDim
-                        text: (queueCard.q.twitch ? qsTr("In line as %1, proven by Twitch chat.").arg(queueCard.q.name)
-                                                  : queueCard.q.onlyTwitch ? qsTr("Only viewers with a Twitch name get a turn: type the code in the chat.")
-                                                                           : qsTr("The code proves your Twitch name; without it you wait as \"%1\".").arg(queueCard.q.name || Chiaki.settings.coplayName))
+                        text: (queueCard.q.twitch ? qsTr("In line as %1, proven in the chat.").arg(queueCard.q.name)
+                                                  : queueCard.q.onlyTwitch ? qsTr("Only viewers with a name from the chat get a turn: type the code there.")
+                                                                           : qsTr("The code proves your name in the chat; without it you wait as \"%1\".").arg(queueCard.q.name || Chiaki.settings.coplayName))
                               + " " + qsTr("Keep the app open: you hear a sound when you're next, and it joins by itself when it's your turn.")
                     }
                     Label {

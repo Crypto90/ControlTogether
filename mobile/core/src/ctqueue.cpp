@@ -574,9 +574,8 @@ std::string Word(Queue &q, uint64_t now_ms)
 	w += ",\"seats\":" + std::to_string(s.seats) + ",\"round\":" + std::to_string(queue.Round());
 	w += ",\"ends\":" + std::to_string(queue.RoundEndsMs() > now_ms ? queue.RoundEndsMs() - now_ms : 0);
 	w += ",\"open\":" + std::string(Bool(s.open)) + ",\"only_twitch\":" + Bool(s.twitch_only);
-	// "!join CODE" is read where the streamer is logged in to Twitch: phones do not read the chat, so the pages show no
-	// code; a guest's desktop app that runs the queue reads its own chat
-	w += ",\"chat\":" + std::string(Bool(managed && !q.room.manager_twitch.empty()));
+	// "!join CODE" is read where one of the stream's chats is: here while live, or by the guest that runs the queue
+	w += ",\"chat\":" + std::string(Bool(managed ? q.room.manager_chat : q.room.chat));
 	w += ",\"playing\":[";
 	bool first = true;
 	for(const QueueEntry *e : queue.Players())
@@ -984,7 +983,8 @@ std::string StateJson(Queue &q, const Room &room)
 	j += ",\"seatsMost\":" + std::to_string(std::max(1, room.seats_most));
 	// Who runs it, when a guest does (ct_host_queue_manager), and whose Twitch chat that guest reads for "!join"
 	j += ",\"managerSlot\":" + std::to_string(room.manager) + ",\"managerName\":" + Js(room.manager != 0 ? room.manager_name : std::string());
-	j += ",\"chatOf\":" + Js(room.manager != 0 ? room.manager_twitch : std::string()) + "}";
+	j += ",\"chatOf\":" + Js(room.manager != 0 ? room.manager_twitch : std::string());
+	j += ",\"chatRead\":" + std::string(Bool(room.manager != 0 ? room.manager_chat : room.chat)) + "}";
 	return j;
 }
 
@@ -1026,6 +1026,7 @@ void Share(Queue &q, const Room &room)
 	QueueShared shared;
 	shared.seats_most = std::max(1, room.seats_most);
 	shared.chat_of = room.manager_twitch;
+	shared.chat_read = room.manager_chat;
 	std::string json, key;
 	{
 		std::lock_guard<std::mutex> lock(q.mutex);
@@ -1054,6 +1055,29 @@ void Proven(Queue &q, const std::string &code, const std::string &id, const std:
 	AskStep(q, [=](ViewerQueue &queue, QueueActions &a, uint64_t now) {
 		queue.Proven(code, Left(id, 25), Left(login, 25), Left(name, 25), badges, now, a);
 	});
+}
+
+bool JoinControl(const std::string &json, QueueControl &c)
+{
+	const auto m = Object(json);
+	c.action = QueueAction::Proven;
+	c.entry = Text(Member(m, "code")).substr(0, 32);
+	c.twitch_id = Text(Member(m, "account"));
+	// The name goes to a page and into the room: whole characters, as long as the room's names
+	c.login = Left(Text(Member(m, "login")), 25);
+	c.name = Left(Text(Member(m, "name")), 25);
+	if(c.entry.empty() || c.twitch_id.empty() || c.twitch_id.size() > 25)
+		return false;
+	std::vector<std::string> badges;
+	if(const std::string *raw = Member(m, "badges"))
+		Elements(*raw, badges);
+	c.badges = 0;
+	for(const std::string &b : badges)
+	{
+		const std::string is = Text(&b);
+		c.badges |= is == "sub" ? kBadgeSubscriber : is == "vip" ? kBadgeVip : is == "mod" || is == "broadcaster" ? kBadgeModerator : 0;
+	}
+	return true;
 }
 
 std::string SettingsJson(const QueueControl &c)
@@ -1241,6 +1265,14 @@ void ct_host_queue_own(ct_host *h, const char *entry, int which, int on)
 	AskStep(ctinternal::HostQueue(h), [id, which, on](ViewerQueue &queue, QueueActions &a, uint64_t) {
 		queue.SetOwn(id, static_cast<QueueRight>(which), on != 0, a);
 	});
+}
+
+void ct_host_queue_join(ct_host *h, const char *json)
+{
+	QueueControl c;
+	if(!h || !json || !ctqueue::JoinControl(json, c))
+		return;
+	ctqueue::Proven(ctinternal::HostQueue(h), c.entry, c.twitch_id, c.login, c.name, c.badges);
 }
 
 } // extern "C"

@@ -113,6 +113,8 @@ export class LiveScenes {
     this.supporter = o.supporter || (() => false);
     this.scene = 'game';
     this.session = null;
+    /** One of the stream's chats is read here: viewers can type "!join CODE" there (lead.js). */
+    this.readsChat = false;
     this.state = null;
     this.talking = new Set();
     this.avatarUrl = () => '';
@@ -304,7 +306,7 @@ export class LiveScenes {
     const roomLink = hosting ? room.link || '' : '';
     d.joinLink = !!roomLink;
     // The viewer queue (docs/viewer-queue.md, the host state's "queue" as room.queue): its link, how to get in line,
-    // who plays and who is next. The phones do not read Twitch chat: no !join here. Also on the stream of a guest the
+    // who plays and who is next; "!join CODE" only where a chat of the stream is read. Also on the stream of a guest the
     // host lets run its queue (the guest state's "queue", "remote"): "Play with" that guest, whose viewers they are,
     // on the host's own stream too ("managerName")
     const queue = (hosting || (room.queue && room.queue.remote)) && room.queue && room.queue.on && room.queue.link ? room.queue : null;
@@ -320,12 +322,18 @@ export class LiveScenes {
         playing: (Array.isArray(queue.playing) ? queue.playing : []).map((e) => String(e.name || '')),
         next,
         more: Math.max(0, waiting - next.length),
-        then: 'Keep the page open: it joins by itself when it is your turn',
       };
+      // On the host's own stream while a guest runs it: that guest's chat, as the page says ("chatOf": a host before 1.4.5)
+      const reads = !queue.remote && queue.managerName ? ('chatRead' in queue ? !!queue.chatRead : !!queue.chatOf) : this.readsChat;
+      d.queue.then = reads && !queue.remote && queue.managerName ? `Then type !join and the code from the page in ${queue.managerName}'s chat`
+        : reads ? 'Then type !join and the code from the page in chat'
+          : 'Keep the page open: it joins by itself when it is your turn';
+      d.queue.chat = reads;
     }
     if (queue) {
       joinUrl = queue.link;
-      steps = ['Open the link below on a computer, or scan the code with a phone.', 'Get in line with your name.',
+      steps = ['Open the link below on a computer, or scan the code with a phone.',
+        d.queue.chat ? 'Type !join and the code from the page in chat.' : 'Get in line with your name.',
         'Wait for your turn: you hear a sound when it comes.'];
       d.joinMode = 'queue';
     } else if (roomLink) {

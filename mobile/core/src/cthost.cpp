@@ -465,6 +465,10 @@ struct ct_host
 	 */
 	uint8_t queue_manager_seen = 0;
 	std::string queue_manager_twitch;
+	bool queue_manager_chat = false;
+	/** One of the stream's chats is read here, and its Twitch channel (ct_host_queue_chat). */
+	std::string queue_twitch;
+	bool queue_chat = false;
 
 	// What friends get to join, made at the start (and again when the relay falls back)
 	std::string address;
@@ -3307,6 +3311,7 @@ void QueueManagerCheck(ct_host *h)
 		left = h->queue_manager_seen != 0 && now == 0;
 		h->queue_manager_seen = now;
 		h->queue_manager_twitch.clear();
+		h->queue_manager_chat = false;
 	}
 	ctqueue::ManagerChanged(*h->queue, now != 0);
 	if(left)
@@ -3340,14 +3345,15 @@ void QueueControlled(ct_host *h, uint8_t slot, const QueueControl &c)
 			ct_host_queue_own(h, c.entry.c_str(), c.which, c.on ? 1 : 0);
 			break;
 		case QueueAction::Proven:
-			// A viewer typed "!join CODE" in that guest's Twitch chat (only a desktop app reads it)
+			// A viewer typed "!join CODE" in a chat of that guest's stream
 			ctqueue::Proven(*h->queue, c.entry, c.twitch_id, c.login, c.name, c.badges);
 			break;
 		case QueueAction::Chat: {
-			// Whose chat is read for "!join": the word names that login (the queue's thread sends it at once)
+			// Whether a chat is read for "!join", and the Twitch login the word names (the queue's thread sends it at once)
 			{
 				std::lock_guard<std::mutex> lock(h->mutex);
-				h->queue_manager_twitch = c.on ? c.entry.substr(0, 25) : std::string();
+				h->queue_manager_twitch = c.entry.substr(0, 25);
+				h->queue_manager_chat = c.on;
 			}
 			h->SendState();
 			break;
@@ -3356,6 +3362,22 @@ void QueueControlled(ct_host *h, uint8_t slot, const QueueControl &c)
 }
 
 extern "C" {
+
+void ct_host_queue_chat(ct_host *h, const char *twitch_login, int reads)
+{
+	if(!h)
+		return;
+	const std::string login = twitch_login && ctlive::TwitchLogin(twitch_login) ? twitch_login : std::string();
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		if(h->queue_twitch == login && h->queue_chat == (reads != 0))
+			return;
+		h->queue_twitch = login;
+		h->queue_chat = reads != 0;
+	}
+	// The word follows with the queue's next look at the room
+	h->SendState();
+}
 
 void ct_host_queue_manager(ct_host *h, int slot)
 {
@@ -3378,6 +3400,7 @@ void ct_host_queue_manager(ct_host *h, int slot)
 		std::lock_guard<std::mutex> lock(h->mutex);
 		before = h->queue_manager_seen;
 		h->queue_manager_twitch.clear();
+		h->queue_manager_chat = false;
 		// Seen before the room hears it: handing over and taking back are not "the guest left"
 		h->queue_manager_seen = static_cast<uint8_t>(slot);
 	}
@@ -3772,9 +3795,13 @@ ctqueue::Room HostQueueRoom(ct_host *h)
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
 		if(r.manager != 0)
+		{
 			r.manager_twitch = h->queue_manager_twitch;
+			r.manager_chat = h->queue_manager_chat;
+		}
 		r.relay = h->config.relay.Valid() && !h->fell_back;
-		r.twitch = h->twitch;
+		r.twitch = !h->queue_twitch.empty() ? h->queue_twitch : h->twitch;
+		r.chat = h->queue_chat;
 		// Called viewers join through the relay: the page's link works in the apps too
 		r.invite = !h->web_link.empty() ? h->web_link : h->code_invite;
 		r.page = h->web_page;

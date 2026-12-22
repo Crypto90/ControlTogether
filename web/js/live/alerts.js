@@ -189,10 +189,6 @@ export class LiveAlerts {
   /** An EventSub notification. */
   onTwitchEvent(type, e) {
     e = e || {};
-    if (type === 'channel.chat.message') {
-      if (e.chatter_user_id !== e.broadcaster_user_id) this.onChatMessage();
-      return;
-    }
     const name = (key = 'user_name') => {
       if (e.is_anonymous) return 'Anonymous';
       let n = e[key] || '';

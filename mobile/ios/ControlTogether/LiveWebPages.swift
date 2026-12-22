@@ -113,7 +113,7 @@ final class LiveWebPages {
     /// Loaded again from the settings, and heard here until then.
     private var trying: [String: Date] = [:]
     private var over: Set<LiveShape> = []
-    private let speaker = LivePageSpeaker()
+    private let speaker = LivePageSpeaker.shared
     /// The core takes the sound apart there, one piece after the other.
     private let sound = DispatchQueue(label: "ct.live.pages")
 
@@ -390,8 +390,9 @@ final class LiveWebPages {
     }
 }
 
-/// The pages' sound on this device: an output of its own that is there only while one of them plays.
-private final class LivePageSpeaker {
+/// The pages' sound on this device, and the chat's voice (LiveVoice): an output of its own, there only while one of them plays.
+final class LivePageSpeaker {
+    static let shared = LivePageSpeaker()
     private let queue = DispatchQueue(label: "ct.live.pages.speaker")
     private var engine: AVAudioEngine?
 

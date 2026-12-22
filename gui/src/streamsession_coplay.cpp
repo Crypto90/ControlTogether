@@ -175,9 +175,10 @@ struct CoPlayState
 	QString room_link_error;
 	/** The viewer queue while hosting (GUI thread); null until first turned on. */
 	ViewerQueueHost *queue = nullptr;
-	/** Host: the guest that runs the queue as last seen (to notice it leaving), and whose Twitch chat it reads ("" none). */
+	/** Host: the guest that runs the queue as last seen (to notice it leaving), its Twitch login ("" none), and whether it reads a chat for "!join". */
 	uint8_t queue_manager_seen = 0;
 	QString queue_manager_twitch;
+	bool queue_manager_chat = false;
 	/** Guest: who runs the host's queue (SessionState::queue_manager), and whether it is us. */
 	std::atomic<uint8_t> queue_manager{0};
 	std::atomic<bool> queue_managing{false};
@@ -3229,6 +3230,7 @@ void StreamSession::CoPlayQueueRoom()
 	ViewerQueueHost::Room r;
 	r.host_name = coplay->own_name.isEmpty() ? coplay->host_name : coplay->own_name;
 	r.twitch = coplay_queue_twitch;
+	r.chat = coplay_queue_chat;
 	// A guest runs it: the page names that streamer, and "!join" is typed in that streamer's chat
 	const uint8_t manager = coplay->host ? coplay->host->QueueManager() : 0;
 	if(manager != 0)
@@ -3239,6 +3241,7 @@ void StreamSession::CoPlayQueueRoom()
 				r.host_name = QString::fromStdString(g.name);
 		}
 		r.twitch = coplay->queue_manager_twitch;
+		r.chat = coplay->queue_manager_chat;
 	}
 	r.title = coplay->room_info.game.isEmpty() ? coplay->room_info.title : coplay->room_info.game;
 	r.room_link = GetCoPlayRoomLink();
@@ -3273,6 +3276,7 @@ QVariantMap StreamSession::GetCoPlayQueue() const
 				m[QStringLiteral("managerName")] = g.name.empty() ? tr("A guest") : QString::fromStdString(g.name);
 		}
 		m[QStringLiteral("chatOf")] = coplay->queue_manager_twitch;
+		m[QStringLiteral("chatRead")] = coplay->queue_manager_chat;
 	}
 	const bool relay = hosting && !coplay->relay_host.isEmpty();
 	m[QStringLiteral("allowed")] = relay;
@@ -3414,31 +3418,29 @@ void StreamSession::coplayQueueOwn(const QString &entry, int which, bool on)
 		coplay->queue->SetOwn(entry, which, on);
 }
 
-void StreamSession::SetCoPlayQueueChannel(const QString &login)
+void StreamSession::SetCoPlayQueueChannel(const QString &login, bool chat)
 {
-	if(login == coplay_queue_twitch)
+	if(login == coplay_queue_twitch && chat == coplay_queue_chat)
 		return;
 	coplay_queue_twitch = login;
+	coplay_queue_chat = chat;
 	CoPlayQueueRoom();
 	// Running the host's queue: the host hears whose chat is read for "!join" now
 	if(CoPlayQueueManaging())
 	{
 		coplay::QueueControl c;
 		c.action = coplay::QueueAction::Chat;
-		c.on = !login.isEmpty();
+		c.on = chat;
 		c.entry = login.left(25).toStdString();
 		CoPlayQueueSend(c);
 	}
 }
 
-void StreamSession::CoPlayQueueTwitch(const QString &type, const QJsonObject &event)
+void StreamSession::CoPlayQueueJoin(const ViewerQueueHost::JoinProof &proof)
 {
 	// Running the host's queue: a "!join CODE" in our chat goes to the host, which ties the place to that account
 	if(CoPlayQueueManaging())
 	{
-		ViewerQueueHost::JoinProof proof;
-		if(!ViewerQueueHost::ReadJoin(type, event, proof))
-			return;
 		coplay::QueueControl c;
 		c.action = coplay::QueueAction::Proven;
 		c.entry = proof.code.substr(0, 32);
@@ -3450,7 +3452,7 @@ void StreamSession::CoPlayQueueTwitch(const QString &type, const QJsonObject &ev
 		return;
 	}
 	if(coplay && coplay->queue)
-		coplay->queue->TwitchEvent(type, event);
+		coplay->queue->Proven(proof);
 }
 
 // ------------------------------------------------------------------ a guest runs the viewer queue
@@ -3511,10 +3513,10 @@ void StreamSession::CoPlayQueueManagingChanged(bool managing)
 	if(managing)
 	{
 		emit CoPlayNotice(tr("%1 lets you run the viewer queue: open it in the room panel. Your stream gets its card.").arg(host));
-		// Whose chat is read for "!join": ours, while logged in to Twitch
+		// Whose chat is read for "!join": ours, while one of our chats comes in
 		coplay::QueueControl c;
 		c.action = coplay::QueueAction::Chat;
-		c.on = !coplay_queue_twitch.isEmpty();
+		c.on = coplay_queue_chat;
 		c.entry = coplay_queue_twitch.left(25).toStdString();
 		CoPlayQueueSend(c);
 	}
@@ -3542,6 +3544,7 @@ void StreamSession::coplayQueueManager(int slot)
 	if(slot != 0 && name.isEmpty())
 		return;
 	coplay->queue_manager_twitch.clear();
+	coplay->queue_manager_chat = false;
 	coplay->host->SetQueueManager(static_cast<uint8_t>(slot));
 	const uint8_t now = coplay->host->QueueManager();
 	if(now != slot)
@@ -3566,6 +3569,7 @@ void StreamSession::CoPlayQueueManagerCheck()
 	if(was != 0 && now == 0)
 	{
 		coplay->queue_manager_twitch.clear();
+		coplay->queue_manager_chat = false;
 		emit CoPlayNotice(tr("The guest who ran the viewer queue left: you run it again. Everybody in line keeps their place."));
 	}
 	CoPlayQueueRoom();
@@ -3584,6 +3588,7 @@ void StreamSession::CoPlayQueueShare()
 			.arg(coplay->own_name.isEmpty() ? coplay->host_name : coplay->own_name).toStdString();
 	shared.seats_most = std::max(1, GetCoPlayMaxGuestsLimit());
 	shared.chat_of = coplay->queue_manager_twitch.toStdString();
+	shared.chat_read = coplay->queue_manager_chat;
 	const std::string json = ViewerQueueHost::ShareJson(coplay->queue, app_settings, shared, true);
 	const std::string key = ViewerQueueHost::ShareJson(coplay->queue, app_settings, shared, false);
 	coplay->host->SetQueueState(coplay->queue && coplay->queue->On(), shared.allowed, json, key);
@@ -3638,7 +3643,9 @@ void StreamSession::CoPlayOnQueueControl(uint8_t slot, const QString &name, cons
 			}
 			break;
 		case coplay::QueueAction::Chat:
-			coplay->queue_manager_twitch = c.on ? QString::fromStdString(c.entry) : QString();
+			// The login also without a chat read now (its page leads to that channel); "!join" only with one
+			coplay->queue_manager_twitch = QString::fromStdString(c.entry);
+			coplay->queue_manager_chat = c.on;
 			CoPlayQueueRoom();
 			CoPlayQueueShare();
 			break;

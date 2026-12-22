@@ -1961,6 +1961,16 @@ static void TestPageWords()
 		pull();
 	CHECK(pull() == 1 && std::all_of(out.begin(), out.end(), [](int16_t v) { return v == 0; }));
 	CHECK(ct_live_pages_here(nullptr, 10) == 0);
+	// The chat's voice comes out with them: one channel, at a rate of its own
+	const std::vector<int16_t> voice(960, 4000);
+	for(int i = 0; i < 4; i++)
+		ct_live_voice(voice.data(), voice.size(), 1, 24000, 0.5f, 0, 1);
+	pull();
+	for(int i = 0; i < 12; i++)
+		CHECK(pull() == 1 && std::all_of(out.begin(), out.end(), [](int16_t v) { return std::abs(v - 2000) <= 2; }));
+	ct_live_voice(nullptr, 10, 1, 24000, 1, 0, 1);
+	ct_live_voice(voice.data(), voice.size(), 3, 24000, 1, 0, 1);
+	ct_live_voice(voice.data(), voice.size(), 1, 0, 1, 0, 1);
 	std::printf("what a web page says of its sound: done\n");
 }
 

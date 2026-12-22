@@ -129,6 +129,67 @@
 .uhud-card .u { font-size: 35px; color: #cfe3ff; }
 .uhud-card .s { font-size: 25px; font-weight: 700; color: #a9a3cc; }
 
+/* The viewers' chat, of every platform: as the app's ChatLines.qml, for eyes on a phone */
+.uhud-chat {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.uhud-chat, .uhud-big { transition: opacity 0.22s; }
+.uhud-chat.aside, .uhud-big.aside { opacity: 0; }
+.uhud-chat[hidden],
+.uhud-big[hidden] { display: none; }
+.uhud-line {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 100%;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 14px 24px;
+  border-radius: 24px;
+  background: rgba(12, 10, 29, 0.86);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.uhud-line .uhud-sign { flex: none; width: 36px; height: 36px; margin-top: 4px; }
+.uhud-words {
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.uhud-words b { font-weight: 800; margin-right: 12px; }
+.uhud-line .what { color: var(--tint); }
+.uhud-line.happened::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 7px; border-radius: 4px; background: var(--tint); }
+.uhud-line.is-follow { --tint: #8ff7ff; }
+.uhud-line.is-sub { --tint: #d8c6ff; }
+.uhud-line.is-gift { --tint: #ffb3e6; }
+.uhud-line.is-paid { --tint: #ffd479; }
+.uhud-line.is-raid { --tint: #b7f08a; }
+
+.uhud-big {
+  position: absolute;
+  left: 110px;
+  width: 860px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  padding: 32px 42px;
+  border-radius: 32px;
+  background: #f3f1ff;
+  color: #1a1436;
+}
+.uhud-big .uhud-sign { flex: none; width: 84px; height: 84px; }
+.uhud-big-words { min-width: 0; }
+.uhud-big .n { font-size: 30px; font-weight: 800; color: #5a2bc4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uhud-big .t { font-size: 42px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
 .uhud-lively {
   position: absolute;
   left: 0;

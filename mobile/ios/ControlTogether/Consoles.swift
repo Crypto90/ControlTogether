@@ -1537,6 +1537,8 @@ struct ConsolePlayView: View {
             menu.toggle()
             if menu { DispatchQueue.main.async { PadFocus.shared.focus("menu.back") } }
         }
+        // The viewers' chat opened (from the menu's Go live): the menu gives way to it
+        .onReceive(LiveStream.shared.$chatPage) { if $0 != nil { menu = false } }
         .onChange(of: menu || chatOpen) { open in
             model.menuFront = open
             model.front = open

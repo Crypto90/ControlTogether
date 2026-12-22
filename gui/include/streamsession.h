@@ -32,6 +32,7 @@
 #include "controllermanager.h"
 #include "settings.h"
 #include "streamstats.h"
+#include "viewerqueuehost.h"
 
 #include <coplay/weaknote.h>
 
@@ -1097,6 +1098,7 @@ class StreamSession : public QObject
 		QString coplay_room_twitch;
 		/** Logged in to Twitch: the login whose chat the viewer queue reads (CoPlayQueueChannel). */
 		QString coplay_queue_twitch;
+		bool coplay_queue_chat = false;
 		void CoPlayUpdatePending();
 		void CoPlayGuestLost(coplay::DisconnectReason reason);
 		void CoPlayGuestQuit();
@@ -1696,11 +1698,13 @@ class StreamSession : public QObject
 		Q_INVOKABLE void coplayQueueRemove(const QString &entry);
 		/** which: 0 microphone, 1 webcam, 2 chat */
 		Q_INVOKABLE void coplayQueueOwn(const QString &entry, int which, bool on);
-		/** Twitch EventSub events reach the queue ("!join CODE" in chat). */
-		void CoPlayQueueTwitch(const QString &type, const QJsonObject &event);
-		/** The streamer's Twitch login the queue reads "!join" for; empty: not logged in to Twitch. */
+		/** "!join CODE" in one of the streamer's chats (StreamChat::Joined). */
+		void CoPlayQueueJoin(const ViewerQueueHost::JoinProof &proof);
+		/** The streamer's Twitch login (empty: not logged in to Twitch), and whether any chat is read for "!join". */
 		QString CoPlayQueueChannel() const { return coplay_queue_twitch; }
-		void SetCoPlayQueueChannel(const QString &login);
+		/** One of the stream's chats is read now, so viewers can type "!join CODE" there. */
+		bool CoPlayQueueReadsChat() const { return coplay_queue_chat; }
+		void SetCoPlayQueueChannel(const QString &login, bool chat);
 		/**
 		 * Host only: lets the guest in `slot` run the viewer queue (docs/viewer-queue.md, "A guest runs the queue"),
 		 * 0 takes it back. That guest sees the queue's window, its card goes on that guest's stream, and that

@@ -1544,8 +1544,10 @@ extension HostShare {
     func keepManagersChoices(_ q: HostQueue) {
         let s = settings ?? AppSettings()
         guard q.seats != s.queueSeats || q.turnMinutes != s.queueTurnMinutes || q.skipAbsent != s.queueSkipAbsent
+            || q.subscribersFirst != s.queueSubscribersFirst || q.twitchOnly != s.queueTwitchOnly
             || q.mic != s.queueMic || q.camera != s.queueCamera || q.chat != s.queueChat else { return }
-        s.keepQueue(["seats": q.seats, "turnMinutes": q.turnMinutes, "skipAbsent": q.skipAbsent, "mic": q.mic, "camera": q.camera, "chat": q.chat])
+        s.keepQueue(["seats": q.seats, "turnMinutes": q.turnMinutes, "skipAbsent": q.skipAbsent, "mic": q.mic, "camera": q.camera, "chat": q.chat,
+                     "subscribersFirst": q.subscribersFirst, "twitchOnly": q.twitchOnly])
     }
 
     /// Once sharing runs: how the queue works, as kept, so that its screen shows it before it is on (This device: in

@@ -88,6 +88,8 @@ object LiveNative {
      * `shapes` the pictures whose places hear it (as for pcm, or 0), `here` whether this device plays it too. A PAGE_*.
      */
     external fun page(source: String, message: String, gain: Float, shapes: Int, here: Boolean): Int
+    /** The voice that reads the chat (LiveVoice.kt), in pieces at the pace it is heard: `gain`, `shapes` and `here` as for page(). */
+    external fun voice(pcm: ShortArray, frames: Int, channels: Int, rate: Int, gain: Float, shapes: Int, here: Boolean)
     /** What they play on this device now, 48 kHz stereo; false once none has played for a few seconds. */
     external fun pagesHere(pcm: ShortArray, frames: Int): Boolean
     external fun levels(game: Int, voices: Int, mic: Int)
@@ -103,4 +105,10 @@ object LiveNative {
     external fun hostLive(handle: Long, live: Boolean, leaveOut: Boolean)
     external fun sessionTwitch(handle: Long, login: String)
     external fun hostTwitch(handle: Long, login: String)
+    /** One of the stream's chats is read here, for the viewer queue's "!join CODE"; the login: our Twitch channel, "" none. */
+    external fun sessionQueueChat(handle: Long, login: String, reads: Boolean)
+    external fun hostQueueChat(handle: Long, login: String, reads: Boolean)
+    /** A viewer typed it (live.html's {type:'queue-join'}, JSON in UTF-8). */
+    external fun sessionQueueJoin(handle: Long, json: ByteArray)
+    external fun hostQueueJoin(handle: Long, json: ByteArray)
 }

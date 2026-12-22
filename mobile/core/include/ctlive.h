@@ -247,6 +247,12 @@ enum
 };
 int ct_live_page(const char *source, const char *message, size_t size, float gain, unsigned shapes, int here);
 /*
+ * The voice that reads the viewers' chat out loud (web/js/live/chat.js, ReadAloud), in pieces of about 40 ms at the pace
+ * it is heard: interleaved 16-bit sound with one or two channels at `rate`. `gain`, `shapes` and `here` as for
+ * ct_live_page(); on this device it comes out of ct_live_pages_here() with the pages.
+ */
+void ct_live_voice(const int16_t *pcm, size_t frames, int channels, int rate, float gain, unsigned shapes, int here);
+/*
  * What the pages play on this device now, mixed: always `frames` at 48 kHz, interleaved 16-bit stereo, silence where
  * there is none. Also while no stream runs. Returns 0 once none has played for a few seconds: the app closes its output
  * until ct_live_page() gives it the next. For one output, pulled at its own pace; any thread.

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// The two live pages in web views (web/js/live/bridge.js says how they and the app talk):
+// The live pages in web views (web/js/live/bridge.js says how they and the app talk):
 // live.html, the stream's picture over the game, while the player is live; livesettings.html, the
-// settings of the desktop's seven pages. Both are served from the app's files at ctapp://app/, the
+// settings of the desktop's eight pages (and livechat.html, the viewers' chat beside the game). They are served from the app's files at ctapp://app/, the
 // same address as the display on the game picture (hud.html), so that the stream's display is laid
 // out as the one on screen. Requests to Twitch go through here without a page's Origin, only to
 // Twitch's own servers; secrets go to the keychain and never come back, except the Twitch login to
@@ -104,8 +104,8 @@ func liveScript(_ v: Any?) -> String {
 
 /// One live page in its web view.
 final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate {
-    /// `alerts`: a picture's alerts alone, over its web pages (LiveWebPages.swift).
-    enum Kind { case stage, settings, alerts }
+    /// `alerts`: a picture's alerts alone, over its web pages (LiveWebPages.swift); `chat`: the viewers' chat beside the game.
+    enum Kind { case stage, settings, alerts, chat }
     let kind: Kind
     /// A message the app itself handles (LiveStream), after the bridge's own ones.
     var onMessage: (([String: Any]) -> Void)?
@@ -123,7 +123,7 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
         config.allowsInlineMediaPlayback = true
         let upright = shape == .upright
         let v = WKWebView(frame: CGRect(x: 0, y: 0, width: upright ? 360 : 640, height: upright ? 640 : 360), configuration: config)
-        let clear = kind != .settings
+        let clear = kind == .stage || kind == .alerts
         v.isOpaque = false
         v.backgroundColor = clear ? .clear : UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
         v.scrollView.backgroundColor = v.backgroundColor
@@ -137,7 +137,7 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
         let asks = (inSettings ? ["in=settings"] : []) + (clear && upright ? ["shape=upright"] : []) + (kind == .stage && follows ? ["follow=1"] : [])
         let query = asks.isEmpty ? "" : "?" + asks.joined(separator: "&")
         let at = openAt.isEmpty ? "" : "#" + openAt
-        let file = kind == .stage ? "live.html" : kind == .alerts ? "livealertslayer.html" : "livesettings.html"
+        let file = kind == .stage ? "live.html" : kind == .alerts ? "livealertslayer.html" : kind == .chat ? "livechat.html" : "livesettings.html"
         v.load(URLRequest(url: URL(string: "ctapp://app/\(file)\(query)\(at)")!))
         return v
     }()

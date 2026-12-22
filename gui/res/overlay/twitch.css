@@ -157,7 +157,7 @@
 #twitch.look-solid .recent .fade { background-image: linear-gradient(90deg, rgba(16, 16, 26, 0), #10101a); }
 #twitch.look-transparent .recent .fade { display: none; }
 
-/* Twitch chat */
+/* The viewers' chat, of every platform */
 .chat { width: 480px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .chat .head { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px 0 8px; border-radius: 15px; background: rgba(14, 12, 30, 0.6); font-size: 13px; font-weight: 800; letter-spacing: 0.16em; color: #dfe2ff; }
 #twitch.look-transparent .chat .head { background: transparent; }
@@ -167,6 +167,21 @@
 .chat .badges img { width: 20px; height: 20px; }
 .chat .msg { font-size: 18px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .chat .msg b { font-weight: 800; margin-right: 6px; }
+.chat .happened { position: relative; }
+.chat .happened::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 2px; background: var(--tint); }
+.chat .what { color: var(--tint); }
+.chat .is-follow { --tint: #8ff7ff; }
+.chat .is-sub { --tint: #d8c6ff; }
+.chat .is-gift { --tint: #ffb3e6; }
+.chat .is-paid { --tint: #ffd479; }
+.chat .is-raid { --tint: #b7f08a; }
+
+/* One message, large: the streamer chose it */
+.chat-big { position: absolute; left: 495px; top: 54px; width: 930px; box-sizing: border-box; display: flex; align-items: center; gap: 24px; padding: 26px 34px; border-radius: 26px; background: #f3f1ff; color: #1a1436; }
+.chat-big img { width: 68px; height: 68px; flex: none; }
+.chat-big .words { min-width: 0; }
+.chat-big .n { font-size: 24px; font-weight: 800; color: #5a2bc4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-big .t { font-size: 34px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Arranging in the browser */
 /* Only the elements take the pointer: the stage lies over the players' cards, which are dragged too */

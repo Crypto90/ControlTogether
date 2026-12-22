@@ -11,9 +11,10 @@ or in the app, wait outside your room, and come in by themselves when it is thei
 3. Put the link on your stream: the *Play* scene shows it with a QR code for phones while the queue is on, and
    *Copy* gives it to your chat bot or your Twitch panel. With a room link of your own (a membership) the link is
    `play.controltogether.com/r/<name>`; without one it is a longer one.
-4. Viewers type `!join` and the code their page shows in your Twitch chat: that ties their place to their Twitch
-   account (the app reads your chat while you are logged in to Twitch in Settings). Subscribers, VIPs and moderators can
-   go first; with *Only with a Twitch name* nobody else is called.
+4. Viewers type `!join` and the code their page shows in your chat: that ties their place to their name there. The app
+   reads Twitch's chat while you are logged in to Twitch in Settings, and since 1.4.5 every chat under Settings, *Chat*
+   ([one chat for every platform](live-streaming.md#one-chat-for-every-platform); *!join from every chat* there). Subscribers,
+   VIPs and moderators can go first; with *Only with a name from the chat* nobody else is called.
 5. The first ones are called at once. With a time limit (5, 15 or 30 minutes) a round ends by itself; with *No limit*
    it ends when you press *Round over* (the window's button, the key you choose there, a Stream Deck button or the
    [local automation](automation.md)'s `round-over`). Everybody from the queue leaves and the next ones come in.
@@ -23,8 +24,8 @@ or in the app, wait outside your room, and come in by themselves when it is thei
    has the webcam and the chat in every room too.
 
 Who is called and does not come in within a minute loses the turn (*Skip who isn't there*). *Newcomers may get in
-line* off stops new places; switching the queue off ends every turn. On phones and tablets the queue works the same,
-without `!join` (the apps there do not read Twitch chat).
+line* off stops new places; switching the queue off ends every turn. On phones and tablets the queue works the same;
+they read the chat while you are live from them (since 1.4.5).
 
 ## A guest runs the queue
 
@@ -35,7 +36,7 @@ In the player menu, choose *Let Mika run the viewer queue* (a guest with the app
   everybody's and each one's microphone, webcam and chat, and how it works. Mika's own key or Stream Deck button (`round-over`)
   ends a round.
 - The *Play with Mika* card goes on Mika's stream, with the link and the QR code. The waiting page names Mika too.
-- `!join` works in Mika's Twitch chat, while Mika is logged in to Twitch in the app on a computer (phones read no chat).
+- `!join` works in Mika's chats: Twitch's while Mika is logged in to Twitch in the app, on a phone while Mika is live.
 - Your app keeps letting the viewers in, through your relay: nobody in line, and nobody who plays, learns your address. The queue
   needs your relay, as always.
 - You can still change everything yourself; a QUEUE tag on Mika's picture says who runs it. *Take the viewer queue back*, or Mika
@@ -44,7 +45,7 @@ In the player menu, choose *Let Mika run the viewer queue* (a guest with the app
 ## For viewers
 
 Open the streamer's link on a computer, or scan the QR code with a phone. The page shows a code: type `!join` and the
-code in the streamer's Twitch chat. Keep the page open: it shows your place and who plays, you hear a sound when you
+code in the streamer's chat. Keep the page open: it shows your place and who plays, you hear a sound when you
 are next, and it joins by itself when it is your turn. Connect your controller meanwhile. When the turn is over,
 *Get in line again* puts you back in line.
 
@@ -63,7 +64,7 @@ That is why the queue needs a relay: the project's relay (a membership) or a rel
 - **The streamer's app** (desktop, and the phone apps when they host): decides everything with one piece of
   logic in C++ (`coplay/include/coplay/viewerqueue.h`, `ViewerQueue`): the order (subscribers and VIPs
   first, if asked), who is called, rounds, missed calls, rights. It syncs with the server every ~2 s and
-  reads Twitch chat for `!join CODE`.
+  reads the stream's chats for `!join CODE`.
 - **The viewer's page or app** (web page, desktop app, Android, iOS): joins the line, shows the place, plays a
   sound when the turn is near and when it comes, then joins the room with the one-time ticket. While playing
   it obeys what the streamer allows: microphone, webcam, chat.
@@ -79,8 +80,9 @@ The page shows a code (4 characters, no look-alikes). The viewer types `!join K7
 Twitch chat; the streamer's app, reading chat already (`user:read:chat`), ties that entry to the Twitch
 account (id, login, display name, badges). Only the holder of the page knows the code and only that
 account could write the message, so the name is proven without a Twitch login for viewers and without the
-app writing in chat. "Only with a Twitch name" calls nobody without one; otherwise a typed name works too
-(YouTube streams, no Twitch account).
+app writing in chat. "Only with a name from the chat" calls nobody without one; otherwise a typed name works too.
+An account of another platform goes the same way in the same field: `UC…` for YouTube, `t` and the number for TikTok
+(`coplay::QueueAccountFrom()`), so older apps and the server need no change.
 
 ## Rounds
 
@@ -128,7 +130,8 @@ same kind. The host enforces them itself, so a modified app cannot get round the
   call's `since` on from it.
 - **QueueControlUp** (that guest -> host, sent three times, acted on once per `seq`, only from the guest the host chose):
   `Switch`, `Settings` (every setting at once), `RoundOver`, `KeepRound`, `Remove`, `Own`, `Proven` (a `!join CODE` from that
-  guest's Twitch chat, with the account and its badges) and `Chat` (whose chat is read for `!join`). The host checks and does it
+  guest's chats, with the account and its badges) and `Chat` (`on`: a chat is read for `!join`, `entry`: that guest's Twitch
+  login; before 1.4.5 only the login). The host checks and does it
   with its own queue, exactly as if it had pressed it: tickets, invites and the queue server's token never leave the host.
 - **Host**: `SetQueueManager(slot)` (only a guest of an app), `QueueManager()`, `SetQueueState(on, allowed, json, key)`,
   `on_queue_control`; the role ends when that guest leaves. **Client**: `on_queue_now`, `on_queue_state`, `SendQueueControl`.

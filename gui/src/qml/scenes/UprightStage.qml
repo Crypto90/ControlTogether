@@ -31,6 +31,7 @@ Item {
         preview: stage.preview
         previewPeople: stage.previewPeople
         onlyLayout: stage.onlyLayout
+        alertUp: !stage.preview && !!(Chiaki.alerts.currentUpright || ({})).kind
     }
 
     Loader {

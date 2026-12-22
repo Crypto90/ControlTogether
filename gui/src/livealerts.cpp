@@ -367,13 +367,6 @@ QString LiveAlerts::Clean(const QString &text, int max) const
 
 void LiveAlerts::OnTwitchEvent(const QString &type, const QJsonObject &e)
 {
-	if(type == QLatin1String("channel.chat.message"))
-	{
-		// Not for what the streamer writes themselves
-		if(e.value("chatter_user_id").toString() != e.value("broadcaster_user_id").toString())
-			OnChatMessage();
-		return;
-	}
 	auto name = [this, &e](const char *key = "user_name") {
 		if(e.value("is_anonymous").toBool())
 			return tr("Anonymous");

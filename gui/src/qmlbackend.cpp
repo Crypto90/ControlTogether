@@ -33,6 +33,8 @@
 #include <QStandardPaths>
 #include "twitch.h"
 #include "twitchelements.h"
+#include "streamchat.h"
+#include "viewerqueuehost.h"
 #include "vieweractions.h"
 
 #include <coplay/invite.h>
@@ -618,19 +620,57 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     });
     twitch_elements = new TwitchElements(settings, twitch, live_controller, live_alerts, this);
     connect(twitch, &TwitchClient::Event, twitch_elements, &TwitchElements::OnTwitchEvent);
+    // The viewers' chat, of every platform: on the pictures, in its window, for the queue's !join and the chat's sound
+    stream_chat = new StreamChat({ [settings = settings](const QString &key, const QVariant &unset) { return settings->GetValue(key, unset); },
+        [settings = settings](const QString &key, const QVariant &value) { settings->SetValue(key, value); } }, this);
+    connect(twitch, &TwitchClient::Event, stream_chat, &StreamChat::OnTwitchEvent);
+    twitch_elements->SetChat(stream_chat);
+    stream_chat->SetVoiceSink([this, settings = settings](const int16_t *pcm, size_t frames, int rate, float gain, bool streamed) {
+        if (streamed)
+            live::Engine::Get().PushPage("chat-voice", pcm, frames, rate, gain, live::kEveryShape);
+        page_sounds->Play("chat-voice", pcm, frames, rate, gain, settings->GetAudioOutDevice());
+    });
+    connect(stream_chat, &StreamChat::Wrote, live_alerts, &LiveAlerts::OnStreamChat);
+    connect(stream_chat, &StreamChat::Joined, this, [this](const StreamChat::Join &j) {
+        if (!session)
+            return;
+        ViewerQueueHost::JoinProof proof;
+        proof.code = j.code.toStdString();
+        proof.twitch_id = j.account.toStdString();
+        proof.login = j.login.toStdString();
+        proof.name = j.name.toStdString();
+        proof.badges = static_cast<uint8_t>((j.badges.contains(QLatin1String("sub")) ? coplay::kBadgeSubscriber : 0)
+            | (j.badges.contains(QLatin1String("vip")) ? coplay::kBadgeVip : 0)
+            | (j.badges.contains(QLatin1String("mod")) || j.badges.contains(QLatin1String("broadcaster")) ? coplay::kBadgeModerator : 0));
+        session->CoPlayQueueJoin(proof);
+    });
+    auto chat_twitch = [this]() {
+        const bool in = twitch->state() == QLatin1String("logged_in");
+        stream_chat->SetTwitch(in && twitch->events() == QLatin1String("on"), in && twitch->events() != QLatin1String("on"), in ? twitch->login() : QString(),
+            in && twitch->canWrite() ? StreamChat::Sender([this](const QString &text, std::function<void(const QString &)> done) { twitch->SendChat(text, std::move(done)); })
+                                     : StreamChat::Sender());
+    };
+    connect(twitch, &TwitchClient::changed, stream_chat, chat_twitch);
+    chat_twitch();
+    auto chat_blocked = [this]() { stream_chat->SetBlocked(live_alerts->Blocked()); };
+    connect(live_alerts, &LiveAlerts::valuesChanged, stream_chat, chat_blocked);
+    chat_blocked();
+    // TikNova is asked for only while somebody streams: in a session, or live with the app
+    auto chat_wanted = [this]() { stream_chat->SetWanted(session || live_controller->state() == QLatin1String("live")); };
+    connect(this, &QmlBackend::sessionChanged, stream_chat, chat_wanted);
+    connect(live_controller, &LiveController::statsChanged, stream_chat, chat_wanted);
+    chat_wanted();
     viewer_actions = new ViewerActions(settings, twitch, this);
     connect(twitch, &TwitchClient::Event, viewer_actions, &ViewerActions::OnTwitchEvent);
     connect(this, &QmlBackend::sessionChanged, viewer_actions, &ViewerActions::SetSession);
-    // The viewer queue reads "!join CODE" in the streamer's chat (docs/viewer-queue.md), while logged in to Twitch
-    connect(twitch, &TwitchClient::Event, this, [this](const QString &type, const QJsonObject &event) {
-        if (session)
-            session->CoPlayQueueTwitch(type, event);
-    });
+    // The viewers of a queue are told in whose chat "!join CODE" is read, and whether it is (docs/viewer-queue.md)
     auto queue_channel = [this]() {
         if (session)
-            session->SetCoPlayQueueChannel(twitch->state() == QLatin1String("logged_in") ? twitch->login() : QString());
+            session->SetCoPlayQueueChannel(twitch->state() == QLatin1String("logged_in") ? twitch->login() : QString(), stream_chat->ReadsJoins());
     };
     connect(twitch, &TwitchClient::changed, this, queue_channel);
+    connect(stream_chat, &StreamChat::platformsChanged, this, queue_channel);
+    connect(stream_chat, &StreamChat::valuesChanged, this, queue_channel);
     connect(this, &QmlBackend::sessionChanged, this, queue_channel);
     device_check = new DeviceCheck(settings, this);
     this_computer = new GameComputerSetup(this);

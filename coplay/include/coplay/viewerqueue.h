@@ -95,7 +95,7 @@ struct QueueEntry
 	bool ready = false;
 	/** When it got in line (this clock). */
 	uint64_t joined_ms = 0;
-	/** Proven by "!join <code>" in Twitch chat: the account, its login, its name as shown, QueueBadges. */
+	/** Proven by "!join <code>" in a chat of the stream: the account (QueueAccountFrom), its login, its name as shown, QueueBadges. */
 	std::string twitch_id;
 	std::string twitch_login;
 	std::string twitch_name;
@@ -235,6 +235,13 @@ class ViewerQueue
 /** The code after "!join" in a chat message ("!join k7p2" -> "K7P2"), or "" when it is not one. */
 std::string JoinCommandCode(const std::string &text);
 
+/**
+ * Whose account a place's twitch_id is: "twitch", "youtube", "tiktok", or "" for none. All three are in that one field
+ * since the chat is read from every platform (1.4.5): YouTube's begin with UC, TikTok's have a t put before them, both
+ * by web/js/live/chat.js (accountOf). An app from before takes them all for Twitch's: proven is proven.
+ */
+const char *QueueAccountFrom(const std::string &account);
+
 /** QueueState as the queue server and the viewers' pages say it ("wait", "next", "called", ...). */
 const char *QueueStateName(QueueState state);
 
@@ -261,12 +268,14 @@ struct QueueShared
 	int seats_most = 1;
 	/** Whose Twitch chat is read for "!join" (its login), "" none. */
 	std::string chat_of;
+	/** A chat of the stream is read for "!join", on whichever platform it is (from 1.4.5; before: chat_of alone). */
+	bool chat_read = false;
 };
 
 /**
  * The queue as JSON for the guest that runs it (QueueNow::state): the keys of the streamer's own queue window
  * (on, id, link, roomLink, error, reached, the settings, round, roundStartedAgo, roundLeft, playing, line, allowed,
- * why, seatsMost) and lineCount, chatOf, timed (the round has a time limit), roundMark (another number each time the
+ * why, seatsMost) and lineCount, chatOf, chatRead, timed (the round has a time limit), roundMark (another number each time the
  * round's clock starts, also for the same players again). `settings` while the queue is off. With clocks, roundStartedAgo,
  * roundLeft and each entry's since are as at now_ms; without, they are 0: two without clocks are equal when nothing
  * but time changed. At most kQueueSharedLine of the line, and never longer than kQueueStateMax.

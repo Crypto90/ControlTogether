@@ -51,8 +51,15 @@ Item {
         cameras: players.some((p) => !!p.camera),
         webcams: webcams,
         controllers: controllers,
-        clear: cfg.upright_clear !== false
+        clear: cfg.upright_clear !== false,
+        card: card.visible
     })
+
+    // The viewers' chat, as the Twitch elements have it for the wide picture (Chiaki.twitchElements.data)
+    readonly property var said: !preview && Chiaki.twitchElements ? Chiaki.twitchElements.data : ({})
+    /** An alert shows on this picture (UprightStage.qml says so). */
+    property bool alertUp: false
+    readonly property bool saidNow: !!said.chat_live || (!!Chiaki.twitchElements && Chiaki.twitchElements.active)
 
     // Colours and whose controller looks how, as the display on the wide picture (StreamHud.qml)
     readonly property var hud: Chiaki.hud ? Chiaki.hud.values : ({})
@@ -317,6 +324,35 @@ Item {
                 }
             }
         }
+    }
+
+    // An alert or the big message comes where the chat stands: it steps aside for them
+    ChatLines {
+        id: chatLines
+        visible: up.playing && up.cfg.upright_chat !== false && up.saidNow && shown.length > 0
+        opacity: up.alertUp || bigOne.there ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: 220 } }
+        free: up.lay.chat.h
+        x: up.lay.chat.x
+        y: up.lay.chat.y - height
+        lines: up.said.chat || []
+        signs: up.said.chat_signs !== false
+        most: 4
+        size: 32
+        room: up.lay.chat.w
+        family: up.family
+    }
+
+    ChatBig {
+        id: bigOne
+        visible: there && up.playing && !up.alertUp
+        x: (Layout.UPRIGHT_W - width) / 2
+        y: up.lay.alert.y
+        z: 5
+        message: up.said.chat_big || ({})
+        size: 42
+        room: 860
+        family: up.family
     }
 
     // ------------------------------------------------------------ emotes and entrances, over the game

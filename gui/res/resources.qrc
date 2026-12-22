@@ -65,6 +65,9 @@
     <file alias="shoutout.svg">twitch/shoutout.svg</file>
     <file alias="star-badge.svg">twitch/star-badge.svg</file>
     <file alias="star.svg">twitch/star.svg</file>
+    <file alias="from-twitch.svg">twitch/from-twitch.svg</file>
+    <file alias="from-youtube.svg">twitch/from-youtube.svg</file>
+    <file alias="from-tiktok.svg">twitch/from-tiktok.svg</file>
     <file alias="target.svg">twitch/target.svg</file>
     <file alias="viewer.svg">twitch/viewer.svg</file>
     <file alias="vip.svg">twitch/vip.svg</file>

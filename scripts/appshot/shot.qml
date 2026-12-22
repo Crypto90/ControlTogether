@@ -62,6 +62,7 @@ Item {
         case "stream-overlays":
         case "stream-settings":
         case "stream-arrange":
+        case "stream-viewers":
         case "stream-first":
         case "stream-unreached":
         case "stream-golive":
@@ -108,9 +109,27 @@ Item {
             case "stream-overlays": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "overlays"); break;
             case "stream-settings": stage.liftWindow("StreamSettingsWindow", (w) => w.page = stage.page.split(":")[1] || "live"); break;
             case "stream-arrange": view.hud.editing = true; break;
+            // the viewers' chat beside the game (APPSHOT_CHAT=1); stream-viewers:pick with a message chosen
+            case "stream-viewers": Chiaki.streamChat.window = true; viewersPick.start(); break;
             case "stream-first":
             case "stream-unreached": stage.placeFirst(); break;
             }
+        }
+    }
+
+    Timer {
+        id: viewersPick
+        interval: 600
+        onTriggered: stage.liftWindow("StreamChatWindow", (w) => { pickLate.window = w; pickLate.start(); })
+    }
+    Timer {
+        id: pickLate
+        property var window: null
+        interval: 6500
+        onTriggered: {
+            const said = Chiaki.streamChat.messages.filter((m) => m.kind === "say");
+            if (stage.page.split(":")[1] === "pick" && said.length > 1)
+                window.chosenKey = said[1].key;
         }
     }
 
@@ -195,7 +214,8 @@ Item {
     // (Qt.Tool). They are kept hidden (nothing shows on the desktop while rendering), and their
     // page is put into this picture where the window would stand.
     function liftWindow(type, open) {
-        const w = named(type);
+        // a window its page makes only when it opens stands in a Loader
+        const w = named(type) || walk(main, (o) => String(o.item || "").startsWith(type + "_QMLTYPE")).item;
         w.visible = false;
         open(w);
         lift.target = w;
@@ -205,6 +225,11 @@ Item {
         id: lift
         property var target: null
         z: 100
+        // the window's own ground, where it has one
+        Rectangle {
+            anchors.fill: parent
+            color: lift.target ? lift.target.color : "transparent"
+        }
     }
     Timer {
         id: liftLater

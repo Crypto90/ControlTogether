@@ -23,15 +23,15 @@ final class SettingsWeb {
 
 /// The going-live pages and the part of livesettings.html each is (its hash).
 let liveSettingsPages: [String: String] = [
-    "live": "streaming", "scenes": "scenes", "sources": "sources", "twitch": "twitch",
+    "live": "streaming", "scenes": "scenes", "sources": "sources", "twitch": "twitch", "chat": "chat",
     "alerts": "alerts", "actions": "actions", "elements": "elements",
 ]
 
 /// Settings' pages that are web pages.
 let settingsWebPages: Set<String> = Set(liveSettingsPages.keys).union(["skins", "style", "keyboard", "friends", "overlays"])
 
-/// Made once Settings opens and let go as it closes: the going-live page, which its seven pages share (a page
-/// of the seven to another only changes its hash). The others are made each time their page shows.
+/// Made once Settings opens and let go as it closes: the going-live page, which its eight pages share (a page
+/// of the eight to another only changes its hash). The others are made each time their page shows.
 final class SettingsWebHolder: ObservableObject {
     private var live: SettingsWeb?
 

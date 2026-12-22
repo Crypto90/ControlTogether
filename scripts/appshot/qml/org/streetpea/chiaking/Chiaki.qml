@@ -362,6 +362,8 @@ BackendBase {
     // Not live and Twitch not signed in (the menu's Go live as anyone sees it first); on the
     // stream-twitch picture live on Twitch for two hours, with the Twitch elements on the game
     readonly property bool onAir: page === "stream-twitch" || page === "stream-live"
+        // upright.qml with chat=on or chat=big
+        || Qt.application.arguments.some((a) => String(a).startsWith("chat="))
     /** stream-live: YouTube is on as well, and TikTok's key of last time does not work any more. */
     readonly property bool deadKey: page === "stream-live"
     /** TikTok before its two steps (tiktok=new), and with a key from another day (tiktok=old). */
@@ -372,6 +374,7 @@ BackendBase {
     // with Control the game computer and Friends may control the game computer on
     readonly property bool gcEvening: page.startsWith("stream-gc")
     sources: appshotSources
+    streamChat: appshotChat
     live: LiveBase {
         state: chiaki.onAir ? "live" : "off"
         live: chiaki.onAir
@@ -467,7 +470,9 @@ BackendBase {
         active: chiaki.onAir
         // only on the Twitch picture: the others show the display alone, also while arranging
         values: Twitch.values((id, on) => chiaki.onAir && on)
-        data: chiaki.onAir ? Twitch.data(chiaki.now) : ({})
+        // chat=big: one message shown big, as the streamer does it in the chat's window
+        data: chiaki.onAir ? Object.assign(Twitch.data(chiaki.now), { chat_signs: true, chat_live: true,
+            chat_big: Qt.application.arguments.includes("chat=big") ? { key: "b1", from: "youtube", kind: "say", name: "Mina", text: "greetings from the train, one more round please" } : ({}) }) : ({})
     }
     viewerActions: ViewerActionsBase {}
     keyMouse: KeyMouseBase {}

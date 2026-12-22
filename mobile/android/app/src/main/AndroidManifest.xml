@@ -39,6 +39,10 @@
 
     <!-- Another app's sound as the room's music, or as This device's sound (AppSound.kt): the apps one opens, a TV's too -->
     <queries>
+        <!-- The voice that reads the viewers' chat out loud (LiveVoice.kt) -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

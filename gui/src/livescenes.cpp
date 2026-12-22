@@ -925,11 +925,12 @@ void LiveScenes::Refresh()
 		// (the guest who runs it gets at most the first 100 of the line, and how many wait)
 		const int waiting = std::max(static_cast<int>(line.size()), queue.value(QStringLiteral("lineCount")).toInt());
 		queue_shown[QStringLiteral("more")] = std::max(0, waiting - static_cast<int>(next.size()));
-		// "!join CODE" only where the app reads the chat: logged in to Twitch
+		// "!join CODE" only where the app reads a chat of the stream, on whichever platform
 		// (on the host's own stream while a guest runs it: that guest's chat, as the page says)
 		const QString manager = queue.value(QStringLiteral("managerName")).toString();
-		const bool reads_chat = manager.isEmpty() ? !session->CoPlayQueueChannel().isEmpty()
-			: !queue.value(QStringLiteral("chatOf")).toString().isEmpty();
+		const bool reads_chat = manager.isEmpty() ? session->CoPlayQueueReadsChat()
+			: queue.contains(QStringLiteral("chatRead")) ? queue.value(QStringLiteral("chatRead")).toBool()
+			: !queue.value(QStringLiteral("chatOf")).toString().isEmpty(); // a host before 1.4.5
 		queue_shown[QStringLiteral("then")] = reads_chat && !manager.isEmpty() ? tr("Then type !join and the code from the page in %1's chat").arg(manager)
 			: reads_chat ? tr("Then type !join and the code from the page in chat")
 			: tr("Keep the page open: it joins by itself when it is your turn");

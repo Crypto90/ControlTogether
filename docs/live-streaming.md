@@ -98,6 +98,36 @@ switches and a **Try it**: nothing to copy. That is also the way to TikTok's ale
 which TikTok gives to no other program directly. TikNova answers only its own computer, so the list is
 there in the apps for computers.
 
+## One chat for every platform
+
+Since 1.4.5 everything your viewers write is in one chat, each message with the sign of the platform it comes
+from. **Settings → Chat** says how each one comes in:
+
+- **Twitch:** read and write, with the account you log in with under Settings → Twitch.
+- **TikTok:** through [TikNova](https://github.com/Crypto90/TikNova) on the same computer (its events at
+  `http://127.0.0.1:5000/events`, ports up to 5039): messages, gifts, follows. Only in the apps for computers; TikTok
+  itself gives its chat to no other program.
+
+**On the stream:** the last messages lie over the game on the wide picture (their place and size: Settings → Twitch
+elements) and, laid out for it, on the upright one, clear of where TikTok puts its own buttons and chat; there the
+chat steps aside while an alert shows. The sign of the platform, gifts, subs and follows between the messages, and
+links can be switched each. A message with one of the alerts' *Hidden words* stays off the stream, and so does
+whatever begins with `!`, which is meant for bots.
+
+**For you:** *Chat* in the stream menu's Go live opens it. In the app for computers it is a window of its own, for
+another monitor; on phones and tablets it lies beside the game, which moves over (under the game while the phone is
+held upright). One platform or all; the last gift stays on top. Choose a message to **show it big** on the stream for a
+few seconds, to **hide** it there, to send that viewer **the viewer queue's link**, or to copy it; the field below
+writes to Twitch. *Try it with test messages* fills it without a single viewer.
+
+**Read out loud** (off until you want it): the device's own voice reads the messages, one after the other, for you and, if
+you like, for your viewers; or only the gifts, subs and follows. Commands, links and hidden words are never read, a
+message you hide or a moderator deletes stops in the middle, and in a busy chat only the newest few are read. Which voice
+it is, the system's own settings say; on Linux it is espeak-ng, which many systems have.
+
+`!join` and the code of the [viewer queue](viewer-queue.md) count in every one of these chats. A YouTube live chat is
+not read yet.
+
 ## What goes into the stream
 
 - **The wide picture:** the game picture as this player gets it, drawn a second time at
@@ -217,6 +247,14 @@ all is given up after three tries, with the reason in the stream menu.
   Drawn by Qt WebEngine on macOS and Linux (`WebPageEngine.qml`). Qt has none for the Windows build:
   there `gui/src/webpageview_win.cpp` (`WebPageView2.qml`) has WebView2 draw the page into a visual of
   Windows' composition, without a window, and takes its pictures from there.
+- `web/js/live/chat.js`: the merged chat, one file for every app: the reader of each platform's messages, what of
+  them may show on the stream, `!join`, the message shown big, the test messages. The apps for computers run it in a
+  `QJSEngine` (`gui/src/streamchat.cpp`, `gui/src/streamchatjs.qrc`), so it may use nothing of a browser and no newer
+  JavaScript than Qt's (`test/web/streamchat.test.mjs` and `test/streamchat.cpp` watch over both).
+  `gui/src/chatvoice.cpp` is the voice: macOS' `say`, Windows' SAPI or espeak-ng make a message into sound, which goes
+  into the stream's mix and to this computer in pieces, as a browser source's does. (Siri's voices give their sound to
+  nobody; a Mac set to one is read to by another voice of its language.) `streamchat-test --say <text> <file.wav>` lets
+  you hear it. `gui/src/qml/StreamChatWindow.qml` is the window, `gui/src/qml/scenes/ChatLines.qml` the upright picture's lines.
 - `gui/src/voicechat.cpp`: the voices as heard, without whoever asked to be left out,
   and the own microphone, handed to the engine.
 
@@ -241,7 +279,7 @@ listen on RTMPS itself; put a TLS front such as stunnel before the plain listene
 The Android and iOS apps (`mobile/`) go live the same way, from a friend's session, one's own
 console or game computer, and while hosting, with the desktop's settings, words and drawings:
 
-- **The pages:** `web/livesettings.html` holds all seven settings pages (Live streaming, Twitch, Stream
+- **The pages:** `web/livesettings.html` holds all eight settings pages (Live streaming, Twitch, Chat, Stream
   scenes, Browser sources, Alerts, Twitch elements, Viewer actions); `web/live.html` is the stream's picture over the
   game: the display as broadcast (`web/js/hud.js`), or for the upright picture
   `web/js/live/uprighthud.js` (`live.html?shape=upright`), the Twitch elements, the scene and the alerts,
@@ -267,6 +305,12 @@ console or game computer, and while hosting, with the desktop's settings, words 
   on a small screen of their own that nobody sees; what a page draws becomes one picture on the graphics
   chip that every place of it shows. iOS: the web view is on the first picture, a second one gets
   pictures of it, up to 30 a second.
+- **The merged chat** (as "One chat for every platform" above) is read by the stream's page, while live, with the same
+  `web/js/live/chat.js`. `web/livechat.html` shows it beside the game (`web/js/live/chatwindow.js` draws it): the app
+  carries it from one page to the other. `!join` and whether a chat is read go to the core (`ct_host_queue_join()`,
+  `ct_session_queue_join()`, and `…_queue_chat()`). The voice is the system's (`LiveVoice.kt`, `LiveVoice.swift`), its
+  sound goes through `ct_live_voice()`. Not there: TikTok through TikNova, which answers only on its own
+  computer.
 - **The core** (`mobile/core/include/ctlive.h`, `src/ctlive.cpp`, `src/ctlive_rtmp.cpp`): the
   stream's sound mix on a steady clock and the sender (FLV over RTMP or RTMPS with OpenSSL, the
   desktop's reconnects and its way of leaving pictures out). The sessions hand it their picture and
@@ -287,7 +331,7 @@ console or game computer, and while hosting, with the desktop's settings, words 
 
 ## Not yet
 
-- Logging in to Twitch (title, category) and Twitch chat in the app.
+- Changing the Twitch stream's title and category in the app.
 - Tuning for 1080p at 60 frames a second on slower computers.
 - An upright picture for OBS (`docs/later.md`).
 - Browser guests cannot go live from the page.

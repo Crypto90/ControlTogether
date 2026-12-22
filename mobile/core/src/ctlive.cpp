@@ -1733,6 +1733,18 @@ size_t ct_live_music_queued(void)
 	return e.music.fill;
 }
 
+/** A piece of a page's sound, or of the voice's: into the stream and to this device. */
+static void PageSound(const std::string &tap, const int16_t *pcm, size_t frames, int rate, float gain, unsigned shapes, int here)
+{
+	E().Page(tap, pcm, frames, rate, gain, shapes);
+	if(!here)
+		return;
+	ctlive::Here &h = ctlive::H();
+	std::lock_guard<std::mutex> lock(h.mutex);
+	h.pages.Write(tap, pcm, frames, rate, gain);
+	h.at_us = ctlive::NowUs();
+}
+
 int ct_live_page(const char *source, const char *message, size_t size, float gain, unsigned shapes, int here)
 {
 	static const char kMark[] = "ctpage1|";
@@ -1775,17 +1787,22 @@ int ct_live_page(const char *source, const char *message, size_t size, float gai
 		return CT_LIVE_PAGE_NONE;
 	if(!(gain > 0.0f))
 		return CT_LIVE_PAGE_SOUND;
-	gain = std::min(gain, 2.0f);
-	const std::string tap = std::string(source) + "/" + std::string(parts[1].first, parts[1].second);
-	E().Page(tap, pcm.data(), static_cast<size_t>(frames), rate, gain, shapes);
-	if(here)
-	{
-		ctlive::Here &h = ctlive::H();
-		std::lock_guard<std::mutex> lock(h.mutex);
-		h.pages.Write(tap, pcm.data(), static_cast<size_t>(frames), rate, gain);
-		h.at_us = ctlive::NowUs();
-	}
+	PageSound(std::string(source) + "/" + std::string(parts[1].first, parts[1].second), pcm.data(), static_cast<size_t>(frames), rate, std::min(gain, 2.0f), shapes, here);
 	return CT_LIVE_PAGE_SOUND;
+}
+
+void ct_live_voice(const int16_t *pcm, size_t frames, int channels, int rate, float gain, unsigned shapes, int here)
+{
+	if(!pcm || !frames || frames > static_cast<size_t>(ctlive::kMaxPageFrames) || channels < 1 || channels > 2 || rate < 8000 || rate > 384000 || !(gain > 0.0f))
+		return;
+	std::vector<int16_t> stereo(frames * 2);
+	for(size_t i = 0; i < frames; i++)
+	{
+		stereo[i * 2] = pcm[i * static_cast<size_t>(channels)];
+		stereo[i * 2 + 1] = pcm[i * static_cast<size_t>(channels) + static_cast<size_t>(channels - 1)];
+	}
+	// No page has this name: theirs have a "/" (above)
+	PageSound("chat-voice", stereo.data(), frames, rate, std::min(gain, 2.0f), shapes, here);
 }
 
 int ct_live_pages_here(int16_t *pcm, size_t frames)

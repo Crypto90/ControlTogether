@@ -28,6 +28,7 @@ enum LiveSettings {
         "live/upright_webcams": true,
         "live/upright_controllers": true,
         "live/upright_queue": true,
+        "live/upright_chat": true,
         "live/upright_clear": true,
         "live/upright_x": 50,
         "live/upright_y": 50,

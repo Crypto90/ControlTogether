@@ -106,6 +106,10 @@ class LiveAlerts : public QObject
 
 		/** An EventSub notification (TwitchClient::Event). */
 		void OnTwitchEvent(const QString &type, const QJsonObject &event);
+		/** A viewer wrote in one of the chats (StreamChat::Wrote): the chat's sound. */
+		void OnStreamChat() { OnChatMessage(); }
+		/** The words to hide, "word, another word". */
+		QString Blocked() const { return map.value(QStringLiteral("blocked")).toString(); }
 		/** The alert as data for the OBS page (/alerts). */
 		QByteArray PageJson() const { return page_json; }
 		/**

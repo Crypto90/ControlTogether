@@ -8,13 +8,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
@@ -51,6 +55,18 @@ import net.gamernova.controltogether.LiveStream
 // settings come over everything.
 
 /**
+ * The viewers' chat beside the game (livechat.html, LiveStream.chatPage): how much of the screen's right side it has.
+ * The game, its display and the touch buttons keep to the rest, so nothing of them is ever under it.
+ */
+object LiveChatRoom {
+    var end by mutableStateOf(0.dp)
+        internal set
+}
+
+/** Leaves the room of the viewers' chat free. */
+fun Modifier.besideLiveChat(): Modifier = composed { padding(end = LiveChatRoom.end) }
+
+/**
  * Over everything (MainActivity's last): the stream follows what plays; the note of what viewers
  * see, and the live settings page. Also the system's file picker for the live pages.
  */
@@ -63,6 +79,8 @@ fun LiveHost(
     game: () -> String,
     relay: Boolean,
     sendPad: () -> Unit,
+    /** The session's menu (or a panel of it) is open: it has the whole screen, and the viewers' chat waits. */
+    menuUp: Boolean = false,
 ) {
     val context = LocalContext.current
     remember { LiveStream.init(context); true }
@@ -103,6 +121,8 @@ fun LiveHost(
         }
     }
 
+    LiveChatBeside(shown = !menuUp)
+
     val page = LiveStream.settingsPage
     // A page of Settings (ui/SettingsWeb.kt) is shown there
     if (page != null && !LiveStream.settingsEmbedded) {
@@ -115,6 +135,37 @@ fun LiveHost(
                 },
                 modifier = Modifier.fillMaxSize().background(Ct.ground).statusBarsPadding().navigationBarsPadding().imePadding()
                     .remoteLayer("Live streaming"),
+            )
+        }
+    }
+}
+
+/** The viewers' chat: the right side of a wide screen, the part under the game's picture of an upright one. */
+@Composable
+private fun LiveChatBeside(shown: Boolean) {
+    val screen = LocalCtScreen.current
+    val page = LiveStream.chatPage.takeIf { shown }
+    val across = screen.width > screen.height
+    val width = (screen.width * 0.42f).coerceIn(300.dp, 420.dp)
+    SideEffect { LiveChatRoom.end = if (page != null && across) width else 0.dp }
+    DisposableEffect(Unit) { onDispose { LiveChatRoom.end = 0.dp } }
+    if (page == null) return
+    BackHandler { LiveStream.closeChat() }
+    // Upright the game lies in the middle of the screen, as wide as it is
+    val height = (screen.height / 2 - screen.width * (9f / 32f)).coerceAtLeast(320.dp)
+    Box(Modifier.fillMaxSize().then(if (across) Modifier else Modifier.imePadding()), contentAlignment = if (across) Alignment.CenterEnd else Alignment.BottomCenter) {
+        key(page) {
+            AndroidView(
+                factory = {
+                    (page.view.parent as? ViewGroup)?.removeView(page.view)
+                    // In a view as tall as its content (what Compose makes of none said) a page's 100 % is nothing
+                    page.view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    page.view
+                },
+                modifier = (if (across) Modifier.width(width).fillMaxHeight().imePadding() else Modifier.fillMaxWidth().height(height))
+                    .background(Ct.ground)
+                    // A TV's remote belongs to it while it is open; elsewhere the game keeps the controller
+                    .remoteLayer("Chat", active = screen.tv),
             )
         }
     }

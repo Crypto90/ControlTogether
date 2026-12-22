@@ -130,7 +130,7 @@ C.SettingsPage {
         C.SettingsRow {
             visible: page.state === "logged_in"
             title: qsTr("Logged in as %1").arg(page.twitch ? page.twitch.login : "")
-            subtitle: qsTr("The app may read what happens on your channel and its chat, and make and complete its own channel point rewards. It never writes in the chat.")
+            subtitle: qsTr("The app may read what happens on your channel and its chat, and make and complete its own channel point rewards. In the chat it writes only what you write yourself, in the chat's window.")
             keywords: qsTr("twitch account logout")
             textMinimum: 200
 
