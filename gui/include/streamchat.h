@@ -78,6 +78,8 @@ class StreamChat : public QObject
 
 		QObject *valuesObject() { return &map; }
 		QVariantList messages() const;
+		/** Every platform's, whatever the window shows (the companion). */
+		QVariantList All() const;
 		QString from() const { return shown_from; }
 		void setFrom(const QString &from);
 		QVariantMap counts() const;

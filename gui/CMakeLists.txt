@@ -73,6 +73,10 @@ set(SOURCE_FILES
 	src/automation.cpp
 	include/sessionautomation.h
 	src/sessionautomation.cpp
+	include/companionhost.h
+	src/companionhost.cpp
+	include/appcompanion.h
+	src/appcompanion.cpp
 	include/supporterlinks.h
 	src/supporterlinks.cpp
 	include/viewerqueuehost.h
@@ -690,6 +694,11 @@ if(COPLAY_ENABLE_TESTS)
 	target_include_directories(streamchat-test PRIVATE include)
 	target_link_libraries(streamchat-test Qt::Core Qt::Network Qt::Qml)
 	set_target_properties(streamchat-test PROPERTIES AUTOMOC ON AUTORCC ON)
+	# The companion (test/companionhost.cpp): who gets in, what they are told and may press, with a stand-in app and gateway
+	add_executable(companionhost-test "${CMAKE_SOURCE_DIR}/test/companionhost.cpp" include/companionhost.h src/companionhost.cpp)
+	target_include_directories(companionhost-test PRIVATE include)
+	target_link_libraries(companionhost-test coplay Qt::Core)
+	set_target_properties(companionhost-test PROPERTIES AUTOMOC ON)
 	# Browser sources (test/websources.cpp): the list, whose sound goes where, TikNova's overlays from a server of its own
 	add_executable(websources-test "${CMAKE_SOURCE_DIR}/test/websources.cpp" include/websources.h src/websources.cpp)
 	target_include_directories(websources-test PRIVATE include)

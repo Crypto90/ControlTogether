@@ -60,11 +60,14 @@ enum class CompanionRights : uint8_t
 struct CompanionDevice
 {
 	std::string id;
-	std::string token;
+	/** CompanionTokenMark() of its token: the token itself is only in its browser, no copy of the app's settings lets anybody in. */
+	std::string mark;
 	std::string name;
 	std::string kind;
 	CompanionRights rights = CompanionRights::Look;
 };
+
+std::string CompanionTokenMark(const std::string &token);
 
 struct CompanionConfig
 {
@@ -119,6 +122,7 @@ class Companion
 
 		std::vector<CompanionDevice> Devices();
 		void SetRights(const std::string &id, CompanionRights rights);
+		void Rename(const std::string &id, const std::string &name);
 		/** Its token does not work any more, and it is out if it is in. */
 		void Forget(const std::string &id);
 
@@ -147,7 +151,7 @@ class Companion
 		void OnClosed(uint64_t peer);
 		void Refuse(uint64_t peer, const char *why);
 		bool SendPieces(uint64_t peer, const std::string &text);
-		void LetIn(uint64_t peer, const CompanionDevice &device);
+		void LetIn(uint64_t peer, const CompanionDevice &device, const std::string &token);
 		uint64_t Now() const;
 
 		const CompanionConfig config;

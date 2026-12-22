@@ -68,6 +68,14 @@ const char *RightsText(CompanionRights rights)
 
 } // namespace
 
+std::string CompanionTokenMark(const std::string &token)
+{
+	if(token.empty())
+		return std::string();
+	const Key mark = HkdfSha256(reinterpret_cast<const uint8_t *>(token.data()), token.size(), nullptr, 0, "companion token");
+	return Base64UrlEncode(mark.data(), mark.size());
+}
+
 Companion::Companion(const CompanionConfig &config, const CompanionCallbacks &callbacks)
 	: config(config), callbacks(callbacks), devices(config.devices)
 {
@@ -265,12 +273,13 @@ void Companion::OnHello(uint64_t peer, const std::string &text)
 	if(lines[2] == "token")
 	{
 		CompanionDevice device;
+		const std::string mark = CompanionTokenMark(lines[3]);
 		size_t in = 0;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			for(const CompanionDevice &d : devices)
 			{
-				if(SameText(d.token, lines[3]))
+				if(SameText(d.mark, mark))
 					device = d;
 			}
 			for(const auto &entry : peers)
@@ -280,7 +289,7 @@ void Companion::OnHello(uint64_t peer, const std::string &text)
 			return Refuse(peer, "token");
 		if(in >= kCompanionMaxConnected)
 			return Refuse(peer, "full");
-		return LetIn(peer, device);
+		return LetIn(peer, device, lines[3]);
 	}
 	bool right;
 	{
@@ -312,7 +321,7 @@ void Companion::Refuse(uint64_t peer, const char *why)
 	p.since = Now();
 }
 
-void Companion::LetIn(uint64_t peer, const CompanionDevice &device)
+void Companion::LetIn(uint64_t peer, const CompanionDevice &device, const std::string &token)
 {
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -322,7 +331,7 @@ void Companion::LetIn(uint64_t peer, const CompanionDevice &device)
 		it->second.stage = Peer::Stage::In;
 		it->second.id = device.id;
 	}
-	SendPieces(peer, "ok\n" + device.id + "\n" + device.token + "\n" + RightsText(device.rights));
+	SendPieces(peer, "ok\n" + device.id + "\n" + token + "\n" + RightsText(device.rights));
 	if(callbacks.on_open)
 		callbacks.on_open(peer, device);
 }
@@ -331,9 +340,10 @@ void Companion::Allow(uint64_t peer, CompanionRights rights)
 {
 	CompanionDevice device;
 	device.id = RandomText(6);
-	device.token = RandomText(24);
+	const std::string token = RandomText(24);
+	device.mark = CompanionTokenMark(token);
 	device.rights = rights;
-	if(device.id.empty() || device.token.empty())
+	if(device.id.empty() || device.mark.empty())
 		return Deny(peer);
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -346,7 +356,7 @@ void Companion::Allow(uint64_t peer, CompanionRights rights)
 	}
 	if(callbacks.on_devices)
 		callbacks.on_devices();
-	LetIn(peer, device);
+	LetIn(peer, device, token);
 }
 
 void Companion::Deny(uint64_t peer)
@@ -424,6 +434,20 @@ void Companion::SetRights(const std::string &id, CompanionRights rights)
 		if(it == devices.end() || it->rights == rights)
 			return;
 		it->rights = rights;
+	}
+	if(callbacks.on_devices)
+		callbacks.on_devices();
+}
+
+void Companion::Rename(const std::string &id, const std::string &name)
+{
+	const std::string clean = TruncateUtf8(CleanInviteName(name), kCompanionMaxName);
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = std::find_if(devices.begin(), devices.end(), [&](const CompanionDevice &d) { return d.id == id; });
+		if(it == devices.end() || clean.empty() || it->name == clean)
+			return;
+		it->name = clean;
 	}
 	if(callbacks.on_devices)
 		callbacks.on_devices();

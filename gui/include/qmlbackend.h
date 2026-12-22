@@ -116,6 +116,10 @@ class QmlBackend : public QObject
     Q_PROPERTY(QObject* twitchElements READ twitchElementsObject CONSTANT)
     /** The viewers' chat of every platform (StreamChat). */
     Q_PROPERTY(QObject* streamChat READ streamChatObject CONSTANT)
+    /** Phones, tablets and other windows that show and work this app (companionhost.h). */
+    Q_PROPERTY(QObject* companion READ companionObject CONSTANT)
+    /** What they see of it, for the scenes' small pictures (appcompanion.h). */
+    Q_PROPERTY(QObject* companionPictures READ companionPicturesObject CONSTANT)
     Q_PROPERTY(QObject* viewerActions READ viewerActionsObject CONSTANT)
     // Trying the microphone, the speakers and the webcam on the settings page, outside a session
     Q_PROPERTY(QObject* deviceCheck READ deviceCheckObject CONSTANT)
@@ -374,6 +378,8 @@ public:
     QObject *sourcesObject() const;
     QObject *twitchElementsObject() const;
     QObject *streamChatObject() const;
+    QObject *companionObject() const;
+    QObject *companionPicturesObject() const;
     QObject *viewerActionsObject() const;
     QObject *deviceCheckObject() const;
     QObject *permissionsObject() const;
@@ -717,6 +723,8 @@ private:
     class PageSounds *page_sounds = {};
     class TwitchElements *twitch_elements = {};
     class StreamChat *stream_chat = {};
+    class AppCompanion *app_companion = {};
+    class CompanionHost *companion_host = {};
     class ViewerActions *viewer_actions = {};
     class DeviceCheck *device_check = {};
     class GameComputerSetup *this_computer = {};

@@ -9520,6 +9520,17 @@ struct TestCompanion
 		web->sent[peer].clear();
 		return out;
 	}
+	/** The token this page got with its "ok" (after `before`, when given), the only place it is ever told. */
+	std::string Token(uint64_t peer, const std::string &id, const std::string &rights, const std::string &before = std::string())
+	{
+		std::vector<std::string> got = Got(peer);
+		if(!before.empty() && !got.empty() && got[0] == before)
+			got.erase(got.begin());
+		const std::string start = "ok\n" + id + "\n", end = "\n" + rights;
+		CHECK(got.size() == 1 && got[0].size() > start.size() + end.size() && got[0].compare(0, start.size(), start) == 0
+			&& got[0].compare(got[0].size() - end.size(), end.size(), end) == 0);
+		return got.empty() ? std::string() : got[0].substr(start.size(), got[0].size() - start.size() - end.size());
+	}
 	bool Closed(uint64_t peer)
 	{
 		std::lock_guard<std::mutex> lock(web->mutex);
@@ -9552,8 +9563,10 @@ TEST(companion_pairs_once_and_comes_back_by_its_token)
 	t.c->Allow(3, CompanionRights::Everything); // a second click counts for nothing
 	CHECK(t.Said() == (S{"devices 1", "open 3 Nico's tablet"}));
 	const CompanionDevice device = t.c->Devices()[0];
-	CHECK(device.rights == CompanionRights::Stream && device.kind == "tablet" && device.token.size() == 32);
-	CHECK(t.Got(3) == S{"ok\n" + device.id + "\n" + device.token + "\nstream"});
+	CHECK(device.rights == CompanionRights::Stream && device.kind == "tablet");
+	const std::string token = t.Token(3, device.id, "stream");
+	// The app keeps no more of the token than it needs to know it again
+	CHECK(token.size() == 32 && device.mark == CompanionTokenMark(token) && device.mark.find(token) == std::string::npos);
 
 	// Messages both ways, long ones in pieces
 	t.Say(3, std::string(5000, 'x'));
@@ -9569,10 +9582,12 @@ TEST(companion_pairs_once_and_comes_back_by_its_token)
 	CHECK(t.Said() == S{"closed 3"});
 	CHECK(!t.c->Send(3, "{}"));
 	TestCompanion later({device});
-	later.Hello(9, "token", device.token);
+	later.Hello(9, "token", token);
 	CHECK(later.Said() == S{"open 9 Nico's tablet"});
 	later.Hello(10, "token", std::string(32, 'b'));
 	CHECK(later.Got(10) == S{"no\ntoken"});
+	later.Hello(12, "token", device.mark);
+	CHECK(later.Got(12) == S{"no\ntoken"});
 	// Forgotten: out at once, and the token is worth nothing
 	later.Got(9);
 	later.c->SetRights(device.id, CompanionRights::Look);
@@ -9581,7 +9596,7 @@ TEST(companion_pairs_once_and_comes_back_by_its_token)
 	CHECK(later.Got(9) == S{"no\ntoken"});
 	CHECK(later.Closed(9));
 	CHECK(later.Said() == (S{"devices 1", "closed 9", "devices 0"}));
-	later.Hello(11, "token", device.token);
+	later.Hello(11, "token", token);
 	CHECK(later.Got(11) == S{"no\ntoken"});
 }
 
@@ -9620,11 +9635,11 @@ TEST(companion_keeps_strangers_and_oversized_messages_out)
 	t.Hello(7, "code", t.c->NewCode());
 	t.c->Allow(7, CompanionRights::Everything);
 	t.Said();
+	const std::string token = t.Token(7, t.c->Devices()[0].id, "everything", "wait");
 	t.Say(7, std::string(kCompanionMaxIn + 1, 'x'));
 	CHECK(t.Closed(7));
 	CHECK(t.Said() == S{"closed 7"});
 	// Six at once
-	const std::string token = t.c->Devices()[0].token;
 	for(uint64_t peer = 20; peer < 20 + kCompanionMaxConnected; peer++)
 		t.Hello(peer, "token", token);
 	CHECK(t.Said().size() == kCompanionMaxConnected);

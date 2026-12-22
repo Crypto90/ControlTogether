@@ -177,6 +177,11 @@ QVariantList StreamChat::messages() const
 	return messages_cache;
 }
 
+QVariantList StreamChat::All() const
+{
+	return shown_from == QLatin1String("all") ? messages() : Call(chat, "list", { QStringLiteral("all") }).toVariant().toList();
+}
+
 void StreamChat::setFrom(const QString &from)
 {
 	if(from == shown_from)
