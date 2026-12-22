@@ -668,7 +668,8 @@ Item {
             sessionLoading = false;
         updateSceneInput();
     }
-    Component.onDestruction: Chiaki.window.setSceneInput(false, false)
+    // Gone after the next session's view is there, it must not take that one's: only what it has still
+    Component.onDestruction: if (lobbyTakesInput) Chiaki.window.setSceneInput(false, false)
 
     /** Nothing lies over the picture, of this view or of the window (Main.qml): what does has the keys until it goes. */
     readonly property bool uncovered: holds === 0 && !root.overGame && !root.cardOpen

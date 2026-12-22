@@ -111,6 +111,10 @@ BackendBase {
         function releaseInput() { held = Math.max(0, held - 1); }
         // ... and forgets it all with a session
         function dropHolds() { held = 0; inputHoldsDropped(); }
+        // the scene on the screen has the pointer, and the keys
+        property bool scenePointer: false
+        property bool sceneKeys: false
+        function setSceneInput(pointer, keys) { scenePointer = pointer; sceneKeys = keys; }
     }
     // host:pc: this computer's main screen to share (QmlBackend::pcTargets), and what it sends for a height
     // and bit rate (QmlBackend::pcPicture, PcSource::BitrateFor), at the stream's 60 frames a second

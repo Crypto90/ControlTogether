@@ -283,6 +283,16 @@ Item {
             tryCompare(win, "held", 0);
         }
 
+        function test_a_lobby_after_another_session() {
+            // Just talk in the place of a game, say: the view of that game goes a moment after the lobby is there
+            talk = true;
+            Chiaki.scenes.current = "lobby";
+            session(true);
+            tryVerify(() => current("streamView"));
+            wait(600);
+            verify(win.scenePointer && win.sceneKeys, "the lobby has the pointer and the keys");
+        }
+
         function test_menu_with_a_page_over_it() {
             win.menuRequested();
             tryCompare(win, "held", 1);
