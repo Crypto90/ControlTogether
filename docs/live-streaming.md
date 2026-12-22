@@ -66,6 +66,34 @@ sounds are mixed for each picture (`alerts/<kind>_where`; `gui/include/alertlane
 `startNow()` in `web/js/live/alerts.js` say which comes next). One for both comes on both
 at the same moment; one picture's alerts never hold up the other's.
 
+## Web pages in the stream (browser sources)
+
+Since 1.4.4, **Settings → Browser sources** puts web pages into the stream, as OBS does with its
+Browser Sources: alerts, goals, a chat, a game, whatever has an address of its own. Add one by its
+address (**Paste** takes it from the clipboard) and drag it to its place on the wide or the upright
+picture above; a corner makes it larger or smaller, a second click takes the page behind it.
+
+- **Shows on:** the wide picture, the upright one, both (with a place on each), or *Only me*: over
+  the game on your own screen, for a chat you want to read while your viewers neither see nor hear
+  it. *On my screen too* does both.
+- **Its sound** is heard in the stream of the pictures it shows on, 0 to 200 %, or not at all.
+- **Stays during stream scenes:** normally a page is there with the game; with this it also stays
+  over Starting soon, Be right back and the others.
+- **Size of the page:** the width and height its maker recommends for OBS. How large it shows is
+  another matter, and set on the picture.
+
+Everything can be changed while you are live: *Overlays → Browser sources…* in the stream menu opens
+the same page over the game, the pictures on it are then the stream's own, and viewers see each change
+at once. Alerts, Stream scenes, Twitch, Twitch elements and Viewer actions stand beside it.
+
+A page's address can hold a secret of yours (StreamElements' and others' do). It is hidden in streamer
+mode, never written into a log, and shows nowhere in the stream.
+
+**TikNova.** If it runs on the same computer, its overlays are listed by themselves, each with its own
+switches and a **Try it**: nothing to copy. That is also the way to TikTok's alerts, goals and chat,
+which TikTok gives to no other program directly. TikNova answers only its own computer, so the list is
+there in the apps for computers.
+
 ## What goes into the stream
 
 - **The wide picture:** the game picture as this player gets it, drawn a second time at
@@ -174,6 +202,14 @@ all is given up after three tries, with the reason in the stream menu.
 - `gui/src/uprightpicture.cpp`: the upright picture's game, cut or whole over a blurred copy
   of itself, drawn on the graphics card; `gui/src/qml/scenes/UprightStage.qml` is what lies
   over it. `gui/src/livepreview.cpp`: the preview windows.
+- `gui/src/websources.cpp` (`Chiaki.sources`): the list of browser sources (`sources/list`), and TikNova's
+  overlays (`/api/overlays` on this computer's ports 5000 to 5039, asked only while the settings page is
+  open or one of them is on). `gui/src/qml/scenes/WebPages.qml` runs each page once, `WebLayer.qml` shows
+  it on every picture it is on. The web engine has a profile of its own, gives no permissions and opens
+  no windows, files or dialogs. It is silent itself: `web/js/live/pagesound.js` runs in the page before
+  its own scripts, hears what it plays and hands it to `live::Engine::PushPage`, which mixes it into the
+  pictures the page shows on. Sound from another site that does not allow it (no CORS) cannot be heard
+  that way; the settings then say so. `test/websources.cpp` and `test/webpages.cpp` try all of it.
 - `gui/src/voicechat.cpp`: the voices as heard, without whoever asked to be left out,
   and the own microphone, handed to the engine.
 
@@ -229,5 +265,5 @@ console or game computer, and while hosting, with the desktop's settings, words 
 
 - Logging in to Twitch (title, category) and Twitch chat in the app.
 - Tuning for 1080p at 60 frames a second on slower computers.
-- An upright picture for OBS, and web pages as sources (`docs/later.md`).
+- An upright picture for OBS (`docs/later.md`).
 - Browser guests cannot go live from the page.
