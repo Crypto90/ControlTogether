@@ -107,6 +107,7 @@ from. **Settings → Chat** says how each one comes in:
 - **TikTok:** through [TikNova](https://github.com/Crypto90/TikNova) on the same computer (its events at
   `http://127.0.0.1:5000/events`, ports up to 5039): messages, gifts, follows. Only in the apps for computers; TikTok
   itself gives its chat to no other program.
+- **YouTube:** not yet. You can stream there; its chat is still read on YouTube's own page.
 
 **On the stream:** the last messages lie over the game on the wide picture (their place and size: Settings → Twitch
 elements) and, laid out for it, on the upright one, clear of where TikTok puts its own buttons and chat; there the
