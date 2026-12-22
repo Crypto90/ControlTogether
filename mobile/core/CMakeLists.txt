@@ -143,6 +143,9 @@ target_sources(ctmobile PRIVATE include/ctclip.h src/ctclip_internal.h src/ctcli
 target_sources(ctmobile PRIVATE src/ctqueue_internal.h src/ctqueue.cpp)
 target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/include")
 
+# The companion (include/ctcompanion.h): a phone, a tablet or a second window beside this app (docs/companion.md)
+target_sources(ctmobile PRIVATE include/ctcompanion.h src/ctcompanion_internal.h src/ctjson.h src/ctcompanion.cpp)
+
 # The room's extras (include/ctroom.h): one's own music to the room, the chat's emoji and link
 # previews, the statistics' compact line. The chat's :shortcodes: are the page's own list
 # (web/js/friends/chattext.js), so that the apps, the page and the desktop say the same
@@ -258,9 +261,9 @@ if(CTMOBILE_TESTS)
 	add_executable(ctmobile-test test/ctmobile_test.cpp)
 	target_link_libraries(ctmobile-test PRIVATE ctmobile coplay ${CTMOBILE_OPUS} ${CMAKE_DL_LIBS}) # dl: Mesa's EGL for the renderer's test
 	target_include_directories(ctmobile-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src") # the viewer queue's scanner (ctqueue_internal.h)
-	# Going live (an RTMP and RTMPS server in the test), the stream scenes' looks, your game night and clips:
-	# ctlive-test, ctlooks-test, ctnight-test, ctclip-test
-	foreach(_t live looks night clip)
+	# Going live (an RTMP and RTMPS server in the test), the stream scenes' looks, your game night, clips and the
+	# companion: ctlive-test, ctlooks-test, ctnight-test, ctclip-test, ctcompanion-test
+	foreach(_t live looks night clip companion)
 		if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/ct${_t}_test.cpp")
 			add_executable(ct${_t}-test test/ct${_t}_test.cpp)
 			target_link_libraries(ct${_t}-test PRIVATE ctmobile coplay ${CTMOBILE_OPUS} OpenSSL::SSL OpenSSL::Crypto)
