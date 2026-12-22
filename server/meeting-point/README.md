@@ -107,15 +107,19 @@ invite who was here first. Only a key of the host's own in the invite ends that.
 Limits, so that one address does not fill the server or a room:
 
 - `PSRPT_MEET_ROOMS_PER_ADDRESS` (60; `0`: no limit): new rooms one address may
-  open in ten minutes. A room is opened when a session starts, or by a guest who
-  comes before the host. Of an IPv6 address the first 64 bits count, and four times
-  as many rooms for the first 48. Rooms that are there are never refused.
+  open in ten minutes, and as many from before that it may keep in them. A room is
+  opened when a session starts, or by a guest who comes before the host. In each ten
+  minutes (by the clock) it counts once more, for its host, or for a guest while no
+  host is there; beyond the limit the note is not taken until the next ten minutes.
+  So the rooms of one address do not add up: it has about 120 with notes here at most
+  (180 for the half minute until older notes are gone). A guest is never refused where
+  the host is. Of an IPv6 address the first 64 bits count, and four
+  times as many rooms for the first 48.
 - A note opens a room only if it is as long as a sealed one.
 - When there are `PSRPT_MEET_MAX_ROOMS` (5000), those that are only kept for hosts who
   are away make place first.
 - Of the ten guests' notes in a room, the address with the most of them makes room
-  first. Many made-up notes from one address no longer push out an honest guest's;
-  from many addresses they still can, for the moment until the guest posts again.
+  first, so that one address does not take every place.
 
 ## Friends in a web browser
 
@@ -201,14 +205,14 @@ The files are not removed; one takes under 100 bytes.
   open them. The room name is derived from the invite's key in one direction
   only and is of no use for joining.
 - For the limits, and for an older app that restarts: how many rooms an address
-  opened in these ten minutes, and next to each note, under a keyed hash of the address
-  that changes every day. Of a host's token only a hash.
+  opened and kept in these ten minutes, and next to each note, under a keyed hash of
+  the address that changes every day. Of a host's token only a hash.
 - Like any web server it sees the IP address a request comes from, and the web
   server in front of it may log that as it logs everything else.
 - It cannot join a session, and it cannot make anybody send packets anywhere:
+  for both it would have to write a valid note.
 - Everybody with the invite can open the notes a guest reads. The token keeps the
   host's place for the host, no more.
-  from the notes a guest reads.
 
 ## On gamernova.net
 

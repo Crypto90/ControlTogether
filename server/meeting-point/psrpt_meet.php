@@ -63,11 +63,11 @@ const PSRPT_MEET_MAX_HOSTS = 2;
 const PSRPT_MEET_HOST_NOTES = 2;
 const PSRPT_MEET_MAX_GUESTS = 10;
 /**
- * New rooms one address may open in ten minutes; '0': no limit. Keeps one address from filling this
- * server. A room is opened when a session starts, or when a guest comes before its host: far fewer than
- * this even where many players share one address. Of an IPv6 address the first 64 bits count, and four
- * times as many rooms for the first 48. Counted under a keyed hash of the address that changes every
- * day; the address itself is written nowhere.
+ * New rooms one address may open in ten minutes, and as many from before that it may keep here in them;
+ * '0': no limit. Keeps one address from filling this server. A room is opened when a session starts, or
+ * when a guest comes before its host: far fewer than this even where many players share one address. Of
+ * an IPv6 address the first 64 bits count, and four times as many rooms for the first 48. Counted under
+ * a keyed hash of the address that changes every day; the address itself is written nowhere.
  */
 const PSRPT_MEET_ROOMS_PER_ADDRESS = '60';
 /**
@@ -296,8 +296,8 @@ function psrpt_meet_take(string $path, int $most): bool
     return $taken;
 }
 
-/** Whether this client may open one more room now (PSRPT_MEET_ROOMS_PER_ADDRESS). */
-function psrpt_meet_may_open(string $dir, array $client): bool
+/** Whether this client may open one more room now, or keep one more from before (PSRPT_MEET_ROOMS_PER_ADDRESS). */
+function psrpt_meet_may_have(string $dir, array $client, bool $from_before): bool
 {
     $most = (int) psrpt_meet_setting('PSRPT_MEET_ROOMS_PER_ADDRESS', PSRPT_MEET_ROOMS_PER_ADDRESS);
     $limits = $most > 0 && $client ? psrpt_meet_limits_dir($dir) : null;
@@ -320,7 +320,7 @@ function psrpt_meet_may_open(string $dir, array $client): bool
         }
     }
     foreach ($client as $coarser => $who) {
-        if (!psrpt_meet_take($folder . DIRECTORY_SEPARATOR . $who, $coarser ? 4 * $most : $most)) {
+        if (!psrpt_meet_take($folder . DIRECTORY_SEPARATOR . $who . ($from_before ? '-kept' : ''), $coarser ? 4 * $most : $most)) {
             return false;
         }
     }
@@ -468,8 +468,11 @@ if (random_int(1, 50) === 1) {
 $path = $dir . DIRECTORY_SEPARATOR . basename(hash('sha256', $room) . '.room');
 $now = time();
 $client = $note !== '' ? psrpt_meet_client($dir) : [];
+// 200: somebody else behind the same address may have used it up
+$too_many = ['error too many new sessions from your internet address, try again in ten minutes'];
 
 $handle = null;
+$opened = false;
 for ($attempt = 0; $attempt < 3; $attempt++) {
     $existed = file_exists($path);
     if (!$existed) {
@@ -481,10 +484,10 @@ for ($attempt = 0; $attempt < 3; $attempt++) {
         if (strlen($note) < PSRPT_MEET_MIN_NOTE || strlen($note) % 4 === 1) {
             psrpt_meet_answer(400, ['error malformed request']);
         }
-        // 200: somebody else behind the same address may have used it up
-        if ($attempt === 0 && !psrpt_meet_may_open($dir, $client)) {
-            psrpt_meet_answer(200, ['error too many new sessions from your internet address, try again in ten minutes']);
+        if (!$opened && !psrpt_meet_may_have($dir, $client, false)) {
+            psrpt_meet_answer(200, $too_many);
         }
+        $opened = true;
         if (psrpt_meet_rooms($dir) >= $max_rooms) {
             // Also those that are only kept for their hosts
             psrpt_meet_sweep($dir, 2 * $ttl);
@@ -522,6 +525,8 @@ $guests = [];
 // Whose room it is, or was last: which host, the hash of its address, and when its last note came
 $kept = null;
 $raw = stream_get_contents($handle);
+// When the room was last counted for an address. A file that does not say so is from before that was kept
+$counted = $opened || $raw !== '' ? $now : 0;
 if (is_string($raw) && $raw !== '') {
     $decoded = json_decode($raw, true);
     if (is_array($decoded)) {
@@ -541,6 +546,8 @@ if (is_string($raw) && $raw !== '') {
                 && $entry['role'] === 'kept' && is_string($entry['host']) && is_string($entry['by']) && is_int($entry['t'])
                 && $now - $entry['t'] <= $owner_ttl) {
                 $kept = $entry;
+            } elseif (is_array($entry) && ($entry['role'] ?? '') === 'counted' && is_int($entry['t'] ?? null)) {
+                $counted = $entry['t'];
             }
         }
     }
@@ -638,9 +645,20 @@ if ($role === 'h') {
         $lines[] = 'note ' . $entry['note'];
     }
 }
+// A room counts once in each ten minutes for whoever keeps it here. A guest whose host is here does not:
+// its host will
+if ($note !== '' && !$taken && ($role === 'h' || !$hosts) && intdiv($counted, 600) < intdiv($now, 600)) {
+    if (!psrpt_meet_may_have($dir, $client, true)) {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+        psrpt_meet_answer(200, $too_many);
+    }
+    $counted = $now;
+}
 $entries = array_merge($hosts, $guests, $kept !== null ? [$kept] : []);
 
 if ($entries) {
+    $entries[] = ['role' => 'counted', 't' => $counted];
     rewind($handle);
     ftruncate($handle, 0);
     fwrite($handle, json_encode($entries));

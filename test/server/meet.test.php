@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // The meeting point (server/meeting-point/psrpt_meet.php) behind a reverse proxy that passes the clients'
-// addresses on: how many rooms one address may open, that a full server lets a room open again once the
+// addresses on: how many rooms one address may open and keep, that a full server lets a room open again once the
 // old ones are swept, that an app without a token finds its place when it restarts, that a room is kept for
 // its host over a short outage, and that the notes of one address do not push out another guest's.
 // What a host's token is for is in server/meeting-point/selftest.sh, which also runs against a server.
@@ -108,6 +108,10 @@ function later(string $folder, string $room, int $seconds): void
 
 // ------------------------------------------------------------------ rooms for each address
 
+// Rooms are counted in ten minutes by the clock: not over the end of such ten
+$left = 600 - time() % 600;
+sleep($left < 10 ? $left : 0);
+
 $mine = room();
 $id = bin2hex(random_bytes(8));
 check('a session starts', post('203.0.113.7', $mine, 'h', note(), $id) === 'psrpt-meet 1|poll 3000');
@@ -134,6 +138,55 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$work/fir
     $kept .= $file->getFilename() . (string) file_get_contents($file->getPathname());
 }
 check('no address in what is kept', strpos($kept, '203.0.113.7') === false && strpos($kept, '2001:db8') === false && strpos($kept, '20010db8') === false);
+// Rooms from before count once more in every ten minutes, for whoever keeps them here
+settings('window');
+$rooms = [];
+/** The next ten minutes begin: the rooms were last counted before, and the counts start again. */
+$next = function () use (&$rooms, $work): void {
+    foreach ($rooms as $room) {
+        later('window', $room, 600);
+    }
+    array_map('unlink', glob("$work/window/limits/rate-*/*") ?: []);
+};
+$more = function (string $role) use (&$rooms, $id): int {
+    $got = 0;
+    for ($i = 0; $i < 8; $i++) {
+        $room = room();
+        if (post('203.0.113.7', $room, $role, note(), $id) === 'psrpt-meet 1|poll 3000') {
+            $rooms[] = $room;
+            $got++;
+        }
+    }
+    return $got;
+};
+$still = function (string $role) use (&$rooms, $id): int {
+    $got = 0;
+    foreach ($rooms as $room) {
+        $got += post('203.0.113.7', $room, $role, note(), $id) === 'psrpt-meet 1|poll 3000' ? 1 : 0;
+    }
+    return $got;
+};
+foreach (['h', 'g'] as $role) {
+    $rooms = [];
+    $next();
+    $more($role);
+    $next();
+    check("one address keeps its rooms over ten minutes ($role)", $still($role) === 5 && $still($role) === 5);
+    check("... and opens as many new ones ($role)", $more($role) === 5 && $still($role) === 10);
+    $next();
+    check("... but they do not add up ($role)", $still($role) === 5 && $more($role) === 5);
+}
+$answer = post('203.0.113.7', $rooms[9], 'g', note(), $id);
+check('... it is told why', strpos($answer, '|error too many new sessions') !== false, $answer);
+$answer = post('198.51.100.4', $rooms[9], 'h', note());
+check('... and somebody elsewhere goes on in such a room', strpos($answer, '|error') === false, $answer);
+$answer = post('203.0.113.7', $rooms[9], 'g', note());
+check('... where a guest gets in as before', strpos($answer, '|note ') !== false, $answer);
+// A room as a meeting point from before these limits left it
+$rooms = [room()];
+file_put_contents("$work/window/" . hash('sha256', $rooms[0]) . '.room', json_encode([['id' => $id, 'role' => 'h', 'note' => note(), 't' => time() - 3]]));
+check('a room from an earlier version of this file goes on', $still('h') === 1);
+
 settings('unlimited', ['PSRPT_MEET_ROOMS_PER_ADDRESS' => 0]);
 check('0 is no limit', opened('203.0.113.7', 8) === 8);
 settings('proxy', ['PSRPT_MEET_CLIENT_HEADER' => '']);
