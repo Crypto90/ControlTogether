@@ -6,6 +6,7 @@
 #include <streamsession.h>
 #include <coplaylinkpreview.h>
 #include <chattext.h>
+#include <safeimage.h>
 
 #include <coplay/client.h>
 #include <coplay/host.h>
@@ -43,12 +44,12 @@ static QString HashKey(const coplay::BlobHash &hash)
 	return QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(hash.data()), static_cast<int>(hash.size())).toHex());
 }
 
-static QString JpegUrl(const coplay::BlobData &data)
+/** The picture of a link preview as a data: URL; empty if it is no picture. */
+static QString ImageUrl(const coplay::BlobData &data)
 {
 	if(!data || data->empty())
 		return QString();
-	QByteArray raw(reinterpret_cast<const char *>(data->data()), static_cast<int>(data->size()));
-	return QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(raw.toBase64());
+	return safeimage::Url(QByteArray(reinterpret_cast<const char *>(data->data()), static_cast<int>(data->size())));
 }
 
 // The text as rich text (with the players' names drawn as mentions) and the emoji shortcodes:
@@ -417,7 +418,7 @@ void StreamSession::CoPlayChatSend(const QString &local_key, const QString &text
 			return;
 		}
 		if(sent.embed.image.Valid())
-			coplay_chat->image_urls.insert(HashKey(sent.embed.image.hash), JpegUrl(host->ChatImage(sent.embed.image.hash)));
+			coplay_chat->image_urls.insert(HashKey(sent.embed.image.hash), ImageUrl(host->ChatImage(sent.embed.image.hash)));
 		coplay_chat->messages[i] = CoPlayChatEntry(sent, true);
 		emit CoPlayChatChanged();
 		return;
@@ -443,7 +444,7 @@ void StreamSession::CoPlayChatSend(const QString &local_key, const QString &text
 		// Our own preview is shown from what we have
 		coplay::BlobRef ref = coplay::MakeBlobRef(picture);
 		if(ref.Valid())
-			coplay_chat->image_urls.insert(HashKey(ref.hash), QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(image.toBase64()));
+			coplay_chat->image_urls.insert(HashKey(ref.hash), safeimage::Url(image));
 	}
 	coplay_chat->messages[i] = e;
 	emit CoPlayChatChanged();
@@ -499,7 +500,7 @@ void StreamSession::CoPlayOnChatImage(const coplay::BlobRef &ref)
 		data = host->ChatImage(ref.hash);
 	else if(std::shared_ptr<coplay::Client> client = CoPlayClient())
 		data = client->ChatImage(ref.hash);
-	QString url = JpegUrl(data);
+	QString url = ImageUrl(data);
 	if(url.isEmpty())
 		return;
 	QString key = HashKey(ref.hash);

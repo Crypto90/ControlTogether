@@ -4,6 +4,7 @@
 
 #include "clipcanvas.h"
 #include "h264encoder.h"
+#include "safeimage.h"
 #include "skins.h"
 #include "sounddecoder.h"
 
@@ -274,7 +275,8 @@ class ClipArtView : public QObject
 			if(cache.piece != piece)
 			{
 				cache.piece = piece;
-				const QImage image = QImage::fromData(piece->data->data(), static_cast<int>(piece->data->size()), "JPEG");
+				const QImage image = safeimage::Read(QByteArray::fromRawData(reinterpret_cast<const char *>(piece->data->data()),
+					static_cast<qsizetype>(piece->data->size())), QSize(), coplay::kMaxCamSide);
 				cache.picture.reset(image.isNull() ? nullptr : new ClipPicture(image));
 			}
 			return cache.picture ? Js(cache.picture.get()) : QJSValue(QJSValue::NullValue);
@@ -556,7 +558,7 @@ ClipScript::ClipScript(const coplay::Clip &clip, const QSize &game, std::shared_
 				break;
 			case coplay::ClipPieceKind::Face:
 				if(has)
-					view.faces[p.track] = QImage::fromData(bytes);
+					view.faces[p.track] = safeimage::Read(bytes);
 				break;
 			case coplay::ClipPieceKind::Style:
 				styles[p.track] = QJsonDocument::fromJson(bytes).object();

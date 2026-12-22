@@ -7,6 +7,7 @@
 #include "coplaylinkpreview.h"
 #include "friendgift.h"
 #include "keystore.h"
+#include "safeimage.h"
 
 #include <coplay/invite.h>
 #include <coplay/crypto.h>
@@ -222,6 +223,32 @@ bool KeepCard(QJsonObject &state, const QString &fp, const QString &b64, fc::Car
 	return true;
 }
 
+/** Somebody's picture as their card has it (base64), empty unless it is one the app may draw (safeimage.h). */
+QString CleanAvatar(const QJsonValue &v)
+{
+	const QString avatar = v.toString();
+	if(avatar.isEmpty() || avatar.size() > 16000)
+		return QString();
+	const QByteArray bytes = QByteArray::fromBase64(avatar.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+	return safeimage::FormatOf(bytes) == coplay::ImageFormat::None ? QString() : QString::fromLatin1(bytes.toBase64());
+}
+
+/** The pictures kept with the friends and the requests, looked at in the same way as they are read. */
+void CleanAvatars(QJsonObject &state)
+{
+	QJsonObject friends = state.value(QStringLiteral("friends")).toObject();
+	for(auto it = friends.begin(); it != friends.end(); ++it)
+	{
+		QJsonObject f = it.value().toObject();
+		if(!f.contains(QStringLiteral("avatar")))
+			continue;
+		f[QStringLiteral("avatar")] = CleanAvatar(f.value(QStringLiteral("avatar")));
+		it.value() = f;
+	}
+	if(!friends.isEmpty())
+		state[QStringLiteral("friends")] = friends;
+}
+
 /** A friend's name and picture from their card, opened with their link key. */
 void RefreshProfile(QJsonObject &state, const QString &fp, const fc::Card &card)
 {
@@ -233,8 +260,7 @@ void RefreshProfile(QJsonObject &state, const QString &fp, const fc::Card &card)
 		return;
 	const QJsonObject profile = QJsonDocument::fromJson(QByteArray::fromStdString(json)).object();
 	f[QStringLiteral("name")] = profile.value(QStringLiteral("name")).toString().left(32);
-	const QString avatar = profile.value(QStringLiteral("avatar")).toString();
-	f[QStringLiteral("avatar")] = avatar.size() <= 16000 ? avatar : QString();
+	f[QStringLiteral("avatar")] = CleanAvatar(profile.value(QStringLiteral("avatar")));
 	const QJsonObject pad = CleanPad(profile.value(QStringLiteral("pad")));
 	if(pad.isEmpty())
 		f.remove(QStringLiteral("pad"));
@@ -927,6 +953,7 @@ void FriendsClient::Load()
 		return;
 	}
 	state = QJsonDocument::fromJson(ToQ(plain)).object();
+	CleanAvatars(state);
 	enabled = state.contains(QStringLiteral("identity"));
 	const QString stored_server = state.value(QStringLiteral("server")).toString();
 	server = stored_server.isEmpty() ? QString::fromLatin1(kDefaultServer) : stored_server;
@@ -2002,7 +2029,7 @@ void FriendsClient::LookUpLink(const QString &link, bool from_code)
 			return;
 		}
 		const QJsonObject profile = QJsonDocument::fromJson(QByteArray::fromStdString(json)).object();
-		const QString avatar = profile.value(QStringLiteral("avatar")).toString();
+		const QString avatar = CleanAvatar(profile.value(QStringLiteral("avatar")));
 		emit linkLooked(true, B64(fp), profile.value(QStringLiteral("name")).toString().left(32),
 			avatar.isEmpty() ? QString() : QStringLiteral("data:image/jpeg;base64,") + avatar, QString(), link.trimmed());
 	});
@@ -3586,8 +3613,7 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 		{
 			const QJsonObject profile = QJsonDocument::fromJson(QByteArray::fromStdString(json)).object();
 			record[QStringLiteral("name")] = profile.value(QStringLiteral("name")).toString().left(32);
-			const QString avatar = profile.value(QStringLiteral("avatar")).toString();
-			record[QStringLiteral("avatar")] = avatar.size() <= 16000 ? avatar : QString();
+			record[QStringLiteral("avatar")] = CleanAvatar(profile.value(QStringLiteral("avatar")));
 			const QJsonObject pad = CleanPad(profile.value(QStringLiteral("pad")));
 			if(!pad.isEmpty())
 				record[QStringLiteral("pad")] = pad;
@@ -5054,6 +5080,7 @@ bool FriendsClient::RestoreFrom(QJsonObject restored)
 	restored.remove(QStringLiteral("code"));
 	const QJsonObject before = state;
 	state = restored;
+	CleanAvatars(state);
 	// The keys have to be the identity the bundle names
 	fc::Identity id;
 	if(!Identity(id) || B64(id.fp) != OwnFp(state) || (!enabled && !PutAside()))

@@ -129,6 +129,7 @@ set(SOURCE_FILES
 	src/presssounds.cpp
 	include/roommusicfiles.h
 	src/roommusicfiles.cpp
+	include/safeimage.h
 	include/devicecheck.h
 	src/devicecheck.cpp
 	include/gamecomputersetup.h
@@ -676,6 +677,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(supporterlinks-test "${CMAKE_SOURCE_DIR}/test/supporterlinks.cpp" include/supporterlinks.h src/supporterlinks.cpp)
 	target_include_directories(supporterlinks-test PRIVATE include $<TARGET_PROPERTY:chiaki-lib,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_link_libraries(supporterlinks-test coplay Qt::Core Qt::Network)
+	# Pictures from other people (test/safeimage.cpp): what is read of them, and the picture of a link preview
+	add_executable(safeimage-test "${CMAKE_SOURCE_DIR}/test/safeimage.cpp" include/safeimage.h include/coplaylinkpreview.h src/coplaylinkpreview.cpp)
+	target_include_directories(safeimage-test PRIVATE include)
+	target_link_libraries(safeimage-test coplay Qt::Core Qt::Gui Qt::Network)
 	# The room's music player (test/roommusicfiles.cpp): a folder, its tags and cover, playing, the next track, shuffle
 	add_executable(musicfiles-test "${CMAKE_SOURCE_DIR}/test/roommusicfiles.cpp" include/roommusicfiles.h src/roommusicfiles.cpp
 		include/sounddecoder.h src/sounddecoder.cpp)

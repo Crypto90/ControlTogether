@@ -27,7 +27,9 @@
 #include "friendgift.h"
 
 #include <coplay/crypto.h>
+#include <coplay/friends_crypto.h>
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -1104,6 +1106,86 @@ int main(int argc, char **argv)
 	Settle({ &a });
 	Refresh({ &b });
 	CHECK(b.Requests().isEmpty() && b.Friends().isEmpty());
+
+	// ---- a picture on a card is a picture, or nobody sees it: Eve's is a drawing
+	{
+		const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><rect width='64' height='64' fill='red'/></svg>";
+		QByteArray jpeg;
+		QBuffer buffer(&jpeg);
+		CHECK(buffer.open(QIODevice::WriteOnly));
+		QImage face(72, 72, QImage::Format_RGB32);
+		face.fill(Qt::red);
+		CHECK(face.save(&buffer, "JPEG", 80));
+		const QString folder = dir.filePath(QStringLiteral("e"));
+		QString fe;
+		{
+			FriendsClient e;
+			e.SetStorage(folder, QString());
+			e.SetServer(server);
+			e.SetProfile(QStringLiteral("Eve"), svg);
+			e.enable();
+			Settle({ &e });
+			fe = e.Fingerprint();
+			// Looked up, asked, accepted: her name each time, and no picture
+			QObject here;
+			QString picture = QStringLiteral("none said");
+			QObject::connect(&a, &FriendsClient::linkLooked, &here, [&](bool, const QString &, const QString &, const QString &avatar, const QString &) { picture = avatar; });
+			a.lookUp(e.Link());
+			Settle({ &a });
+			CHECK(looked && looked_name == QLatin1String("Eve") && picture.isEmpty());
+			e.sendRequest(a.Link(), QStringLiteral("Hi"));
+			Settle({ &e });
+			Refresh({ &a });
+			const QVariantMap asks = Entry(a.Requests(), QStringLiteral("fp"), fe);
+			CHECK(asks.value(QStringLiteral("name")).toString() == QLatin1String("Eve") && asks.value(QStringLiteral("avatar")).toString().isEmpty());
+			a.accept(fe);
+			Settle({ &a, &e });
+			Refresh({ &e, &a });
+			auto shown = [&] { return Entry(a.Friends(), QStringLiteral("fp"), fe).value(QStringLiteral("avatar")).toString(); };
+			CHECK(!Entry(a.Friends(), QStringLiteral("fp"), fe).isEmpty() && shown().isEmpty());
+			// A real one arrives with her next card
+			e.SetProfile(QStringLiteral("Eve"), jpeg);
+			Settle({ &e });
+			a.lookUp(e.Link());
+			Settle({ &a });
+			CHECK(picture == QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(jpeg.toBase64()));
+		}
+		// And one that is kept is looked at when it is read: Alice's picture in Eve's file
+		namespace fc = coplay::friends;
+		const QByteArray head("PSRPT-FRIENDS 1\n");
+		QFile key_file(folder + QStringLiteral("/friends.key")), file(folder + QStringLiteral("/friends.dat"));
+		CHECK(key_file.open(QIODevice::ReadOnly) && file.open(QIODevice::ReadWrite));
+		const QByteArray key = QByteArray::fromHex(key_file.readAll().trimmed());
+		const auto url64 = QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals;
+		const QByteArray sealed = QByteArray::fromBase64(file.readAll().mid(head.size()).trimmed(), url64);
+		CHECK(key.size() == 32 && sealed.size() > 12);
+		const auto *k = reinterpret_cast<const uint8_t *>(key.constData());
+		const auto *s = reinterpret_cast<const uint8_t *>(sealed.constData());
+		const fc::Bytes label = fc::Label("psrpt friends store");
+		fc::Bytes plain, again;
+		CHECK(fc::Open(k, s, label, fc::Bytes(s + 12, s + sealed.size()), plain));
+		QJsonObject state = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(plain.data()), static_cast<int>(plain.size()))).object();
+		auto keep = [&](const QByteArray &picture) {
+			QJsonObject friends = state.value(QStringLiteral("friends")).toObject(), f = friends.value(fa).toObject();
+			CHECK(f.value(QStringLiteral("name")).toString() == QLatin1String("Alice"));
+			f[QStringLiteral("avatar")] = QString::fromLatin1(picture.toBase64());
+			friends[fa] = f;
+			state[QStringLiteral("friends")] = friends;
+			const QByteArray json = QJsonDocument(state).toJson(QJsonDocument::Compact);
+			CHECK(fc::Seal(k, s, label, fc::Bytes(json.begin(), json.end()), again));
+			file.resize(0);
+			file.seek(0);
+			file.write(head + (sealed.left(12) + QByteArray(reinterpret_cast<const char *>(again.data()), static_cast<int>(again.size()))).toBase64(url64));
+			file.flush();
+			FriendsClient e;
+			e.SetStorage(folder, QString());
+			const QVariantMap alice = Entry(e.Friends(), QStringLiteral("fp"), fa);
+			CHECK(alice.value(QStringLiteral("name")).toString() == QLatin1String("Alice"));
+			return alice.value(QStringLiteral("avatar")).toString();
+		};
+		CHECK(keep(jpeg).startsWith(QStringLiteral("data:image/jpeg;base64,")));
+		CHECK(keep(svg).isEmpty());
+	}
 
 	// ---- by friend code: Dana adds Alice with the twelve digits only
 	{

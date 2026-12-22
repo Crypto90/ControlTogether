@@ -17,6 +17,7 @@
 #include <roommusic.h>
 #include <presssounds.h>
 #include <roommusicfiles.h>
+#include <safeimage.h>
 #include <livestream.h>
 
 #include <chiaki/time.h>
@@ -432,17 +433,6 @@ static bool AvatarHash(const QString &id, coplay::BlobHash &hash)
 	return true;
 }
 
-static const char *ImageMime(const uint8_t *data, size_t size)
-{
-	if(size >= 8 && memcmp(data, "\x89PNG\r\n\x1a\n", 8) == 0)
-		return "image/png";
-	if(size >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff)
-		return "image/jpeg";
-	if(size >= 12 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WEBP", 4) == 0)
-		return "image/webp";
-	return nullptr;
-}
-
 /** Picture as a data: URL the QML side can show; empty if it is not an image we know. */
 static QString RoomInitial(const QString &name);
 
@@ -450,11 +440,14 @@ static QString AvatarUrl(const coplay::BlobData &data)
 {
 	if(!data || data->empty())
 		return QString();
-	const char *mime = ImageMime(data->data(), data->size());
-	if(!mime)
-		return QString();
-	QByteArray raw(reinterpret_cast<const char *>(data->data()), static_cast<int>(data->size()));
-	return QStringLiteral("data:%1;base64,%2").arg(QLatin1String(mime), QString::fromLatin1(raw.toBase64()));
+	return safeimage::Url(QByteArray(reinterpret_cast<const char *>(data->data()), static_cast<int>(data->size())));
+}
+
+/** The cover of the room's music as it came from another player, for MusicCoverProvider; null if it is none. */
+static QImage RoomCoverImage(const coplay::BlobData &data)
+{
+	return data ? safeimage::Read(QByteArray(reinterpret_cast<const char *>(data->data()), static_cast<int>(data->size())), QSize(640, 640))
+		: QImage();
 }
 
 static QJsonObject PadJson(uint32_t buttons, int l2, int r2, int lx, int ly, int rx, int ry)
@@ -823,9 +816,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 				static_cast<qsizetype>(now.cover.hash.size())).toHex());
 			if(!MusicCoverProvider::Has(cover))
 			{
-				const coplay::BlobData data = coplay->host->Avatar(now.cover.hash);
-				QImage image;
-				if(data && image.loadFromData(data->data(), static_cast<int>(data->size())))
+				const QImage image = RoomCoverImage(coplay->host->Avatar(now.cover.hash));
+				if(!image.isNull())
 					MusicCoverProvider::Set(cover, image);
 			}
 		}
@@ -1092,7 +1084,7 @@ static QByteArray RoomFace(const QString &data_url)
 	const int comma = data_url.indexOf(QLatin1Char(','));
 	if(!data_url.startsWith(QLatin1String("data:image/")) || comma < 0)
 		return QByteArray();
-	const QImage image = QImage::fromData(QByteArray::fromBase64(data_url.mid(comma + 1).toLatin1()));
+	const QImage image = safeimage::Read(QByteArray::fromBase64(data_url.mid(comma + 1).toLatin1()));
 	if(image.isNull())
 		return QByteArray();
 	const QImage scaled = image.scaled(64, 64, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
@@ -4112,9 +4104,8 @@ void StreamSession::CoPlayStartGuest()
 		}, Qt::QueuedConnection);
 	};
 	callbacks.on_music_cover = [this](const coplay::BlobRef &ref) {
-		const coplay::BlobData data = coplay->client ? coplay->client->Avatar(ref.hash) : coplay::BlobData();
-		QImage image;
-		if(!data || !image.loadFromData(data->data(), static_cast<int>(data->size())))
+		const QImage image = RoomCoverImage(coplay->client ? coplay->client->Avatar(ref.hash) : coplay::BlobData());
+		if(image.isNull())
 			return;
 		MusicCoverProvider::Set(QStringLiteral("room-") + QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(ref.hash.data()),
 			static_cast<qsizetype>(ref.hash.size())).toHex()), image);
@@ -5266,7 +5257,7 @@ void StreamSession::CoPlayOnCamFrame(int slot, const QByteArray &jpeg)
 	QMetaObject::invokeMethod(this, [this, slot, jpeg] {
 		if(!coplay)
 			return;
-		QImage image = QImage::fromData(jpeg, "JPEG");
+		const QImage image = safeimage::Read(jpeg, QSize(), coplay::kMaxCamSide);
 		if(image.isNull())
 			return;
 		{
