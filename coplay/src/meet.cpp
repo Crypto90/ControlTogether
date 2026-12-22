@@ -545,7 +545,13 @@ void MeetWorker::Run()
 		extra_request.body = MeetRequestBody(round_room, sender_id + 1, role, extra) + own;
 		lock.unlock();
 
-		// An old invite's room: our note out of it (an empty one takes it away), once
+		HttpResponse response;
+		std::string problem;
+		requests++;
+		bool ok = config.post(request, response, &problem);
+
+		// An old invite's room: our note out of it (an empty one takes it away), once. After the note in the
+		// new one, so that this is ours as soon as can be
 		if(!leave.empty())
 		{
 			HttpRequest away = request;
@@ -556,11 +562,6 @@ void MeetWorker::Run()
 			requests++;
 			config.post(away, away_response, nullptr);
 		}
-
-		HttpResponse response;
-		std::string problem;
-		requests++;
-		bool ok = config.post(request, response, &problem);
 		if(ok && response.status != 200)
 		{
 			ok = false;

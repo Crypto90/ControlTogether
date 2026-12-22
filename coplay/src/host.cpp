@@ -44,6 +44,8 @@ static const uint32_t kFriendCheckMinIntervalMs = 250;
 /** An unacknowledged chat message goes out again after this long, until this long has passed. */
 static const uint32_t kChatResendMs = 400;
 static const uint32_t kChatGiveUpMs = 20000;
+/** A new invite's key goes to who is in once the meeting point has the new room for this host, or after this long. */
+static const uint32_t kNewKeyWaitMs = 5000;
 static const size_t kChatLogSize = 100;
 /** Link preview pictures kept for the guests to fetch. */
 static const size_t kMaxChatImages = 24;
@@ -3008,6 +3010,8 @@ size_t Host::MaxGuests()
 void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 {
 	Deferred d;
+	std::set<uint32_t> to_tell;
+	uint32_t number = 0;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		if(secret == config.secret)
@@ -3033,18 +3037,19 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 		if(relay_on)
 			SendTrunkKeepalive(now);
 		// Who is in keeps coming back by themselves, with the new key; one still on its way is of no use now
-		new_key_number++;
+		number = ++new_key_number;
 		for(auto &entry : guests)
 		{
 			Guest &g = *entry.second;
 			const bool told = tell == NewKeyFor::GuestsInside && g.ticket.empty();
-			g.new_key_since_ms = told ? now : 0;
+			g.new_key_since_ms = 0;
 			g.new_key_sent_ms = 0;
+			if(told)
+				to_tell.insert(entry.first);
 			// Strangers may have come in with the key before: then this one is theirs, too
 			if(told && strangers_had_it)
 				stranger_keys.insert(secret);
 		}
-		TickNewKey(now);
 	}
 	// Set before the network thread started and kept until it has ended
 	if(meet_worker)
@@ -3058,6 +3063,17 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 			reach.meet = meet_worker->State();
 			reach.meet_taken = meet_worker->Taken();
 			d.reach_changed = true;
+		}
+		// Unless another key was made meanwhile, which says itself who is told
+		if(number == new_key_number)
+		{
+			const uint64_t now = NowMs();
+			for(auto &entry : guests)
+			{
+				if(to_tell.count(entry.first))
+					entry.second->new_key_since_ms = now;
+			}
+			TickNewKey(now);
 		}
 		if(holds_back && !stranger_keys.count(secret))
 		{
@@ -4745,6 +4761,8 @@ void Host::SendNewKey(Guest &g, uint64_t now_ms)
 
 void Host::TickNewKey(uint64_t now_ms)
 {
+	// First the new room at the meeting point is this host's. One that does not answer holds nobody up for long
+	const bool waits = meet_worker && meet_worker->State() != MeetState::Ok;
 	for(auto &entry : guests)
 	{
 		Guest &g = *entry.second;
@@ -4752,6 +4770,8 @@ void Host::TickNewKey(uint64_t now_ms)
 			continue;
 		if(ElapsedMs(now_ms, g.new_key_since_ms) > kChatGiveUpMs)
 			g.new_key_since_ms = 0; // an app from before: it never answers
+		else if(waits && ElapsedMs(now_ms, g.new_key_since_ms) < kNewKeyWaitMs)
+			continue;
 		else if(!g.new_key_sent_ms || ElapsedMs(now_ms, g.new_key_sent_ms) >= kChatResendMs)
 			SendNewKey(g, now_ms);
 	}

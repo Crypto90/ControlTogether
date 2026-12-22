@@ -9688,6 +9688,42 @@ TEST(net_a_new_invite_handed_over_leads_back_through_the_meeting_point)
 	CHECK(g->client->ViaMeetingPoint());
 }
 
+TEST(net_a_new_invites_room_is_the_hosts_before_who_is_in_gets_the_key)
+{
+	FakeMeetingPoint point;
+	SlowAnswers slow;
+	TestHost h(4, {}, [&](HostConfig &c) {
+		c.meet = TestMeet(point, {});
+		c.meet.post = slow.Post(point);
+	});
+	CHECK(WaitFor([&] { return h.host->Reach().meet == MeetState::Ok; }, 3000));
+	TestGuest g(h.MakeInvite(), "Ann", 0, 2000);
+	CHECK(g.Connect());
+	auto here = [&](const Secret &secret) {
+		std::lock_guard<std::mutex> lock(point.mutex);
+		const auto room = point.rooms.find(MeetRoomId(secret));
+		return room != point.rooms.end() && std::any_of(room->second.begin(), room->second.end(),
+			[](const FakeMeetingPoint::Entry &e) { return e.role == "h" && !e.token.empty(); });
+	};
+	// The meeting point takes its time: until it has answered for the new room nobody is told the key
+	const Secret first = GenerateSecret();
+	slow.hold = true;
+	h.host->SetSecret(first, NewKeyFor::GuestsInside);
+	CHECK(WaitFor([&] { return here(first); }, 3000));
+	SleepMs(300);
+	CHECK(g.NewInvites().empty());
+	slow.hold = false;
+	CHECK(WaitFor([&] { return g.NewInvites().size() == 1; }, 3000));
+	CHECK(g.NewInvite().secret == first);
+	// One that does not answer at all holds nobody up for long, and only the last key is handed over
+	point.unreachable = true;
+	const Secret last = GenerateSecret();
+	h.host->SetSecret(GenerateSecret(), NewKeyFor::GuestsInside);
+	h.host->SetSecret(last, NewKeyFor::GuestsInside);
+	CHECK(WaitFor([&] { return g.NewInvites().size() == 2; }, 8000));
+	CHECK(g.NewInvite().secret == last);
+}
+
 TEST(net_open_port_never_waits_for_the_meeting_point)
 {
 	// The host has its port open. The meeting point accepts connections and then says nothing.
