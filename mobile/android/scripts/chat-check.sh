@@ -7,14 +7,15 @@
 # what the voice came to is in dist/android-live-check.txt.
 # Not in the emulator job, as thor-pictures.sh: it is for looking (on the Steam Machine: test.sh 'from=chat-check.sh').
 #
-#   bash mobile/android/scripts/chat-check.sh [seconds]    45 without it
+#   bash mobile/android/scripts/chat-check.sh [seconds]    90 without it
 set -u
-seconds=${1:-45}
+seconds=${1:-90}
 app=net.gamernova.controltogether
 mkdir -p dist
-turn() { adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation "$1"; }
 adb shell setprop debug.controltogether.tests 0
-turn 1
+# A phone's screen; the emulator's own is a stamp
+adb shell wm size 2280x1080
+adb shell wm density 420
 (
   for _ in $(seq 1 180); do
     [ "$(adb shell getprop debug.controltogether.tests | tr -d '\r')" = 1 ] && break
@@ -26,17 +27,19 @@ turn 1
     adb logcat -d -s ControlTogether:* | grep -q "live: the test's chat is open" && break
     sleep 1
   done
-  sleep 7
+  # Without a graphics card the pages are slow to be drawn
+  sleep 15
   adb exec-out screencap -p > dist/android-chat-wide.png
-  turn 0
-  sleep 5
+  adb shell wm size 1080x2280
+  sleep 10
   adb exec-out screencap -p > dist/android-chat-upright.png
 ) &
 looking=$!
 bash mobile/android/scripts/live-check.sh "$seconds"
 bad=$?
 wait $looking
-turn 0
+adb shell wm size reset
+adb shell wm density reset
 adb logcat -d -s ControlTogether:* | grep "the test's" | sed 's/^.*live: //' | tee -a dist/android-live-check.txt
 for shape in wide upright; do
   ffmpeg -v error -y -sseof -14 -i dist/android-live-$shape.flv -frames:v 1 "dist/android-chat-stream-$shape.png" < /dev/null

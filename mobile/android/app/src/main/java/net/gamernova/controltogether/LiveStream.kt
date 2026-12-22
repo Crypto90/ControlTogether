@@ -490,7 +490,11 @@ object LiveStream {
                     if (waited++ < 180) main.postDelayed(this, 1000)
                     return
                 }
-                openChat(context)
+                if (chatPage?.ready != true) {
+                    openChat(context)
+                    if (waited++ < 180) main.postDelayed(this, 1000)
+                    return
+                }
                 val from = android.os.SystemClock.elapsedRealtime()
                 main.postDelayed({
                     stage?.call("chatDo", JSONObject().put("do", "test").toString())

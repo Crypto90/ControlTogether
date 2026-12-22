@@ -125,7 +125,8 @@ you like, for your viewers; or only the gifts, subs and follows. Commands, links
 message you hide or a moderator deletes stops in the middle, and in a busy chat only the newest few are read. Which voice
 it is, the system's own settings say; on Linux it is espeak-ng, which many systems have.
 
-`!join` and the code of the [viewer queue](viewer-queue.md) count in every one of these chats.
+`!join` and the code of the [viewer queue](viewer-queue.md) count in every one of these chats. A YouTube live chat is
+not read yet.
 
 ## What goes into the stream
 

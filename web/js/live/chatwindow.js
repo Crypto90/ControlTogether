@@ -239,7 +239,7 @@ export class ChatWindow {
   writable() {
     const to = this.now.platforms.filter((p) => p.writes).map((p) => p.name);
     this.field.disabled = to.length === 0;
-    this.field.placeholder = to.length ? `Write to ${to.join(' and ')}` : 'Writing works on Twitch, once you are logged in there';
+    this.field.placeholder = to.length ? `Write to ${to.join(' and ')}` : 'Log in to Twitch to write here';
     this.field.setAttribute('aria-label', this.field.placeholder);
     this.sendButton.disabled = to.length === 0 || !this.field.value.trim();
   }

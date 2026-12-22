@@ -158,6 +158,8 @@ private fun LiveChatBeside(shown: Boolean) {
             AndroidView(
                 factory = {
                     (page.view.parent as? ViewGroup)?.removeView(page.view)
+                    // In a view as tall as its content (what Compose makes of none said) a page's 100 % is nothing
+                    page.view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     page.view
                 },
                 modifier = (if (across) Modifier.width(width).fillMaxHeight().imePadding() else Modifier.fillMaxWidth().height(height))
