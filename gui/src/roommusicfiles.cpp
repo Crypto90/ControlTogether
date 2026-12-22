@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "roommusicfiles.h"
+#include "safeimage.h"
 #include "sounddecoder.h"
 
 #include <QBuffer>
@@ -31,11 +32,44 @@ constexpr int kRoomCoverSide = 320;
 constexpr int kRoomCoverBytes = 48 * 1024;
 /** The cover the host's own player shows. */
 constexpr int kShownCoverSide = 640;
+/** The cover in a music file may be this large; it is made smaller as it is read. */
+constexpr uint32_t kFileCoverSide = 6000;
+/** What the covers of another player's music are called, from which on the host's own are told apart. */
+const QLatin1String kRoomPrefix("room-");
 
 struct CoverStore
 {
 	QMutex mutex;
 	QHash<QString, QImage> images;
+	/** The ids of `images`, the one shown longest ago first. */
+	QStringList order;
+	QHash<QString, QByteArray> own;
+
+	/** With the mutex, as the others. */
+	void Keep(const QString &id, const QImage &image)
+	{
+		order.removeOne(id);
+		order.append(id);
+		images.insert(id, image);
+		while(order.size() > MusicCoverProvider::kMost)
+			images.remove(order.takeFirst());
+	}
+
+	void Forget(bool room)
+	{
+		for(auto it = order.begin(); it != order.end();)
+		{
+			if(it->startsWith(kRoomPrefix) != room)
+			{
+				++it;
+				continue;
+			}
+			images.remove(*it);
+			it = order.erase(it);
+		}
+		if(!room)
+			own.clear();
+	}
 };
 
 CoverStore &Covers()
@@ -181,6 +215,7 @@ RoomMusicFiles::~RoomMusicFiles()
 	quit = true;
 	if(thread.joinable())
 		thread.join();
+	MusicCoverProvider::ForgetOwn();
 }
 
 void RoomMusicFiles::Add(const QStringList &paths, bool play)
@@ -241,12 +276,12 @@ void RoomMusicFiles::ReadTags(const QVector<Track> &which)
 				if(!covers_seen.contains(id))
 				{
 					covers_seen.insert(id);
-					QImage image;
-					if(image.loadFromData(bytes))
+					// The file is the player's own, its picture is from wherever the file is from
+					const QImage image = safeimage::Read(bytes, QSize(kShownCoverSide, kShownCoverSide), kFileCoverSide);
+					if(!image.isNull())
 					{
 						if(!MusicCoverProvider::Has(id))
-							MusicCoverProvider::Set(id, image.width() > kShownCoverSide || image.height() > kShownCoverSide
-								? image.scaled(kShownCoverSide, kShownCoverSide, Qt::KeepAspectRatio, Qt::SmoothTransformation) : image);
+							MusicCoverProvider::Set(id, image);
 						room.insert(id, RoomJpeg(image));
 					}
 				}
@@ -266,8 +301,6 @@ void RoomMusicFiles::ReadTags(const QVector<Track> &which)
 
 void RoomMusicFiles::TagsRead(const QVector<Track> &found, const QHash<QString, QByteArray> &covers)
 {
-	for(auto it = covers.constBegin(); it != covers.constEnd(); ++it)
-		room_covers.insert(it.key(), it.value());
 	QHash<quint64, const Track *> by_id;
 	for(const Track &t : found)
 		by_id.insert(t.id, &t);
@@ -279,6 +312,13 @@ void RoomMusicFiles::TagsRead(const QVector<Track> &found, const QHash<QString, 
 			continue;
 		tracks[i] = *t;
 		current_changed |= i == current;
+		// The covers of what is still in the list
+		const auto cover = covers.constFind(t->cover);
+		if(cover != covers.constEnd() && !room_covers.contains(t->cover))
+		{
+			room_covers.insert(t->cover, *cover);
+			MusicCoverProvider::SetOwn(t->cover, *cover);
+		}
 	}
 	emit ListChanged();
 	// The tags of the track that plays: the room hears of them
@@ -547,6 +587,8 @@ void RoomMusicFiles::Clear()
 	played.clear();
 	current = -1;
 	playing = false;
+	room_covers.clear();
+	MusicCoverProvider::ForgetOwn();
 	emit ListChanged();
 	emit StateChanged();
 }
@@ -626,13 +668,32 @@ void RoomMusicFiles::Run()
 void MusicCoverProvider::Set(const QString &id, const QImage &image)
 {
 	QMutexLocker locker(&Covers().mutex);
-	Covers().images.insert(id, image);
+	Covers().Keep(id, image);
+}
+
+void MusicCoverProvider::SetOwn(const QString &id, const QByteArray &jpeg)
+{
+	QMutexLocker locker(&Covers().mutex);
+	if(!jpeg.isEmpty())
+		Covers().own.insert(id, jpeg);
 }
 
 bool MusicCoverProvider::Has(const QString &id)
 {
 	QMutexLocker locker(&Covers().mutex);
-	return Covers().images.contains(id);
+	return Covers().images.contains(id) || Covers().own.contains(id);
+}
+
+void MusicCoverProvider::ForgetRoom()
+{
+	QMutexLocker locker(&Covers().mutex);
+	Covers().Forget(true);
+}
+
+void MusicCoverProvider::ForgetOwn()
+{
+	QMutexLocker locker(&Covers().mutex);
+	Covers().Forget(false);
 }
 
 QImage MusicCoverProvider::requestImage(const QString &id, QSize *size, const QSize &requested_size)
@@ -642,7 +703,12 @@ QImage MusicCoverProvider::requestImage(const QString &id, QSize *size, const QS
 	QImage image;
 	{
 		QMutexLocker locker(&Covers().mutex);
-		image = Covers().images.value(key);
+		CoverStore &covers = Covers();
+		image = covers.images.value(key);
+		if(image.isNull() && covers.own.contains(key))
+			image = safeimage::Read(covers.own.value(key));
+		if(!image.isNull())
+			covers.Keep(key, image);
 	}
 	if(size)
 		*size = image.size();

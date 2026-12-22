@@ -1527,6 +1527,7 @@ void StreamSession::CoPlayFini()
 {
 	CoPlayStopThreads();
 	CoPlayCamProvider::ClearAll();
+	MusicCoverProvider::ForgetRoom();
 	delete coplay;
 	coplay = nullptr;
 	CoPlayChatFini();
