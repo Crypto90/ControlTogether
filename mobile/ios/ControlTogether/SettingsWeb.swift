@@ -2,8 +2,8 @@
 //
 // The pages of Settings whose content is one of the app's own web pages, shown as pages of Settings, as
 // the desktop's Settings has them: under Settings' heading, beside its sidebar, with its search. Going
-// live (web/livesettings.html: Live streaming, Stream scenes, Twitch, Alerts, Viewer actions, Twitch
-// elements, one page for the six), Controller skins (looks.html), Keyboard & mouse (keys.html), Friends &
+// live (web/livesettings.html: Live streaming, Stream scenes, Browser sources, Twitch, Alerts, Viewer
+// actions, Twitch elements, one page for the seven), Controller skins (looks.html), Keyboard & mouse (keys.html), Friends &
 // chats (friends.html, the Friends panel's settings) and Overlays (hud.html, the display's options). Each
 // is asked for with ?in=settings (web/js/insettings.js): its own title, Done and tabs give way to
 // Settings'. The app makes them (AppModel.settingsWeb), as on Android (ui/SettingsWeb.kt).
@@ -23,15 +23,15 @@ final class SettingsWeb {
 
 /// The going-live pages and the part of livesettings.html each is (its hash).
 let liveSettingsPages: [String: String] = [
-    "live": "streaming", "scenes": "scenes", "twitch": "twitch",
+    "live": "streaming", "scenes": "scenes", "sources": "sources", "twitch": "twitch",
     "alerts": "alerts", "actions": "actions", "elements": "elements",
 ]
 
 /// Settings' pages that are web pages.
 let settingsWebPages: Set<String> = Set(liveSettingsPages.keys).union(["skins", "style", "keyboard", "friends", "overlays"])
 
-/// Made once Settings opens and let go as it closes: the going-live page, which its six pages share (a page
-/// of the six to another only changes its hash). The others are made each time their page shows.
+/// Made once Settings opens and let go as it closes: the going-live page, which its seven pages share (a page
+/// of the seven to another only changes its hash). The others are made each time their page shows.
 final class SettingsWebHolder: ObservableObject {
     private var live: SettingsWeb?
 
@@ -74,7 +74,7 @@ struct SettingsWebPage: View {
             guard web == nil else { return }
             if let hash = liveSettingsPages[def.key] {
                 web = holder.live(def.key) { model.settingsWeb($0) }
-                // The going-live page made for another of the six: on to this one
+                // The going-live page made for another of the seven: on to this one
                 LiveStream.shared.settingsPage?.js("location.hash='#\(hash)'")
             } else {
                 web = model.settingsWeb(def.key)

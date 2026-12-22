@@ -13,7 +13,9 @@
 // What the app gets, one string each:
 //   ctpage1|s|<tap>|<rate>|<frames>|<base64 of interleaved little endian int16>   sound; pieces of different taps
 //                                                                                  play at the same time
-//   ctpage1|d|<why>                                                                a sound that cannot be had
+//   ctpage1|d|<why>                                                                a sound that cannot be had: "site",
+//                                                                                  its site does not allow it, or (on a
+//                                                                                  phone) "speech", the system's voice
 (function () {
   'use strict';
   if (window.__ctPageSound || !window.AudioNode)
@@ -26,6 +28,10 @@
   var log = console.debug.bind(console);
   var top = window.top;
   var here = window === top;
+  // The desktop's web engines are silent as a whole. Those of the phones cannot be: there what the app cannot have
+  // must not come out of the device by itself either
+  var apple = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ctpage;
+  var phone = !!apple || !!(window.ctpage && window.ctpage.postMessage);
 
   // ---- to the app
   function send(text) {
@@ -34,8 +40,8 @@
         top.postMessage(text, '*');
       else if (window.chrome && window.chrome.webview)
         window.chrome.webview.postMessage(text);
-      else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ctpage)
-        window.webkit.messageHandlers.ctpage.postMessage(text);
+      else if (apple)
+        apple.postMessage(text);
       else if (window.ctpage && window.ctpage.postMessage)
         window.ctpage.postMessage(text);
       else
@@ -103,8 +109,9 @@
     '} });';
 
   function byScript(ctx, tap, id) {
-    // Where a page forbids the worklet (its security policy): on the page's own thread
-    var node = ctx.createScriptProcessor(CHUNK, 2, 2);
+    // Where there is no worklet: the page forbids it (its security policy), or comes over http:// from another machine.
+    // On the page's own thread, which loses sound while the page is busy for longer than one piece: longer ones on a phone
+    var node = ctx.createScriptProcessor(phone ? CHUNK * 4 : CHUNK, 2, 2);
     var quiet = QUIET;
     node.onaudioprocess = function (event) {
       var l = event.inputBuffer.getChannelData(0), r = event.inputBuffer.getChannelData(1);
@@ -188,6 +195,17 @@
     } catch (e) { /* the page has it in a context of its own already: that one is tapped */ }
   }
 
+  /** On a phone: silent for good. */
+  function hush(el) {
+    if (!phone)
+      return;
+    el.muted = true;
+    el.addEventListener('volumechange', function () {
+      if (!el.muted)
+        el.muted = true;
+    });
+  }
+
   HTMLMediaElement.prototype.play = function () {
     var el = this;
     if (adopted.has(el) || !foreign(el) || el.crossOrigin !== null) {
@@ -196,18 +214,23 @@
     }
     // From another site: only readable when that site allows it, so it is asked that way first
     var at = el.currentTime;
+    var muted = el.muted;
+    if (phone)
+      el.muted = true;
     el.crossOrigin = 'anonymous';
     el.load();
     if (at)
       el.currentTime = at;
     return play.call(el).then(function (value) {
       adopt(el);
+      el.muted = muted;
       return value;
     }, function (error) {
       if (error && error.name === 'AbortError')
         throw error;
       // It does not: the page goes on as it would have, only its sound cannot be had
       deaf('site');
+      hush(el);
       el.removeAttribute('crossorigin');
       el.load();
       if (at)
@@ -225,4 +248,15 @@
     else
       adopt(el);
   }, true);
+
+  // A voice of the system that reads aloud has no way into the page: on a phone it would speak beside the stream
+  if (phone && window.speechSynthesis && window.SpeechSynthesis) {
+    SpeechSynthesis.prototype.speak = function (words) {
+      deaf('speech');
+      setTimeout(function () {
+        if (words && words.dispatchEvent)
+          words.dispatchEvent(new Event('end'));
+      }, 0);
+    };
+  }
 })();

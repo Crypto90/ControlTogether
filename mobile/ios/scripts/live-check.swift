@@ -2,7 +2,8 @@
 //
 // Going live on the iPhone, tried on a Mac (scripts/live-check.sh): the places the stream goes to and
 // the words about them (LivePlaces.swift), as the Android app's LivePlacesTest.kt tries its own; and
-// the game decoded and drawn into the stream's pictures (LiveGame.swift).
+// the game decoded and drawn into the stream's pictures (LiveGame.swift). And which browser sources run,
+// where they show and where they are heard (LiveSources.swift), with LiveSourcesTest.kt's cases.
 
 import CoreGraphics
 import CoreVideo
@@ -27,6 +28,67 @@ func same<T: Equatable>(_ want: T, _ got: T, line: Int = #line) {
 
 private func place(_ id: String, _ service: String? = nil, on: Bool = true, upright: Bool = false, server: String = "", name: String? = nil) -> LivePlace {
     LivePlace(id: id, service: service ?? id, name: name ?? id, on: on, shape: upright ? .upright : .wide, server: server)
+}
+
+private func checkSources() {
+    // As web/js/live/sources.js writes them, and the desktop (test/web/sources.test.mjs, test/websources.cpp)
+    let text = #"[{"id":"a","on":true,"where":"both","page":[800,400],"wide":[960,540,480,240],"upright":[140,1000,800,400],"sound":true,"volume":150,"#
+        + #""address":"https://a.example/x?token=1","name":"Alerts","screen":true},"#
+        + #"{"id":"b","on":true,"where":"screen","page":[1920,1080],"wide":[0,0,1920,1080],"upright":[0,276,1080,608],"sound":true,"volume":100,"#
+        + #""address":"http://192.168.1.5:5000/chat","scenes":true},"#
+        + #"{"id":"n","overlay":"alerts","options":{"big":5},"on":true,"where":"both"}]"#
+    let list = LiveSources.read(text)
+    same(["a", "b"], list.map(\.id)) // TikNova's are not run here
+    let a = list[0], b = list[1]
+    same(LiveSource(id: "a", address: "https://a.example/x?token=1", on: true, shownOn: "both", screen: true, width: 800, height: 400,
+                    wide: LiveSpot(x: 960, y: 540, w: 480), upright: LiveSpot(x: 140, y: 1000, w: 800), sound: true, volume: 150, scenes: false), a)
+    same("http://192.168.1.5:5000/chat", b.address)
+    // What is wrong in it is left out or put right
+    for odd in ["", "nonsense", "{}", "[1, null, {}]", #"[{"id":"a"}]"#, #"[{"id":"a","address":"file:///x"}]"#, #"[{"id":"a","address":"about:blank"}]"#] {
+        same([], LiveSources.read(odd))
+    }
+    let odd = LiveSources.read(#"[{"id":"a","address":"https://a.example/","page":[0,-5],"wide":[1e300,0,-4,2],"volume":9000,"where":"moon","on":1},"#
+        + #"{"id":"a","address":"https://b.example/"}]"#)
+    same(1, odd.count)
+    check(odd[0].volume == 200 && odd[0].shownOn == "wide" && odd[0].width == 50 && odd[0].height == 50 && odd[0].wide.w == 1920 && odd[0].on, "\(odd)")
+    let many = "[" + (0..<50).map { #"{"id":"\#($0)","address":"https://a.example/"}"# }.joined(separator: ",") + "]"
+    same(40, LiveSources.read(many).count)
+
+    // A page may go to these, and nowhere else
+    for ok in ["https://a.example/", "HTTP://a.example", "about:blank", "data:text/html,x", "blob:https://a.example/1"] { check(LiveSources.mayOpen(ok), ok) }
+    for no in ["", "file:///x", "javascript:alert(1)", "itms-apps://x", "intent://x", "ctapp://app/live.html", "https"] { check(!LiveSources.mayOpen(no), "not \(no)") }
+
+    // Which run: those on a picture that is drawn
+    func changed(_ s: LiveSource, on: Bool = true, shownOn: String? = nil, screen: Bool? = nil, sound: Bool = true, volume: Int? = nil, scenes: Bool? = nil) -> LiveSource {
+        LiveSource(id: s.id, address: s.address, on: on, shownOn: shownOn ?? s.shownOn, screen: screen ?? s.screen, width: s.width, height: s.height,
+                   wide: s.wide, upright: s.upright, sound: sound, volume: volume ?? s.volume, scenes: scenes ?? s.scenes)
+    }
+    let wide = changed(a, shownOn: "wide", screen: false)
+    check(LiveSources.runs(wide, drawn: [.wide]) && !LiveSources.runs(wide, drawn: [.upright, .screen]) && !LiveSources.runs(wide, drawn: []), "the wide one")
+    check(LiveSources.runs(a, drawn: [.screen]) && LiveSources.runs(a, drawn: [.upright]) && LiveSources.runs(b, drawn: [.screen]) && !LiveSources.runs(b, drawn: [.wide, .upright]), "both, and only mine")
+    check(!LiveSources.runs(changed(a, on: false), drawn: Set(LiveSources.Picture.allCases)), "one that is off")
+
+    // A stream scene covers the game: only those that stay are seen in the stream; this device's screen goes on
+    check(LiveSources.seen(a, .wide, sceneUp: false) && !LiveSources.seen(a, .wide, sceneUp: true) && LiveSources.seen(a, .screen, sceneUp: true), "a scene")
+    check(LiveSources.seen(changed(a, scenes: true), .upright, sceneUp: true) && !LiveSources.seen(b, .wide, sceneUp: false), "one that stays")
+
+    // Where it is heard
+    func heard(_ s: LiveSource, scene: Bool = false, onScreen: Bool = true, trying: Bool = false, _ gain: Float, _ shapes: UInt32, _ here: Bool, line: Int = #line) {
+        let h = LiveSources.heard(s, sceneUp: scene, onScreen: onScreen, trying: trying)
+        check(h.gain == gain && h.shapes == shapes && h.here == here, "heard \(h)", line: line)
+    }
+    heard(a, 1.5, 3, true)
+    heard(a, onScreen: false, 1.5, 3, false)
+    heard(wide, 1.5, 1, false)
+    heard(changed(a, shownOn: "upright", screen: false), 1.5, 2, false)
+    heard(b, 1, 0, true)
+    heard(a, scene: true, 1.5, 0, true)
+    heard(changed(a, scenes: true), scene: true, 1.5, 3, true)
+    heard(changed(a, sound: false), 0, 0, false)
+    heard(changed(a, volume: 0), 0, 0, false)
+    heard(changed(a, on: false), 0, 0, false)
+    heard(wide, scene: true, trying: true, 1.5, 0, true)
+    same([3, 6, 12, 24, 30, 30], (0..<6).map { LiveSources.again(after: $0) })
 }
 
 private func checkPlaces() {
@@ -316,6 +378,7 @@ private func checkDecoding(_ file: String) {
 }
 
 checkPlaces()
+checkSources()
 checkDrawing()
 if CommandLine.arguments.count > 2 { checkDecoding(CommandLine.arguments[2]) }
 print("live-check: \(checks) checks, \(failed) failed")

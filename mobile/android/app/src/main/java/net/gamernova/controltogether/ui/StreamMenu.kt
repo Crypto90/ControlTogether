@@ -17,8 +17,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -32,13 +30,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -75,8 +73,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -87,11 +88,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import net.gamernova.controltogether.Player
 import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import net.gamernova.controltogether.LiveStream
+import net.gamernova.controltogether.Player
 
 /*
  * The stream menu as the desktop's (gui/src/qml/StreamMenuContent.qml with PlayTogetherBar.qml), one
@@ -966,14 +968,17 @@ fun ControllerMenu(keep: net.gamernova.controltogether.Keep, onControllers: () -
     }
 }
 
-/** What sits on the game picture: Arrange (drag it into place) and Options… (what shows, here and in OBS). */
+/** What sits on the game picture: Arrange (drag it into place), Options… (what shows, here and in OBS) and web pages. */
 @Composable
 fun OverlaysMenu(onArrange: (() -> Unit)?, onOptions: () -> Unit) {
     // Arranging drags with a finger: not on a TV with its remote (the display's options leave it out there too)
     val tv = LocalCtScreen.current.tv
+    val context = LocalContext.current
     DockMenu("layers", "Overlays") { close ->
         if (onArrange != null && !tv) SmEntry("Arrange", icon = "layers") { close(); onArrange() }
         SmEntry("Options…", icon = "sliders") { close(); onOptions() }
+        // Web pages in the stream, as in OBS
+        SmEntry("Browser sources…", icon = "browser") { close(); LiveStream.openSettings(context, "sources") }
     }
 }
 

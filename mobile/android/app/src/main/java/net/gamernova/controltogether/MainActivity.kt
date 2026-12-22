@@ -1215,7 +1215,10 @@ class MainActivity : ComponentActivity() {
 
     /** The display steps back while something of the app's is in front of the game. */
     private fun syncAway() {
-        hud?.away(front || settingsOpen || friendsOpen || looks != null || pageUp || teachOpen || (secondOn && gameOnSecond))
+        val away = front || settingsOpen || friendsOpen || looks != null || pageUp || teachOpen || LiveStream.settingsPage != null || (secondOn && gameOnSecond)
+        hud?.away(away)
+        // The browser sources the player sees too, over it
+        LiveWebPages.over(findViewById(android.R.id.content), away)
     }
 
     /** The Controller shape chosen in Controller skins, while a controller is held; else the one held. */
@@ -1832,7 +1835,7 @@ class MainActivity : ComponentActivity() {
                     net.gamernova.controltogether.ui.ConsolePinScreen(c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, own.consolePin(id),
                         onSave = { own.setConsolePin(id, it); pinFor = null }, onClose = { pinFor = null })
                 }
-                androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond, keysWeb, clipsWeb, teachOpen) { syncAway() }
+                androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond, keysWeb, clipsWeb, teachOpen, session, consoleSession) { syncAway() }
                 // The controller on the screen: the display on the game picture keeps inside the middle it leaves free
                 val touchInsets = net.gamernova.controltogether.ui.TouchArea.insets
                 androidx.compose.runtime.LaunchedEffect(touchInsets, hud) { hud?.insets(touchInsets) }
@@ -1851,7 +1854,7 @@ class MainActivity : ComponentActivity() {
                     sendPad = { sendPad() },
                 )
                 val liveSettings = LiveStream.settingsPage
-                androidx.compose.runtime.LaunchedEffect(liveSettings) { if (liveSettings != null) hud?.away(true) else syncAway() }
+                androidx.compose.runtime.LaunchedEffect(liveSettings) { syncAway() }
                 // ---- end of Going live
                 // ---- The stream scenes' looks (LooksNotice.kt, LiveLooks.kt): this week's look's notice over the
                 // start screen only, never during a session, over another question, the intro or another page (nor
@@ -2034,6 +2037,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra("friends_check", false) == true) FriendsNotify.testCheck(this) // the tests' way in
         // The tests' way in: live to this address, and to this one with the upright picture
         if (intent != null) LiveStream.test(intent.getStringExtra("live_test"), intent.getStringExtra("live_test_upright"), intent.getIntExtra("live_seconds", 12))
+        intent?.getStringExtra("live_source")?.let { LiveStream.init(this); LiveWebPages.test(it) } // and a browser source in it
         // A friends' notification (FriendsNotify): Friends open at its chat, once
         intent?.getStringExtra(FriendsNotify.EXTRA_CHAT)?.let { chat ->
             intent.removeExtra(FriendsNotify.EXTRA_CHAT)
@@ -2263,6 +2267,7 @@ class MainActivity : ComponentActivity() {
         session?.close()
         displays.unregisterDisplayListener(displayListener)
         second?.dismiss()
+        LiveWebPages.left(findViewById(android.R.id.content))
         window.decorView.removeCallbacks(padAgain)
         if (padFx != 0L) {
             GuestNative.padfxFree(padFx)
@@ -2437,9 +2442,9 @@ class MainActivity : ComponentActivity() {
         val away = !inFront && !PlaySettings.background
         var held = if (away) PadState() else (if (several) padPlayers.states().firstOrNull()?.first ?: PadState() else pads.state) or touchPad or keyPad
         if (mousePress && !away) held = held.copy(buttons = held.buttons or Native.TOUCHPAD)
-        // The session's menu or its stop question in front: the controller moves around it (its menu buttons still
-        // close it), the game gets an idle controller meanwhile
-        val quiet = away || menuFront || stopAsk != null
+        // The session's menu, its stop question or going live's settings in front: the controller moves around it (its
+        // menu buttons still close it), the game gets an idle controller meanwhile
+        val quiet = away || gameBehind
         // The settings' extras between the controller and the game: the stream menu's buttons, the D-pad swiping on the touchpad
         var out = held
         val fx = padFx
@@ -2451,7 +2456,7 @@ class MainActivity : ComponentActivity() {
                 dpadFinger = finger
                 sendExtras()
             }
-            if (r[0] and GuestNative.PADFX_MENU != 0 && !settingsOpen && looks == null && !pageUp && stopAsk == null)
+            if (r[0] and GuestNative.PADFX_MENU != 0 && !settingsOpen && looks == null && !pageUp && stopAsk == null && !liveSettingsUp)
                 playAsks.menuToggle++
             // A swipe goes on by itself
             if (r[0] and GuestNative.PADFX_AGAIN != 0) window.decorView.postDelayed(padAgain, 10)
@@ -2588,7 +2593,7 @@ class MainActivity : ComponentActivity() {
             val raw = rawKeyMouse()
             // The menu or the stop question in front: the keys are its (the arrows move around it, a field is typed
             // into), as a controller's d-pad; one let go there is let go for the game too
-            val menu = menuFront || stopAsk != null
+            val menu = gameBehind
             if ((raw || keyMouse.keyboardOn) && (!menu || event.action == KeyEvent.ACTION_UP) && keyMouse.key(event, raw)) {
                 if (raw) sendRawKeyMouse() else refreshKeyPad()
                 if (!menu) {
@@ -2599,7 +2604,7 @@ class MainActivity : ComponentActivity() {
         }
         // 1 to 8 in a session, a key the keyboard does not play with (that was the game's, above): an emote of
         // the chosen pack, as the desktop's keys and the page's
-        if ((session != null || hostShare != null) && !friendsOpen && !menuFront && HidKeys.isKeyboard(event.device)
+        if ((session != null || hostShare != null) && !friendsOpen && !gameBehind && HidKeys.isKeyboard(event.device)
             && event.keyCode >= KeyEvent.KEYCODE_1 && event.keyCode <= KeyEvent.KEYCODE_8
             && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && !event.isShiftPressed) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -2616,9 +2621,9 @@ class MainActivity : ComponentActivity() {
             if (gameKey && pads.onKey(event)) {
                 notePadUse()
                 sendPad()
-                // The stream menu or the stop question open: the controller moves around it (A presses, B goes back),
-                // the game gets nothing (sendPad)
-                if (menuFront || stopAsk != null) return super.dispatchKeyEvent(event)
+                // The stream menu, the stop question or going live's settings open: the controller moves around it
+                // (A presses, B goes back), the game gets nothing (sendPad)
+                if (gameBehind) return super.dispatchKeyEvent(event)
                 return true
             }
         }
@@ -2648,7 +2653,7 @@ class MainActivity : ComponentActivity() {
         if ((session != null || consoleSession != null) && pads.onMotion(event)) {
             notePadUse()
             sendPad()
-            if (menuFront || stopAsk != null) return super.dispatchGenericMotionEvent(event) // a hat D-pad moves around the menu
+            if (gameBehind) return super.dispatchGenericMotionEvent(event) // a hat D-pad moves around the menu
             return true
         }
         return super.dispatchGenericMotionEvent(event)
@@ -2755,6 +2760,10 @@ class MainActivity : ComponentActivity() {
     private var inFront = true
     /** The session's menu (or a panel) is open over the game: the controller moves around it. */
     private var menuFront = false
+    /** Going live's settings are laid over everything (not one of Settings' pages). */
+    private val liveSettingsUp get() = LiveStream.settingsPage != null && !LiveStream.settingsEmbedded
+    /** Something the keys and the controller belong to is over the game: the menu, the stop question, going live's settings. */
+    private val gameBehind get() = menuFront || stopAsk != null || liveSettingsUp
     /** Closing the stream: the question while it is asked. */
     private var stopAsk by mutableStateOf<net.gamernova.controltogether.ui.StopAsk?>(null)
     /** Reconnect by itself with one's own console: what it waits for (null: nothing). */

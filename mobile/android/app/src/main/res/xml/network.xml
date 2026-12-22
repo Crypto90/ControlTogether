@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!--
+  Browser sources (LiveWebPage.kt): the player's own overlay may be an http:// page, on a computer at home for one. Android
+  asks this for web views too, and only for the whole app. The app's own requests go over https:// as before.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

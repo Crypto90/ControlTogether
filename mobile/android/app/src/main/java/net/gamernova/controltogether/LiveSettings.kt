@@ -59,6 +59,8 @@ object LiveSettings {
         "live/voices_level" to 100,
         "live/mic_level" to 100,
         "scenes/look" to "",
+        // The browser sources, as JSON text (LiveSources.kt); "" for none
+        "sources/list" to "",
     )
 
     /** Where the keys are kept, in the words of the desktop's settings page ("Kept in %1"). */
@@ -130,6 +132,17 @@ object LiveSettings {
         if (kept.isEmpty()) return LivePlaces.first(string(context, "live/service"), string(context, "live/server")).also { setPlaces(context, it) }
         val list = runCatching { JSONArray(kept) }.getOrNull() ?: return emptyList()
         return LivePlaces.read((0 until list.length()).mapNotNull { list.optJSONObject(it) }.map { o -> o.keys().asSequence().associateWith { o.opt(it) } })
+    }
+
+    /** The browser sources' list as LiveSources reads it. */
+    fun sources(kept: String): List<Any?> {
+        fun plain(v: Any?): Any? = when (v) {
+            is JSONObject -> v.keys().asSequence().associateWith { plain(v.opt(it)) }
+            is JSONArray -> (0 until v.length()).map { plain(v.opt(it)) }
+            JSONObject.NULL -> null
+            else -> v
+        }
+        return runCatching { JSONArray(kept) }.getOrNull()?.let { plain(it) as List<*> } ?: emptyList()
     }
 
     fun setPlaces(context: Context, places: List<LivePlace>) =

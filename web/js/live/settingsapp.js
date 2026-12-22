@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // The settings of going live in the phone, tablet and TV apps (livesettings.html): the desktop app's
-// six pages, Live streaming, Twitch, Stream scenes, Alerts, Twitch elements and Viewer actions
-// (gui/src/qml/settings/StreamingPage.qml, TwitchPage.qml, ScenesPage.qml, AlertsPage.qml,
-// TwitchElementsPage.qml, ViewerActionsPage.qml), with their titles, explaining lines and options,
+// seven pages, Live streaming, Twitch, Stream scenes, Browser sources, Alerts, Twitch elements and Viewer
+// actions (gui/src/qml/settings/StreamingPage.qml, TwitchPage.qml, ScenesPage.qml, BrowserSourcesPage.qml,
+// AlertsPage.qml, TwitchElementsPage.qml, ViewerActionsPage.qml), with their titles, explaining lines and options,
 // in the app's own pieces (js/setparts.js). The app keeps the settings and the secrets; the Twitch
 // login is made here. A Test shows the alert in a preview, drawn by the desktop's own OBS page, and
 // is heard here; the Twitch elements are arranged by dragging them on a 16:9 picture. What the app
@@ -13,6 +13,7 @@ import { http, on, pick, post } from './bridge.js';
 import { LiveSettings } from './store.js';
 import { KIND_NAMES, LiveAlerts } from './alerts.js';
 import { readPlaces } from './places.js';
+import { sourcePasted, sourceShot, sourcesPage as makeSourcesPage, sourcesTold, streamShot } from './sourcespage.js';
 import { pasteAnswered, streamingPage as makeStreamingPage } from './streamingpage.js';
 import { ELEMENTS, TwitchElements } from './elements.js';
 import { EVENT_NAMES, TwitchClient } from './twitch.js';
@@ -207,7 +208,11 @@ function testAlert(kind) {
 // ------------------------------------------------------------------ Live streaming (js/live/streamingpage.js)
 
 const streamingPage = () => makeStreamingPage({ values, set, post, bind, refresh, status: () => status, openPage, textField, choice, sliderOf, switchOf });
-on('pasted', (id, kind, note) => {
+on('pasted', (id, kind, note, text) => {
+  if (kind === 'source') {
+    sourcePasted(id, text);
+    return;
+  }
   pasteAnswered(id, kind, note);
   if (ready) refresh();
 });
@@ -370,6 +375,13 @@ function scenesPage() {
     parts: [once, stage.el, lookGroup, group('', [brandRow]), whileStreaming, music, texts],
   };
 }
+
+// ------------------------------------------------------------------ Browser sources (js/live/sourcespage.js)
+
+const sourcesPage = () => makeSourcesPage({ values, set, post, bind, refresh, status: () => status, textField, choice });
+on('sources', sourcesTold);
+on('sourceShot', sourceShot);
+on('streamShot', streamShot);
 
 // ------------------------------------------------------------------ Alerts
 
@@ -618,12 +630,13 @@ function actionsPage() {
 // ------------------------------------------------------------------ the pages
 
 const PAGES = [['streaming', 'Live streaming', streamingPage], ['twitch', 'Twitch', twitchPage], ['scenes', 'Stream scenes', scenesPage],
-  ['alerts', 'Alerts', alertsPage], ['elements', 'Twitch elements', elementsPage], ['actions', 'Viewer actions', actionsPage]];
+  ['sources', 'Browser sources', sourcesPage], ['alerts', 'Alerts', alertsPage], ['elements', 'Twitch elements', elementsPage], ['actions', 'Viewer actions', actionsPage]];
 const tabs = document.getElementById('tabs');
 const body = document.getElementById('body');
 const title = document.getElementById('title');
 const intro = document.getElementById('intro');
 let current = '';
+let leave = null;
 
 function openPage(id) {
   // #looks: Stream scenes at its Look (this week's look's notice, See it)
@@ -631,9 +644,11 @@ function openPage(id) {
   const page = PAGES.find((p) => p[0] === (toLooks ? 'scenes' : id)) || PAGES[0];
   current = page[0];
   refreshers = [];
+  if (leave) leave();
   previews.alerts = null;
   previews.twitch = null;
   const made = page[2]();
+  leave = made.leave || null;
   title.textContent = made.title;
   intro.textContent = made.text;
   body.replaceChildren(...made.parts);
@@ -664,7 +679,8 @@ document.getElementById('done').addEventListener('click', () => post({ type: 'cl
 window.addEventListener('keydown', (e) => {
   const dirs = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
   const dir = dirs[e.key];
-  if (!dir) return;
+  // A few choices side by side took it already (js/setparts.js)
+  if (!dir || e.defaultPrevented) return;
   const a = document.activeElement;
   if (a && a.tagName === 'INPUT' && (a.type === 'text' || a.type === 'password' || a.type === 'number') && (dir === 'left' || dir === 'right')) return;
   if (a && a.tagName === 'SELECT' && (dir === 'up' || dir === 'down')) return;

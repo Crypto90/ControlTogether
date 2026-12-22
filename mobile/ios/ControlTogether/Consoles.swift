@@ -1628,7 +1628,8 @@ struct ConsolePlayView: View {
             ControllerMenu(settings: model.settings, onControllers: { menu = false; model.openSettings(at: "controllers") },
                            onKeys: { menu = false; model.openKeys() })
             if model.hud != nil && model.hostShare != nil {
-                OverlaysMenu(onArrange: { menu = false; model.hud?.arrange() }, onOptions: { menu = false; model.hud?.options() })
+                OverlaysMenu(onArrange: { menu = false; model.hud?.arrange() }, onOptions: { menu = false; model.hud?.options() },
+                         onSources: { menu = false; LiveStream.shared.openSettings("sources") })
             }
         }
         LiveDockMenus()

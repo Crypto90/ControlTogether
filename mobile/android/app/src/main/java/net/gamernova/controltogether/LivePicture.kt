@@ -44,7 +44,8 @@ import kotlin.math.min
  * All of it is drawn on a screen of its own that nobody sees: a private virtual display (no screen
  * recording, no permission) of the stream's size, whose pictures go straight into the encoder's
  * input surface. On it, a presentation holds the game (a TextureView that LiveGame draws into), a
- * black cover while a scene covers the game, and the stream's page over both (transparent). A tick
+ * black cover while a scene covers the game, the stream's page over both (transparent), and over that
+ * the web pages (LiveWebPages) and then the alerts, with a page of their own then. A tick
  * of the stream's frame rate keeps pictures coming while nothing moves; the encoder repeats the last
  * one where the system draws nothing (in the background). A key frame every two seconds and whenever
  * the core asks; no B-frames.
@@ -73,6 +74,10 @@ class LivePicture internal constructor(
     private var cover: View? = null
     private var ticker: View? = null
     private var stageView: View? = null
+    private var alertsView: View? = null
+    /** Where its web pages are drawn; null before it started. */
+    var pages: LiveWebPages.PageBoard? = null
+        private set
     @Volatile private var running = false
     private var drain: Thread? = null
     /** Takes the screen's pictures while nobody streams them (rest()). */
@@ -110,6 +115,10 @@ class LivePicture internal constructor(
         source.remove(shape)
         stageView?.let { (it.parent as? ViewGroup)?.removeView(it) }
         stageView = null
+        alertsView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        alertsView = null
+        pages?.removeAllViews()
+        pages = null
         runCatching { presentation?.dismiss() }
         presentation = null
         runCatching { display?.release() }
@@ -179,8 +188,16 @@ class LivePicture internal constructor(
         val r = root ?: return
         if (view != null) {
             (view.parent as? ViewGroup)?.removeView(view)
-            r.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            r.addView(view, r.indexOfChild(pages), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
+    }
+
+    /** The alerts' own page over the web pages, or none: the stream's page draws them then. */
+    fun setAlerts(view: View?) {
+        alertsView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        alertsView = view
+        val r = root ?: return
+        if (view != null) r.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     /**
@@ -253,6 +270,9 @@ class LivePicture internal constructor(
             }
         }
         r.addView(tickView, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START))
+        val board = LiveWebPages.PageBoard(c)
+        r.addView(board, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        pages = board
         p.setContentView(r)
         p.show()
         presentation = p
@@ -260,6 +280,7 @@ class LivePicture internal constructor(
         cover = black
         ticker = tickView
         stageView?.let { setStage(it) }
+        alertsView?.let { setAlerts(it) }
     }
 
     private var lastTick = 0L

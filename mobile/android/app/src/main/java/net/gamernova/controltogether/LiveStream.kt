@@ -108,6 +108,8 @@ object LiveStream {
         if (::app.isInitialized) return
         app = context.applicationContext
         LiveSound.init(app)
+        LiveWebPages.onOver = ::alertsApart
+        LiveWebPages.init(app)
         LiveSettings.watch { settingsChanged() }
         main.post { loadPlaces() }
         // Leave me out of their streams (Voice & webcam, Keep.noStreams): the host says it too
@@ -146,6 +148,8 @@ object LiveStream {
     /** One of its pictures with its page. */
     private class Part(val picture: LivePicture) {
         var page: LivePage? = null
+        /** The alerts' own page, over its web pages. */
+        var alerts: LivePage? = null
         /** The page wants everybody's inputs. */
         var wants = false
         /** When its encoder last died. */
@@ -259,6 +263,8 @@ object LiveStream {
         applyMix()
         sendSession()
         sendStatus()
+        // This device's own screen shared has no game picture here
+        LiveWebPages.play(guest != null || console != null)
         // No session: no stream. A moment's grace, for the one that takes a lost one's place ("Join again")
         if (!hasSource && live) main.postDelayed(endTimer, 2000)
     }
@@ -395,8 +401,7 @@ object LiveStream {
      * is, both at once too ("any": TikTok gives both). What is wrong with it, "" for nothing.
      */
     fun paste(id: String, kind: String): String {
-        val board = app.getSystemService(android.content.ClipboardManager::class.java)
-        val got = runCatching { board.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString() }.getOrNull()?.trim() ?: ""
+        val got = copied()
         val place = places.firstOrNull { it.id == id } ?: return ""
         val note = when (kind) { "url" -> LivePlaces.urlNote(got); "any" -> LivePlaces.eitherNote(got); else -> LivePlaces.keyNote(got) }
         if (note.isNotEmpty()) return note
@@ -404,6 +409,11 @@ object LiveStream {
         if (kind != "key" && url.isNotEmpty()) LiveSettings.setPlaces(app, places.map { if (it.id == id) it.copy(server = url) else it })
         if (kind == "url" || key.isEmpty()) return ""
         return if (LiveSettings.saveSecret(app, place.keyName, key)) "" else "The key could not be saved, so it is kept only until the app quits."
+    }
+
+    private fun copied(): String {
+        val board = app.getSystemService(android.content.ClipboardManager::class.java)
+        return runCatching { board.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString() }.getOrNull()?.trim() ?: ""
     }
 
     // ------------------------------------------------------------------ going live
@@ -436,6 +446,7 @@ object LiveStream {
                 main.postDelayed({
                     val why = start()
                     android.util.Log.i("ControlTogether", if (why.isEmpty()) "live: the test started" else "live: the test did not start: $why")
+                    if (why.isEmpty() && seconds > 0) main.postDelayed({ measure() }, seconds * 1000L - 2000)
                     if (why.isEmpty() && seconds > 0) main.postDelayed({
                         android.util.Log.i("ControlTogether", "live: the test ends: ${String(LiveNative.stats())}")
                         stop()
@@ -444,6 +455,13 @@ object LiveStream {
             }
         }
         main.post(waitForSession)
+    }
+
+    /** The test: whether each page's stage (the display, scenes and alerts) is as large as its picture, to the log. */
+    private fun measure() {
+        for (p in parts.filterNotNull()) for (page in listOfNotNull(p.page, p.alerts))
+            page.js("{const r=document.getElementById('live').getBoundingClientRect();" +
+                "console.log('its stage is '+Math.round(r.right)+' x '+Math.round(r.bottom)+' in ${page.view.width} x ${page.view.height}')}", queue = false)
     }
 
     private fun begin(): String {
@@ -533,6 +551,7 @@ object LiveStream {
         part.died = now
         val why = if (again) p.wake() else "This device's video encoder (H.264) could not start."
         if (why != null) refuse(p.shape, why)
+        showPages()
     }
 
     /**
@@ -551,6 +570,28 @@ object LiveStream {
                 !used && part != null && LiveNative.uses(1 - shape) -> part.picture.rest()
             }
         }
+        showPages()
+    }
+
+    /** The pictures that go out, for the web pages on them: not the leading one's while its encoder is at rest. */
+    private fun showPages() = LiveWebPages.show(parts.filterNotNull().filter { it.picture.awake }.mapNotNull { p -> p.picture.pages?.let { p.picture.shape to it } }.toMap())
+
+    /** A picture has web pages now, or none any more: over them its alerts are drawn by a page of their own. */
+    private fun alertsApart(shape: Int, on: Boolean) {
+        val part = parts[shape] ?: return
+        part.alerts?.close()
+        part.alerts = null
+        part.picture.setAlerts(null)
+        if (!on) {
+            part.page?.call("alertsApart", "false")
+            return
+        }
+        val page = LivePage(part.picture.context, stage = true, upright = shape == LiveNative.UPRIGHT, alerts = true)
+        // From when it can draw them, its picture's own page leaves them out
+        page.onMessage = { if (it.optString("type") == "ready") part.page?.call("alertsApart", "true") }
+        page.onGone = { if (part.alerts === page && parts[shape] === part) alertsApart(shape, true) }
+        part.alerts = page
+        part.picture.setAlerts(page.view)
     }
 
     private fun newPage(part: Part) {
@@ -574,6 +615,7 @@ object LiveStream {
 
     private fun listStages() {
         stages = listOfNotNull(parts[lead]?.page, parts[1 - lead]?.page)
+        showPages()
     }
 
     private fun endPart(shape: Int) {
@@ -582,6 +624,7 @@ object LiveStream {
         listStages()
         part.picture.stop()
         part.page?.close()
+        part.alerts?.close()
         // Nothing follows any more
         if (shape != lead) parts[lead]?.page?.call("mirrorWanted", "false")
         applyWants()
@@ -601,13 +644,15 @@ object LiveStream {
     /** Ends what this side runs for the stream (the picture, its page, the sounds) and tells the session. */
     private fun teardown() {
         main.removeCallbacks(stillTick)
-        stages = emptyList()
-        for (shape in parts.indices) {
-            val part = parts[shape] ?: continue
-            parts[shape] = null
+        val ending = parts.filterNotNull()
+        parts.fill(null)
+        listStages()
+        for (part in ending) {
             part.picture.stop()
             part.page?.close()
+            part.alerts?.close()
         }
+        LiveWebPages.scene(false)
         gamePicture?.stop()
         gamePicture = null
         stage = null
@@ -711,7 +756,9 @@ object LiveStream {
                 part.page?.let(::catchUp)
                 // The leading page says what the following one draws, as long as there is one
                 if (parts[1 - lead]?.page?.ready == true) parts[lead]?.page?.call("mirrorWanted", "true")
+                if (part.alerts?.ready == true) part.page?.call("alertsApart", "true")
             }
+            "alerts-layer" -> part.alerts?.call("alertsLayer", JSONObject.quote(m.optString("data", "{}")), scriptOf(m.opt("at")))
             "want" -> {
                 part.wants = m.optBoolean("inputs")
                 applyWants()
@@ -736,6 +783,7 @@ object LiveStream {
                 sceneChosen = if (m.has("chosen")) m.optString("chosen") else sceneShown
                 covers = m.optBoolean("covers")
                 parts.forEach { it?.picture?.covered = covers }
+                LiveWebPages.scene(sceneShown != "game")
                 wantStills(m.optBoolean("wantsGamePicture"))
             }
             "alerts" -> alerts = m
@@ -773,10 +821,20 @@ object LiveStream {
             "paste" -> {
                 val id = m.optString("id")
                 val kind = m.optString("kind")
+                if (kind == "source") {
+                    // A web page's address: the settings judge it
+                    settingsPage?.call("pasted", JSONObject.quote(id), "\"source\"", "\"\"", JSONObject.quote(copied().take(4000)))
+                    return
+                }
                 val note = paste(id, kind)
                 settingsPage?.call("pasted", JSONObject.quote(id), JSONObject.quote(kind), JSONObject.quote(note))
             }
-            "ready" -> sendStatus()
+            "ready" -> {
+                sendStatus()
+                LiveWebPages.look(false) // it says when it shows them (again)
+            }
+            "sources-look" -> LiveWebPages.look(m.optBoolean("on"))
+            "source-reload" -> LiveWebPages.reload(m.optString("id"))
             "golive" -> start()
             "stoplive" -> stop()
             "close" -> closeSettings()
@@ -786,17 +844,18 @@ object LiveStream {
         }
     }
 
-    /** The live settings page (`context`: the activity, which the page's pickers and lists need). */
-    fun openSettings(context: Context) {
+    /** The live settings page, at one of its parts (its hash); `context`: the activity, which the page's pickers and lists need. */
+    fun openSettings(context: Context, hash: String = "") {
         init(context)
         if (settingsPage != null) return
-        val page = LivePage(context, stage = false)
+        val page = LivePage(context, stage = false, hash = hash)
         page.onMessage = { settingsMessage(it) }
         page.onGone = { if (settingsPage === page) closeSettings() }
         settingsPage = page
     }
 
     fun closeSettings() {
+        LiveWebPages.look(false)
         settingsPage?.close()
         settingsPage = null
         settingsEmbedded = false
@@ -807,9 +866,9 @@ object LiveStream {
         private set
 
     /**
-     * The settings page as a page of the app's Settings (Live streaming, Stream scenes, Twitch, Alerts,
-     * Viewer actions, Twitch elements): one for all six, its hash says which. One laid over everything
-     * gives way to it.
+     * The settings page as a page of the app's Settings (Live streaming, Stream scenes, Browser sources,
+     * Twitch, Alerts, Viewer actions, Twitch elements): one for all seven, its hash says which. One laid
+     * over everything gives way to it.
      */
     fun embeddedSettings(context: Context, hash: String): LivePage {
         settingsPage?.takeIf { settingsEmbedded }?.let { return it }

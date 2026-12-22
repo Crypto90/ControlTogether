@@ -241,8 +241,8 @@ listen on RTMPS itself; put a TLS front such as stunnel before the plain listene
 The Android and iOS apps (`mobile/`) go live the same way, from a friend's session, one's own
 console or game computer, and while hosting, with the desktop's settings, words and drawings:
 
-- **The pages:** `web/livesettings.html` holds all six settings pages (Live streaming, Twitch, Stream
-  scenes, Alerts, Twitch elements, Viewer actions); `web/live.html` is the stream's picture over the
+- **The pages:** `web/livesettings.html` holds all seven settings pages (Live streaming, Twitch, Stream
+  scenes, Browser sources, Alerts, Twitch elements, Viewer actions); `web/live.html` is the stream's picture over the
   game: the display as broadcast (`web/js/hud.js`), or for the upright picture
   `web/js/live/uprighthud.js` (`live.html?shape=upright`), the Twitch elements, the scene and the alerts,
   drawn by the desktop's own OBS pages (`gui/res/overlay`, copied into the apps when they are built).
@@ -252,6 +252,21 @@ console or game computer, and while hosting, with the desktop's settings, words 
   place has its shape, its key and its own connection, and one can join, stop or get another key
   while the others go on. **Go live** in the stream menu opens the panel with all of them, their
   previews (Wide, Upright; inside the panel, while live) and Stop all.
+- **Browser sources** (as "Browser sources" above, the same list): one web view of the system's for each
+  page, however many pictures show it, and only while one of them is drawn, between the stream's page
+  and the alerts, which have a page of their own then (`web/livealertslayer.html`). A frame in the
+  stream's page would not do: many sites refuse to be framed. The page is as wide as it was made for on
+  any screen (`web/js/live/pagephone.js`) and says it is a computer's browser. Its sound is taken by the
+  same `web/js/live/pagesound.js` into the core's mix (`ct_live_page()`), and played on the device where
+  you see it too (`ct_live_pages_here()`). It asks nobody anything (no permissions, dialogs, windows or
+  downloads) and reaches nothing of the app; it keeps its data apart from the app's (Android with a
+  System WebView of 2024 or newer, iOS 17; before that iOS keeps it until the app is closed). Sound
+  that a site does not give away, and the system's reading voice, stay silent, and the settings say so
+  at that page. A stream scene covers a page in the stream, not on your own screen, where the game goes
+  on. Not there: TikNova's overlays, which answer only on their own computer. Android: the web views are
+  on a small screen of their own that nobody sees; what a page draws becomes one picture on the graphics
+  chip that every place of it shows. iOS: the web view is on the first picture, a second one gets
+  pictures of it, up to 30 a second.
 - **The core** (`mobile/core/include/ctlive.h`, `src/ctlive.cpp`, `src/ctlive_rtmp.cpp`): the
   stream's sound mix on a steady clock and the sender (FLV over RTMP or RTMPS with OpenSSL, the
   desktop's reconnects and its way of leaving pictures out). The sessions hand it their picture and
@@ -260,11 +275,13 @@ console or game computer, and while hosting, with the desktop's settings, words 
 - **Android:** for each shape in use a private virtual display of the stream's size feeds an H.264
   encoder (MediaCodec): the game picture, decoded a second time once for both, the shape's live page
   over it; AAC with MediaCodec; the keys in the Android Keystore. `mobile/android/scripts/live-check.sh`
-  streams both pictures from the emulator to FFmpeg and checks and decodes what arrived (CI runs it).
+  streams both pictures from the emulator to FFmpeg and checks and decodes what arrived;
+  `sources-check.sh` runs it with a browser source on both, and looks for its colours and its tone in
+  each (CI runs it).
 - **iOS:** the game picture decoded a second time (VideoToolbox) once for both shapes, each shape's
   live page drawn over it at the stream's frame rate, H.264 with VideoToolbox, AAC with AudioToolbox;
   the keys in the keychain. `mobile/ios/scripts/live-check.sh` tries the places' rules and both
-  pictures on any Mac (CI runs it).
+  pictures on any Mac, `sources-check.sh` a browser source on both in the simulator (CI runs them).
   Going live while sharing this device's own screen is not possible there (that host runs in the
   broadcast extension).
 
