@@ -291,7 +291,8 @@ Guests need **no console and no account**. The invite contains the host's addres
 
 1. Choose what to share. A **PS5 or PS4** is registered once, as in any Remote Play app: your PSN account and the PIN from the console's Remote Play settings. **This computer** (a game, a window or a whole screen, also an Xbox through the Xbox app), a **capture device** and **Just talk** need nothing beforehand, and a **game computer** is paired once ([see above](#-a-game-computer-your-steam-deck-or-pc-as-the-console)).
 2. Press **Host…** on the start page. Everything about the session is set there, before it starts:
-   - **Private**, only friends you send your invite to, or **Public**, listed for everybody (see [Public rooms](#public-rooms)). A public room also gets a title, a language, and **who gets in**: **Ask to join** (you approve each player first), **Join as viewers** (they play once you allow it), or **Join and play** (no approval, they play right away).
+   - **Private**, only friends you send your invite to, or **Public**, listed for everybody (see [Public rooms](#public-rooms)). A public room also gets a title and a language.
+   - **Who gets in**: **Ask to join** (you approve each player first), **Join as viewers** (they play once you allow it), or **Join and play** (no approval, they play right away). Private sessions and public rooms each keep a choice of their own: a private one starts with **Join and play**, a public one with **Ask to join**. The stream menu changes it while you play.
    - How many friends, and **who controls**: **Together** (everybody's buttons count at the same time), **One at a time** (one player while the others rest), **Only me** (your friends watch), or, for a game on a computer, **Each their own controller** (your friends are players 2, 3 and 4).
    - Whether friends without the app may join from a web browser, and whether the last friend to leave may put the console to rest.
    - **I play on the TV** if you watch the console on the TV and the computer should only send your controller and feed the overlays. Friends still get picture and sound.
@@ -623,7 +624,7 @@ The IP addresses of the computers that ask it, like any web server. It cannot re
 It is the key to your session, so give it only to the people who should join. Everything between host and guests is encrypted with it, and **New invites…** under **Settings → Network & invites** makes old ones stop working.
 
 **Can strangers get into my session?**
-Only into a public room, and only as you set it up: with **Ask to join**, nobody sees or plays anything before you let them in. Your private invites never appear on the list; a public room has a key of its own, which is new for every public session. **Closed to newcomers** in the stream menu takes the room off the list.
+Only into a public room, or with an invite, a room code or a room link of yours that reached them, and only as you set it up: with **Ask to join** under **Who gets in** on the Host page, nobody sees or plays anything before you let them in. Choose that for a private session too when its link stands where everybody reads it. Your private invites never appear on the list; a public room has a key of its own, which is new for every public session. **Closed to newcomers** in the stream menu takes the room off the list.
 
 **Nothing shows on the game picture on Windows or Linux?**
 The display on the game picture needs the Vulkan renderer there, which is the default: **Settings → Picture → Renderer**.

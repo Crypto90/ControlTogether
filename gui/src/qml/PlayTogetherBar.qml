@@ -1110,10 +1110,10 @@ Rectangle {
                     }
                 }
 
-                // A public room open to newcomers: how they get in (the words of the room list)
+                // Open to newcomers: how they get in (the words of the room list)
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: panel.publicRoom && !panel.session.coplayLocked
+                    visible: panel.hosting && !panel.session.coplayLocked
                     spacing: 6
 
                     PanelLabel {
@@ -1124,8 +1124,13 @@ Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 36
                         model: [qsTr("Ask to join"), qsTr("Join as viewers"), qsTr("Join and play")]
-                        currentIndex: panel.publicRoom ? panel.session.coplayJoinPolicy : 0
-                        onActivated: (index) => panel.session.coplayJoinPolicy = index
+                        currentIndex: panel.hosting ? panel.session.coplayJoinPolicy : 0
+                        onActivated: (index) => {
+                            panel.session.coplayJoinPolicy = index;
+                            // Kept for the next private session, as on phones
+                            if (!panel.publicRoom)
+                                Chiaki.settings.coplayPrivateJoinPolicy = index;
+                        }
                         Accessible.name: qsTr("Who gets in")
                     }
                 }

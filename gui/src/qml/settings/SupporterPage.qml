@@ -147,7 +147,7 @@ C.SettingsPage {
                     : page.nameState === "yours" ? qsTr("Already yours.")
                     : page.nameState === "taken" ? qsTr("Somebody else has this name. Try another one.")
                     : page.nameState === "error" ? page.nameError
-                    : qsTr("3 to 24 of a–z, 0–9 and -, with capitals as you like them in your room's previews; the link itself is in small letters. Whoever has the link can join like with an invite; with Ask to join you let each one in.")
+                    : qsTr("3 to 24 of a–z, 0–9 and -, with capitals as you like them in your room's previews; the link itself is in small letters. Whoever has the link can join like with an invite; with Ask to join (Host page, Who gets in) you let each one in.")
             keywords: qsTr("room link name vanity address own permanent")
             textMinimum: 150
             enabled: page.valid

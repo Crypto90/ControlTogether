@@ -250,6 +250,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool coplayRoomPreview READ coplayRoomPreview WRITE setCoplayRoomPreview NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayRoomLanguage READ coplayRoomLanguage WRITE setCoplayRoomLanguage NOTIFY coplayChanged)
     Q_PROPERTY(int coplayJoinPolicy READ coplayJoinPolicy WRITE setCoplayJoinPolicy NOTIFY coplayChanged)
+    /** Who gets into a private session, apart from the public rooms' choice (coplayJoinPolicy). */
+    Q_PROPERTY(int coplayPrivateJoinPolicy READ coplayPrivateJoinPolicy WRITE setCoplayPrivateJoinPolicy NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayRoomsServer READ coplayRoomsServer WRITE setCoplayRoomsServer NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayRoomsDefault READ coplayRoomsDefault CONSTANT)
     Q_PROPERTY(bool coplayRoomsOn READ coplayRoomsOn NOTIFY coplayChanged)
@@ -1050,6 +1052,8 @@ public:
     void setCoplayRoomLanguage(const QString &lang);
     int coplayJoinPolicy() const;
     void setCoplayJoinPolicy(int policy);
+    int coplayPrivateJoinPolicy() const;
+    void setCoplayPrivateJoinPolicy(int policy);
     QString coplayRoomsServer() const;
     void setCoplayRoomsServer(const QString &server);
     QString coplayRoomsDefault() const;

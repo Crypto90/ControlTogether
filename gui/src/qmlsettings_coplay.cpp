@@ -1498,6 +1498,19 @@ void QmlSettings::setCoplayJoinPolicy(int policy)
     emit coplayChanged();
 }
 
+int QmlSettings::coplayPrivateJoinPolicy() const
+{
+    return settings->GetCoPlayPrivateJoinPolicy();
+}
+
+void QmlSettings::setCoplayPrivateJoinPolicy(int policy)
+{
+    if (policy == settings->GetCoPlayPrivateJoinPolicy())
+        return;
+    settings->SetCoPlayPrivateJoinPolicy(policy);
+    emit coplayChanged();
+}
+
 QString QmlSettings::coplayRoomsServer() const
 {
     return settings->GetCoPlayRoomsServer();

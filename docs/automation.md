@@ -111,7 +111,7 @@ The time left of a turn counts down without events: work it out from
 | Action | Body | What it does |
 |---|---|---|
 | `lock` | `{"locked": true}` | Nobody new gets in (who was in may come back) |
-| `join-policy` | `{"policy": "ask"}` | `ask`, `watch-first` or `open` |
+| `join-policy` | `{"policy": "ask"}` | Who gets in from now on, in a private session as in a public room: `ask`, `watch-first` or `open` |
 | `max-guests` | `{"count": 4}` | Room for 1 to 7 friends (a room of 8 with you), up to 15 with a relay (16) |
 | `new-invite` | | A new invite; the old ones stop working. Who is in stays and is handed the new one, so that they get back in by themselves (not viewers from the queue, and apps from before 1.4.6 cannot take it). Answers with `invites` |
 | `start-over` | | **End for everyone, new invite**: every guest is told the session has ended, the chat starts empty, only the new invite gets in. The game goes on. Answers with `invites` |

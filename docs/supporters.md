@@ -78,9 +78,11 @@ Whoever opens your room link while you host gets into your session as with your
 invite: in a web browser (the page looks up where it leads) or by pasting it into
 the app's **Join**. While you host nothing, it says so. Your app keeps it pointing
 at your session by itself, also after **New invite** or **End for everyone, new
-invite**. Anybody who has the link can join like with an invite; with **Ask to
-join** on the Host page you let each one in. One name at a time: taking another
-one frees the first. After your support ends, the link says so, and the name stays
+invite**. Anybody who has the link can join like with an invite: in a private
+session that is **Join and play** until you choose otherwise. With **Ask to join**
+under **Who gets in** on the Host page you let each one in, which is the choice for
+a link that stands on your stream or in a server's channel. One name at a time:
+taking another one frees the first. After your support ends, the link says so, and the name stays
 yours for 90 days.
 
 **Its preview.** Shared in a chat app that shows previews of links, the room link

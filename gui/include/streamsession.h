@@ -189,7 +189,7 @@ class SdeckHapticsWorker;
 		/** The game the console runs, as the host's discovery last saw it; may be empty. */
 		QString coplay_room_game;
 		QString coplay_room_title_id;
-		/** 0 the host lets each in, 1 everybody watches first, 2 everybody plays. */
+		/** Who gets in, for this kind of session (public or private): 0 the host lets each in, 1 everybody watches first, 2 everybody plays. */
 		int coplay_join_policy = 0;
 		QString coplay_rooms_server;
 		/** Let friends in who join from a web browser, and the page they open (empty: the built-in one). */

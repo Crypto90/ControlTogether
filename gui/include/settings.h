@@ -347,6 +347,9 @@ class Settings : public QObject
 		/** Who gets into a public room: 0 the host lets each in, 1 everybody watches first, 2 everybody plays. */
 		int GetCoPlayJoinPolicy() const			{ return qBound(0, settings.value("coplay/join_policy", 0).toInt(), 2); }
 		void SetCoPlayJoinPolicy(int p)			{ settings.setValue("coplay/join_policy", qBound(0, p, 2)); }
+		/** Who gets into a private session, whoever has the invite, the room code or the room link: the same numbers. */
+		int GetCoPlayPrivateJoinPolicy() const	{ return qBound(0, settings.value("coplay/private_join_policy", 2).toInt(), 2); }
+		void SetCoPlayPrivateJoinPolicy(int p)	{ settings.setValue("coplay/private_join_policy", qBound(0, p, 2)); }
 		/** The list of public rooms: empty is the built-in one, "off" none. */
 		QString GetCoPlayRoomsServer() const	{ return settings.value("coplay/rooms_server").toString(); }
 		void SetCoPlayRoomsServer(const QString &s)	{ settings.setValue("coplay/rooms_server", s); }

@@ -183,6 +183,7 @@ QtObject {
     property bool coplayRoomPreview: false
     property string coplayRoomLanguage: ""
     property int coplayJoinPolicy: 0
+    property int coplayPrivateJoinPolicy: 0
     property string coplayRoomsServer: ""
     property string coplayRoomsDefault: ""
     property bool coplayRoomsOn: false

@@ -62,6 +62,7 @@ BackendBase {
         coplayRoomLanguage: "en"
         coplayLanguages: [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["pt", "Português"], ["ja", "日本語"]]
         coplayJoinPolicy: 0
+        coplayPrivateJoinPolicy: 2
         coplayMaxGuests: 3
         coplayMixMode: 0
         coplayMeetOn: true

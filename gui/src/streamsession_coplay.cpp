@@ -778,14 +778,14 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	config.guests_may_sleep = connect_info.coplay_guests_may_sleep;
 	// A console that sleeps keeps the room where the host wants it, and the guests may wake it
 	config.guests_may_wake = connect_info.coplay_keep_room_asleep && !pc_source;
-	// Who gets in: everybody with the invite, unless the room is public
 	coplay->is_public = connect_info.coplay_public;
 	// Room codes live on the list of rooms, whether this session is listed or not
 	coplay->rooms_url = CoPlayRooms::UrlFromSetting(connect_info.coplay_rooms_server);
 	// Where the music player keeps its list
 	coplay->settings = connect_info.settings;
+	// Who gets in, of those with the invite: as the host chose for this kind of session
 	coplay->join_policy = std::clamp(connect_info.coplay_join_policy, 0, 2);
-	config.join_policy = coplay->is_public ? JoinPolicyFromSetting(coplay->join_policy) : coplay::JoinPolicy::Open;
+	config.join_policy = JoinPolicyFromSetting(coplay->join_policy);
 	callbacks.on_pending_changed = [this] {
 		QMetaObject::invokeMethod(this, [this] { CoPlayUpdatePending(); }, Qt::QueuedConnection);
 	};
@@ -1300,7 +1300,7 @@ int StreamSession::GetCoPlayJoinPolicy() const
 
 void StreamSession::SetCoPlayJoinPolicy(int policy)
 {
-	if(!coplay || !coplay->host || !coplay->is_public)
+	if(!coplay || !coplay->host)
 		return;
 	policy = std::clamp(policy, 0, 2);
 	if(policy == coplay->join_policy)
@@ -1493,7 +1493,9 @@ void StreamSession::CoPlayRemember(StreamSessionConnectInfo &next)
 	next.coplay_memory = std::make_shared<coplay::HostMemory>(coplay->host->Memory());
 	next.coplay_locked = coplay->locked;
 	next.coplay_max_guests = static_cast<int>(coplay->host->MaxGuests());
-	next.coplay_join_policy = coplay->join_policy;
+	// Who gets in goes with the kind of session, as the key does
+	if(next.coplay_public == coplay->is_public)
+		next.coplay_join_policy = coplay->join_policy;
 	next.coplay_mix_mode = coplay->mix_mode;
 }
 

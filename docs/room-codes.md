@@ -17,7 +17,8 @@ as the invite and is free for everybody.
   code, stay the same from session to session until you make a new one.
 - It **only works while you host**. When the session ends, the code is taken off the list.
 - In **streamer mode** the digits are hidden (`•••• •••• ••••`); **Copy** still copies them.
-- Who gets in is up to you as always: with **Ask to join** you let each one in.
+- Who gets in is up to you as always, private session or public room: with **Ask to join** under
+  **Who gets in** on the Host page you let each one in. A private session starts with **Join and play**.
 
 ## Joining
 
