@@ -211,6 +211,13 @@ function psrpt_meet_limits_dir(string $dir): ?string
     return is_dir($limits) || @mkdir($limits, 0700) || is_dir($limits) ? $limits : null;
 }
 
+/** An IPv4 address as it is, also where a listener for both families gives it as IPv6 ("::ffff:192.0.2.1"). */
+function psrpt_meet_plain_address(string $address): string
+{
+    $bytes = filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? (string) inet_pton($address) : '';
+    return strncmp($bytes, str_repeat("\0", 10) . "\xff\xff", 12) === 0 ? (string) inet_ntop(substr($bytes, 12)) : $address;
+}
+
 /**
  * Who asks: a keyed hash of the client's address that changes every day (the key is a random file in the
  * folder). Of an IPv6 address the first 64 bits, and as a second one the first 48. Empty when nobody can
@@ -225,8 +232,9 @@ function psrpt_meet_client(string $dir): array
         $list = explode(',', is_string($passed) ? $passed : '');
         $address = trim((string) end($list));
     }
+    $address = psrpt_meet_plain_address($address);
     if (filter_var($address, FILTER_VALIDATE_IP) === false) {
-        $address = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        $address = psrpt_meet_plain_address((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
         if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
             return [];
         }

@@ -106,6 +106,11 @@ check('a guest behind the same address gets in', strpos($answer, '|note ') !== f
 check('somebody elsewhere starts one', opened('198.51.100.4', 1) === 1);
 check('an IPv6 network counts as one', opened('2001:db8:1:2::1', 3) + opened('2001:db8:1:2:3::9', 5) === 5);
 $got = 0;
+for ($i = 1; $i < 10; $i++) {
+    $got += opened("::ffff:198.51.100.$i", 1);
+}
+check('IPv4 addresses written as IPv6 are one each', $got === 9 && opened('::ffff:203.0.113.7', 1) === 0, $got);
+$got = 0;
 for ($i = 3; $i < 10; $i++) {
     $got += opened("2001:db8:1:$i::1", 5);
 }

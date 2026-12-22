@@ -209,6 +209,9 @@ check('... which still count after a sync', ($open(7, '203.0.113.7')['code'] ?? 
 check('a streamer elsewhere opens one', ($open(10, '198.51.100.4')['ok'] ?? false) === true);
 $six = [$open(20, '2001:db8:1:2::1'), $open(21, '2001:db8:1:2::2'), $open(22, '2001:db8:1:2:3::4'), $open(23, '2001:db8:1:2:ffff::5')];
 check('an IPv6 network counts as one', array_map(fn($a) => $a['code'] ?? 'ok', $six) === ['ok', 'ok', 'ok', 'rate_limited'], $six);
+check('an IPv4 address written as IPv6 is the same one', ($open(25, '::ffff:203.0.113.7')['code'] ?? '') === 'rate_limited');
+check('... and each one of its own', ($open(24, '::ffff:192.0.2.1')['ok'] ?? false) === true);
+call($url, 'POST', ['v' => '1', 'action' => 'close', 'queue' => sprintf('%016x', 24), 'token' => str_repeat('d', 32)]);
 call($url, 'POST', ['v' => '1', 'action' => 'close', 'queue' => sprintf('%016x', 2), 'token' => str_repeat('d', 32)]);
 check('a closed one makes room for another', ($open(8, '203.0.113.7')['ok'] ?? false) === true);
 check('all of them taken by streamers that are here', ($open(30, '198.51.100.9')['ok'] ?? false) === true && ($open(31, '198.51.100.10')['code'] ?? '') === 'full');

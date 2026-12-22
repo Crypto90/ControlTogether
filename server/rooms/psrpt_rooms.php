@@ -230,6 +230,13 @@ function psrpt_rooms_origin_allowed(): bool
     return false;
 }
 
+/** An IPv4 address as it is, also where a listener for both families gives it as IPv6 ("::ffff:192.0.2.1"). */
+function psrpt_rooms_plain_address(string $address): string
+{
+    $bytes = filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? (string) inet_pton($address) : '';
+    return strncmp($bytes, str_repeat("\0", 10) . "\xff\xff", 12) === 0 ? (string) inet_ntop(substr($bytes, 12)) : $address;
+}
+
 /**
  * Who announces, for the limit per address: a keyed hash of the client's address that changes
  * every day (the key is a random file in the folder). IPv6 by its first 64 bits.
@@ -246,6 +253,7 @@ function psrpt_rooms_announcer(string $dir): string
     if (filter_var($address, FILTER_VALIDATE_IP) === false) {
         $address = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
     }
+    $address = psrpt_rooms_plain_address($address);
     if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
         $address = bin2hex(substr((string) inet_pton($address), 0, 8));
     }

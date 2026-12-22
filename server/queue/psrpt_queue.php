@@ -159,6 +159,13 @@ function psrpt_queue_text($value, int $most): ?string
     return psrpt_queue_plain($value);
 }
 
+/** An IPv4 address as it is, also where a listener for both families gives it as IPv6 ("::ffff:192.0.2.1"). */
+function psrpt_queue_plain_address(string $address): string
+{
+    $bytes = filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? (string) inet_pton($address) : '';
+    return strncmp($bytes, str_repeat("\0", 10) . "\xff\xff", 12) === 0 ? (string) inet_ntop(substr($bytes, 12)) : $address;
+}
+
 /** The client's address: the one a reverse proxy passes on, where it is named, else the connection's own. */
 function psrpt_queue_address(): string
 {
@@ -169,7 +176,7 @@ function psrpt_queue_address(): string
         $list = explode(',', is_string($passed) ? $passed : '');
         $address = trim((string) end($list));
     }
-    return filter_var($address, FILTER_VALIDATE_IP) === false ? (string) ($_SERVER['REMOTE_ADDR'] ?? '') : $address;
+    return psrpt_queue_plain_address(filter_var($address, FILTER_VALIDATE_IP) === false ? (string) ($_SERVER['REMOTE_ADDR'] ?? '') : $address);
 }
 
 /** A keyed hash of the client's address that changes every day, for the limits per address. */
