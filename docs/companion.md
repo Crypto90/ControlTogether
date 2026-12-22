@@ -13,7 +13,7 @@ whoever joined in a web browser: then the page of the session is "the app" for i
 1. **Settings → Companion** in the app shows a QR code (in a web browser: the button **Companion…** in the stream menu,
    and on the start page beside *Voice & webcam*). The phone's camera opens the page of its link,
    `https://play.controltogether.com/companion/#KEY?p=CODE`.
-2. The app asks: *Nico's tablet wants to connect*, and what it may do:
+2. The app asks: *“Mika’s tablet” wants to be a companion*, and what it may do:
    - **Everything**
    - **Stream and chat**: scenes, alerts, chats and the viewer queue; not who is in the room, nor the device
    - **Only look**

@@ -9552,16 +9552,16 @@ TEST(companion_pairs_once_and_comes_back_by_its_token)
 	CHECK(t.Said().empty());
 
 	// The right one waits for the word here, says nothing to the app before it, and works once
-	t.Hello(3, "code", code, "Nico's tablet");
+	t.Hello(3, "code", code, "Mika's tablet");
 	CHECK(t.Got(3) == S{"wait"});
 	t.Say(3, "{\"do\":\"end\"}");
 	CHECK(!t.c->Send(3, "{}"));
-	CHECK(t.Said() == S{"ask 3 Nico's tablet tablet"});
+	CHECK(t.Said() == S{"ask 3 Mika's tablet tablet"});
 	t.Hello(4, "code", code);
 	CHECK(t.Got(4) == S{"no\ncode"});
 	t.c->Allow(3, CompanionRights::Stream);
 	t.c->Allow(3, CompanionRights::Everything); // a second click counts for nothing
-	CHECK(t.Said() == (S{"devices 1", "open 3 Nico's tablet"}));
+	CHECK(t.Said() == (S{"devices 1", "open 3 Mika's tablet"}));
 	const CompanionDevice device = t.c->Devices()[0];
 	CHECK(device.rights == CompanionRights::Stream && device.kind == "tablet");
 	const std::string token = t.Token(3, device.id, "stream");
@@ -9583,7 +9583,7 @@ TEST(companion_pairs_once_and_comes_back_by_its_token)
 	CHECK(!t.c->Send(3, "{}"));
 	TestCompanion later({device});
 	later.Hello(9, "token", token);
-	CHECK(later.Said() == S{"open 9 Nico's tablet"});
+	CHECK(later.Said() == S{"open 9 Mika's tablet"});
 	later.Hello(10, "token", std::string(32, 'b'));
 	CHECK(later.Got(10) == S{"no\ntoken"});
 	later.Hello(12, "token", device.mark);

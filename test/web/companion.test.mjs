@@ -25,7 +25,7 @@ test('a message goes in pieces the channel carries, and comes back whole', () =>
 });
 
 test('the first message says who it is, a line each', () => {
-  assert.equal(hello({ code: 'abc', name: 'Nico\'s\ntablet', kind: 'tablet' }), 'hello\n1\ncode\nabc\nNico\'s tablet\ntablet');
+  assert.equal(hello({ code: 'abc', name: 'Mika\'s\ntablet', kind: 'tablet' }), 'hello\n1\ncode\nabc\nMika\'s tablet\ntablet');
   assert.equal(hello({ token: 't', code: 'abc', name: '', kind: 'phone' }), 'hello\n1\ntoken\nt\nCompanion\nphone');
 });
 

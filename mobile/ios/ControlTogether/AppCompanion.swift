@@ -606,7 +606,7 @@ final class AppCompanion: ObservableObject {
         case "live-stop": LiveStream.shared.stop(); return ""
         default: break
         }
-        let queue: QueueRunner
+        let queue: any QueueRunner
         if let guest { queue = guest } else if let host { queue = host } else { return "This session is not shared right now." }
         let slot = number("slot", -1)
         switch what {
