@@ -10,6 +10,7 @@ The section of a version becomes the "What's new" part of its release notes
 - **For everybody in the room.** It shows what you are: a host gets who wants in, who plays and for how long, and the invite. A guest gets the turn, the chat, emotes, their microphone and webcam. Who streams, host or guest, gets their stream: go live, scenes with the countdown, what goes out now, the viewers' chat with *Show it big*, alerts and the viewer queue. In the apps for computers, phones, tablets and TVs, and for friends who joined in a web browser (*Companion…* in the stream menu).
 - **Your own buttons.** The page *My buttons* is a board you fill yourself: a scene, an emote, a clip, *Round over*, the microphone.
 - **You say who may do what.** Each new device asks at the app and gets everything, only stream and chat, or only looking. The code works once, the connection goes straight from device to device and is encrypted, and a tap on *Forget* ends it. [How it works](docs/companion.md)
+- **Fixed: the start page on iPhones and Android phones in a new look's week.** The look's button took more room than the row had: on an iPhone the whole page ran off the screen, and on Android the buttons beside it had to give way. It has a row of its own now. An upright Android tablet shows the app's whole name again.
 
 ## 1.4.5
 

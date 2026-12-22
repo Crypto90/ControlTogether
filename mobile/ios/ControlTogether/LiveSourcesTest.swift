@@ -24,11 +24,15 @@ enum LiveSourcesTest {
         let until = Date() + 100
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
             look(.wide, x: 960, y: 540, w: 640, until) { look(.upright, x: 140, y: 1000, w: 800, until) {
-                if frames == 0 { tell("no sound came") } else {
-                    let pitch = Double(crossings) / 2 * Double(rate) / Double(frames)
-                    say(abs(pitch - 1000) < 10, String(format: "its tone: %.0f Hz in %.1f s of sound", pitch, Double(frames) / Double(rate)))
+                tell("the page: \(LiveWebPages.shared.states)")
+                // A page that has only just come has said little yet
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    if frames == 0 { tell("no sound came") } else {
+                        let pitch = Double(crossings) / 2 * Double(rate) / Double(frames)
+                        say(abs(pitch - 1000) < 10, String(format: "its tone: %.0f Hz in %.1f s of sound", pitch, Double(frames) / Double(rate)))
+                    }
+                    tell("the end")
                 }
-                tell("the end")
             } }
         }
     }
