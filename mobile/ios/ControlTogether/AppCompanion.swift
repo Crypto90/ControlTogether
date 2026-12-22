@@ -290,9 +290,9 @@ final class AppCompanion: ObservableObject {
     }
 
     private func look() {
-        guard let core, let model else { return }
+        guard let core, model != nil else { return }
         if hud != nil && hudOwned != owned { watchHud(true) }
-        let guest = guest, host = host, console = console
+        let guest = self.guest, host = self.host, console = self.console
         let chat = live["chat"] as? [String: Any]
         func or(_ value: Any?) -> Any { value ?? NSNull() }
         let parts: [String: Any] = [
@@ -331,7 +331,6 @@ final class AppCompanion: ObservableObject {
         }
         guard JSONSerialization.isValidJSONObject(o) else { return AppLog.warn("Companion: what is could not be written") }
         ct_companion_look(core, liveJson(o))
-        _ = model
     }
 
     private var kind: String { UIDevice.current.userInterfaceIdiom == .pad ? "tablet" : "phone" }
@@ -580,7 +579,7 @@ final class AppCompanion: ObservableObject {
         case "volume": volume(id, max(0, min(100, number("value")))); return ""
         default: break
         }
-        let guest = guest, host = host, console = console
+        let guest = self.guest, host = self.host, console = self.console
         guard guest != nil || host != nil || console != nil else { return Self.noSession }
         switch what {
         case "clip":
