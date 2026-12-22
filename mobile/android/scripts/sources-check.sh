@@ -6,11 +6,14 @@
 # must be where the page lies, and its tone as high and as loud as the page makes it, for as long as the emulator made
 # it: without a graphics card it may have no time for some of its sound. The stream's own pages over and under it (the
 # display and scenes, the alerts) must be exactly as large as their picture, also the one of 1280 x 720.
+# Six web pages, a second decoder and two encoders start as the stream does: on GitHub's machine the pages were in the
+# picture twelve seconds later (2026-12-22). So it goes on for 45 seconds, and its last 15 are looked at.
 # The page comes from the emulator's own localhost (adb reverse), so that its sound is taken beside its scripts as an
 # https:// page's is; from another machine's http:// a browser allows that to none (web/js/live/pagesound.js, byScript()).
 #
-#   bash mobile/android/scripts/sources-check.sh [seconds]    as live-check.sh; adds to its report
+#   bash mobile/android/scripts/sources-check.sh [seconds]    as live-check.sh, 45 without it; adds to its report
 set -u
+seconds=${1:-45}
 app=net.gamernova.controltogether
 report=dist/android-live-check.txt
 mkdir -p dist
@@ -28,11 +31,11 @@ adb shell setprop debug.controltogether.tests 0
   done
   adb shell am start -n $app/.MainActivity --es live_source http://localhost:19400/source-page.html > /dev/null
 ) &
-after_door=12 bash mobile/android/scripts/live-check.sh "$@"
+after_door=12 bash mobile/android/scripts/live-check.sh "$seconds"
 bad=$?
-python3 - "${1:-15}" <<'EOF' | tee -a "$report"
+python3 - <<'EOF' | tee -a "$report"
 import array, math, re, subprocess, sys
-at = float(sys.argv[1]) * 2 / 3
+last = 15  # Looked at: so many seconds before the stream's end
 bad = False
 
 def say(ok, words):
@@ -43,17 +46,18 @@ def say(ok, words):
 def ffmpeg(*args):
     return subprocess.run(["ffmpeg", "-v", "error", *args], capture_output=True).stdout
 
-# How much of the time while live the emulator made the page's sound (source-page.html says it twice a second)
+# How much of the time looked at the emulator made the page's sound (source-page.html says it twice a second)
 clock = lambda words: [int(h) * 3600 + int(m) * 60 + float(s) for h, m, s in re.findall(r" (\d+):(\d+):(\d+\.\d+) .*" + words, open("dist/android-live-check.txt").read())]
 live = clock("live: the test started")[-1:] + clock("live: the test ends")[-1:]
 said = [(float(at), float(sound)) for sound, at in re.findall(r"GET /made\?sound=([\d.]+)&clock=([\d.]+) ", open("dist/android-live-page.txt").read())]
-said = [s for s in said if len(live) == 2 and live[0] <= s[0] <= live[1]]
+said = [s for s in said if len(live) == 2 and max(live[0], live[1] - last) <= s[0] <= live[1]]
 made = (said[-1][1] - said[0][1]) / (said[-1][0] - said[0][0]) if len(said) > 1 else 0
 say(made > 0.1, f"the emulator made its sound for {100 * made:.0f} % of the time ({len(said)} times said)")
 
 for name, width, height, unit, x, y, across in (("wide", 1280, 720, 1280 / 1920, 960, 540, 640), ("upright", 1080, 1920, 1, 140, 1000, 800)):
     file = f"dist/android-live-{name}.flv"
-    frame = ffmpeg("-ss", str(at), "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+    pcm = array.array("h", ffmpeg("-i", file, "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"))
+    frame = ffmpeg("-ss", str(max(0, len(pcm) / 48000 - 4)), "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
     if len(frame) != width * height * 3:
         say(False, f"no {name} picture")
         continue
@@ -68,21 +72,18 @@ for name, width, height, unit, x, y, across in (("wide", 1280, 720, 1280 / 1920,
     say(near(red, (255, 0, 0)) and near(green, (0, 255, 0)) and near(white, (255, 255, 255)) and not near(clear, (255, 0, 0)) and not near(clear, (0, 255, 0)),
         f"in the {name} picture {red} {green} {white}, clear {clear}")
 
-    # In hundredths of a second, from the tone's first to the stream's last
-    pcm = array.array("h", ffmpeg("-i", file, "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"))
+    # In hundredths of a second
+    begins = max(0, len(pcm) // 480 - 100 * last)
 
     def level(start, length, hz):
         c = sum(pcm[start + i] * math.cos(2 * math.pi * hz * i / 48000) for i in range(length))
         s = sum(pcm[start + i] * math.sin(2 * math.pi * hz * i / 48000) for i in range(length))
         return 2 * math.hypot(c, s) / length / 32768
 
-    levels = [level(i, 480, 1000) for i in range(0, len(pcm) - 479, 480)]
-    while levels and levels[0] < 0.05:
-        levels.pop(0)
-    begins = len(pcm) // 480 - len(levels)
+    levels = [level(i, 480, 1000) for i in range(begins * 480, len(pcm) - 479, 480)]
     right = [0.2 < l < 0.3 for l in levels]
     share = sum(right) / max(1, len(right))
-    say(sum(right) >= 100 and share > 0.75 * made, f"in the {name} one its tone for {100 * share:.0f} % of {len(right) / 100:.1f} seconds, the emulator made it for {100 * made:.0f} % of them")
+    say(sum(right) >= 100 and share > 0.75 * made, f"in the {name} one its tone for {100 * share:.0f} % of the last {len(right) / 100:.1f} seconds, the emulator made it for {100 * made:.0f} % of them")
     say(sum(l >= 0.3 for l in levels) <= 0.02 * len(levels), f"in the {name} one never louder than it is: {sum(l >= 0.3 for l in levels) / 100} seconds")
     # Whole tenths of it: 1000 Hz, neither lower nor higher
     whole = [(begins + i) * 480 for i in range(0, len(right) - 9, 10) if all(right[i:i + 10])]
