@@ -78,7 +78,7 @@ QString CompanionJpeg(const QImage &image, int width, int quality)
 	return QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(bytes.toBase64());
 }
 
-AppCompanion::AppCompanion(const struct App &a, QObject *parent)
+AppCompanion::AppCompanion(const Uses &a, QObject *parent)
 	: QObject(parent)
 	, app(a)
 {
@@ -574,8 +574,11 @@ QJsonValue AppCompanion::ChatPart() const
 	const bool comes = std::any_of(platforms.begin(), platforms.end(), [](const QVariant &p) { return Str(p.toMap(), "state") != QLatin1String("off"); });
 	if(!session || (!comes && counts.value(QStringLiteral("all")).toInt() == 0))
 		return QJsonValue::Null;
+	// To send a viewer the way into the line
+	const QVariantMap queue = session->GetCoPlayQueue();
+	const QString link = Queue() && queue.value(QStringLiteral("on")).toBool() ? Str(queue, "link") : QString();
 	return QJsonObject { { QStringLiteral("counts"), QJsonObject::fromVariantMap(counts) }, { QStringLiteral("big"), Str(app.chat->big(), "key") },
-		{ QStringLiteral("problem"), app.chat->problem() },
+		{ QStringLiteral("problem"), app.chat->problem() }, { QStringLiteral("link"), link },
 		{ QStringLiteral("platforms"), Copy(platforms, { QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("state"), QStringLiteral("writes") }) } };
 }
 
@@ -897,7 +900,10 @@ QString AppCompanion::Do(const QString &what, const QJsonObject &with)
 	if(what == QLatin1String("music"))
 	{
 		const QString press = with.value(QLatin1String("what")).toString();
-		if(!Hosts() && press != QLatin1String("play"))
+		// A guest's press is a wish: the host's app answers it, as in the music window
+		if(!Hosts() && press == QLatin1String("play"))
+			session->coplayMusicChoose(with.value(QLatin1String("index")).toInt(), false);
+		else if(!Hosts())
 			session->coplayMusicPress(press);
 		else if(press == QLatin1String("toggle"))
 			session->coplayMusicToggle();

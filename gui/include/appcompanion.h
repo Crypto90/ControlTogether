@@ -33,7 +33,8 @@ class AppCompanion : public QObject, public CompanionTarget
 	Q_PROPERTY(bool scenesWanted READ scenesWanted NOTIFY scenesWantedChanged)
 
 	public:
-		struct App
+		/** What it shows and works. */
+		struct Uses
 		{
 			QmlSettings *settings = nullptr;
 			QmlMainWindow *window = nullptr;
@@ -49,7 +50,7 @@ class AppCompanion : public QObject, public CompanionTarget
 			std::function<void(bool sleep)> stop;
 		};
 
-		explicit AppCompanion(const App &app, QObject *parent = nullptr);
+		explicit AppCompanion(const Uses &app, QObject *parent = nullptr);
 		~AppCompanion() override;
 
 		void SetSession(StreamSession *session);
@@ -97,7 +98,7 @@ class AppCompanion : public QObject, public CompanionTarget
 		QString Do(const QString &what, const QJsonObject &with);
 		void WatchShots();
 
-		struct App app;
+		Uses app;
 		QPointer<StreamSession> session;
 		SessionAutomation automation;
 		bool shots_wanted = false;

@@ -31,6 +31,7 @@ Window {
         voice: { title: qsTr("Voice & webcam"), file: "settings/VoicePage.qml" },
         keyboard: { title: qsTr("Keyboard & mouse"), file: "settings/KeyboardPage.qml" },
         controllers: { title: qsTr("Controllers"), file: "settings/ControllersPage.qml" },
+        companion: { title: qsTr("Companion"), file: "settings/CompanionPage.qml" },
         friends: { title: qsTr("Friends & chats"), file: "settings/FriendsPage.qml" },
         // A friend's gift: where it is worn
         skins: { title: qsTr("Controller skins"), file: "settings/SkinsPage.qml" },

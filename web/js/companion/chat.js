@@ -62,7 +62,7 @@ export function roomChat(app) {
     draw() {
       const lines = app.get('roomchat') || [];
       const end = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-      rows(list, lines, (m) => String(m.seq), (m) => {
+      rows(list, lines, (m) => m.key, (m) => {
         const line = el('p', 'c-line');
         const who = el('b', '', m.name);
         const words = el('span');

@@ -226,15 +226,15 @@ export class CompanionApp {
   }
 
   /** Ends the session, or leaves it: on top where there is room, on a phone under More, away from the thumb. */
-  endButton(cls) {
+  endButton(cls, what = 'end', name = '') {
     const b = button(`c-button bad ${cls}`, '');
-    const words = el('span', '', 'End session');
+    const words = el('span', '', name || 'End session');
     b.append(words);
-    sure(b, words, 'Really end it?', () => this.do('end', {}, 'The session has ended'));
+    sure(b, words, 'Really end it?', () => this.do(what, {}, 'The session has ended'));
     b.draw = () => {
       const s = this.get('session');
-      b.hidden = !s || !this.can('end');
-      const calm = s && s.role === 'guest' ? 'Leave' : 'End session';
+      b.hidden = !s || !this.can(what);
+      const calm = name || (s && s.role === 'guest' ? 'Leave' : 'End session');
       if (words.textContent === b.calmWords) say(words, calm);
       b.calmWords = calm;
     };
@@ -365,7 +365,8 @@ export class CompanionApp {
       this.changed();
     });
     const end = this.endButton('tall-text');
-    root.append(list, end, me, away);
+    const sleep = this.endButton('tall-text', 'end-sleep', 'End, and the console sleeps');
+    root.append(list, end, sleep, me, away);
     return {
       root,
       draw: (pages) => {
@@ -375,6 +376,7 @@ export class CompanionApp {
           return { root: b };
         }, () => {});
         end.draw();
+        sleep.draw();
         say(me, `This ${this.device.kind === 'computer' ? 'window' : this.device.kind} may: ${ROLES[this.rights] || this.rights}. The app under Settings › Companion changes that.`);
       },
     };

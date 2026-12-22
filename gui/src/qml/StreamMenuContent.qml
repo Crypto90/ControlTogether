@@ -1162,6 +1162,13 @@ FocusScope {
                             text: qsTr("Keyboard & mouse…")
                             onTriggered: streamMenu.keysSettingsRequested()
                         }
+
+                        // A phone or tablet beside the game that does what this menu does
+                        PlayTogetherBar.MenuEntry {
+                            iconName: "tablet"
+                            text: qsTr("Companion on a phone or tablet…")
+                            onTriggered: streamMenu.streamPageRequested("companion")
+                        }
                     }
                 }
 

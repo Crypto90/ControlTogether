@@ -5,7 +5,7 @@
 
 import { button, el } from '../dom.js';
 import { icon } from '../menu.js';
-import { big, choices, clock, face, group, loudness, rows, say, sure, toggle } from './parts.js';
+import { big, choices, clock, face, group, groups, loudness, rows, say, sure, toggle } from './parts.js';
 
 const LENGTHS = [[0, 'No clock'], [5, '5 min'], [8, '8 min'], [10, '10 min'], [15, '15 min'], [30, '30 min']];
 
@@ -128,8 +128,8 @@ export const overlays = {
     const left = el('div', 'c-column');
     const right = el('div', 'c-column');
     const shown = group('On the stream', 'Off here is off for the viewers at once');
-    const list = el('div', 'c-switches');
-    shown.root.append(list);
+    const lists = el('div', 'c-packs');
+    shown.root.append(lists);
     left.append(shown.root);
 
     const alerts = group('Alerts', '');
@@ -156,11 +156,23 @@ export const overlays = {
       draw() {
         const all = app.get('overlays') || [];
         shown.root.hidden = !all.length;
-        rows(list, all, (o) => o.id, (o) => toggle('', '', (on) => app.do('overlay', { id: o.id, on })), (t, o) => {
-          say(t.title, o.name);
-          say(t.sub, o.sub || '');
-          t.set(!!o.on);
-          t.root.disabled = !app.can('overlay');
+        const kinds_ = groups(all, (o) => o.group, (o) => o.group);
+        rows(lists, kinds_, (g) => g.id, () => {
+          const box = el('div');
+          const name = el('h3', 'c-sub');
+          const list = el('div', 'c-switches');
+          box.append(name, list);
+          return { root: box, name, list };
+        }, (box, g) => {
+          say(box.name, g.name);
+          box.name.hidden = kinds_.length < 2;
+          rows(box.list, g.items, (o) => o.id, (o) => toggle('', '', (on) => app.do('overlay', { id: o.id, on })), (t, o) => {
+            say(t.title, o.name);
+            const sub_ = o.sub && o.sub !== g.name ? o.sub : '';
+            say(t.sub, sub_);
+            t.set(!!o.on);
+            t.root.disabled = !app.can('overlay');
+          });
         });
         const a = app.get('alerts');
         alerts.root.hidden = test.root.hidden = !a;
@@ -427,7 +439,7 @@ export function pressable(app) {
   const r = app.get('room');
   if (r && app.can('next-turn') && r.control && r.control.policy === 'turns') add('next-turn', 'gamepad', 'Room', 'Next turn', () => app.do('next-turn'));
   if (r && app.can('lock')) add('lock', 'lock', 'Room', r.locked ? 'Closed' : 'Nobody new', () => app.do('lock', { locked: !r.locked }), !!r.locked);
-  for (const e of app.get('emotes') || []) add(`emote:${e.pack}:${e.index}`, 'heart', 'Emote', e.name, () => app.do('emote', { pack: e.pack, index: e.index }), false, e.pic || '');
+  if (app.can('emote')) for (const e of app.get('emotes') || []) add(`emote:${e.pack}:${e.index}`, 'heart', 'Emote', e.name, () => app.do('emote', { pack: e.pack, index: e.index }), false, app.get(`emote.${e.pack}.${e.index}`) || '');
   const m = app.get('music');
   if (m && m.mayPlay && app.can('music')) {
     add('music:toggle', m.playing ? 'pause' : 'play', 'Music', m.playing ? 'Pause' : 'Play', () => app.do('music', { what: 'toggle' }));

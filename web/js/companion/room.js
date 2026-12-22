@@ -4,7 +4,7 @@
 
 import { button, el } from '../dom.js';
 import { icon } from '../menu.js';
-import { choices, face, group, loudness, rows, say, sure, toggle } from './parts.js';
+import { choices, face, group, rows, say, sure, toggle } from './parts.js';
 import { doors } from './live.js';
 
 const MODES = [['together', 'Together', 'Every controller at once'], ['one-at-a-time', 'One at a time', 'One plays, the others watch'],
@@ -44,7 +44,7 @@ function person(app, p) {
   const play = toggle('May play', 'Off: only watches', (on) => app.do('can-play', { slot: p.slot, allowed: on }));
   const silenced = toggle('Microphone', 'Off: nobody hears them', (on) => app.do('silence', { slot: p.slot, on: !on }));
   const cam = toggle('Webcam', 'Off: nobody sees them', (on) => app.do('cam-block', { slot: p.slot, on: !on }));
-  const loud = loudness('How loud I hear them', (v) => app.do('friend-volume', { slot: p.slot, value: v }));
+  const heard = toggle('I hear them', 'Off: silent for you, the others still hear them', (on) => app.do('hear', { slot: p.slot, on }));
   const kick = button('c-button', '');
   const kickWords = el('span', '', 'Remove');
   kick.append(kickWords);
@@ -55,7 +55,7 @@ function person(app, p) {
   sure(block, blockWords, 'Block for good?', () => app.do('kick', { slot: p.slot, block: true }, `${p.name} is blocked`));
   const out = el('div', 'c-row');
   out.append(kick, block);
-  const parts = [give, play.root, silenced.root, cam.root, loud.root, out];
+  const parts = [give, play.root, silenced.root, cam.root, heard.root, out];
   root.append(head, more);
 
   return {
@@ -74,12 +74,12 @@ function person(app, p) {
       play.root.hidden = !app.can('can-play') || q.host;
       silenced.root.hidden = !app.can('silence') || q.host;
       cam.root.hidden = !app.can('cam-block') || q.host;
-      loud.root.hidden = !app.can('friend-volume') || me || q.volume === undefined;
+      heard.root.hidden = !app.can('hear') || me;
       out.hidden = !app.can('kick') || q.host;
       play.set(q.canPlay !== false);
       silenced.set(!q.silenced);
       cam.set(!q.camBlocked);
-      if (q.volume !== undefined) loud.set(q.volume);
+      heard.set(!q.mutedHere);
       // What does not apply to this one is not in the opened part at all
       const wanted = parts.filter((e) => !e.hidden);
       if (wanted.length !== more.childElementCount || wanted.some((e, i) => more.children[i] !== e)) more.replaceChildren(...wanted);

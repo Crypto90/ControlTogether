@@ -15,6 +15,7 @@
 #include "appcompanion.h"
 #include "clips.h"
 #include "companionhost.h"
+#include "coplaymeet.h"
 #include "livepreview.h"
 #ifdef CHIAKI_HAVE_WEBVIEW2
 #include "webpageview.h"
@@ -750,7 +751,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     applyAutomation();
     // Phones, tablets and other windows beside the app (docs/companion.md)
     {
-        AppCompanion::App a;
+        AppCompanion::Uses a;
         a.settings = settings_qml;
         a.window = window;
         a.live = live_controller;

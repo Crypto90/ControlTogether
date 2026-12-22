@@ -47,6 +47,17 @@ export function group(title, sub = '', cls = '') {
   return { root, head, title: h, sub: soft };
 }
 
+/** A list in groups, in the order they come: [{id, name, items}]. */
+export function groups(items, idOf, nameOf) {
+  const all = new Map();
+  for (const item of items) {
+    const id = idOf(item) || '';
+    if (!all.has(id)) all.set(id, { id, name: nameOf(item) || '', items: [] });
+    all.get(id).items.push(item);
+  }
+  return [...all.values()];
+}
+
 /** A big button: an icon and words. */
 export function big(name, text, onClick, cls = '') {
   const b = button(`c-big ${cls}`.trim(), '', onClick);

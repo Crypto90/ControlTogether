@@ -5,7 +5,7 @@
 
 import { button, el } from '../dom.js';
 import { icon } from '../menu.js';
-import { big, group, reicon, rows, say } from './parts.js';
+import { big, group, groups, reicon, rows, say } from './parts.js';
 import { doors } from './live.js';
 import { pressable } from './more.js';
 import { people } from './room.js';
@@ -14,7 +14,8 @@ export const play = {
   id: 'play',
   name: 'Play',
   icon: 'gamepad',
-  parts: ['room', 'session', 'emotes', 'clips', 'app'],
+  parts: ['room', 'session', 'emotes', 'emote.', 'clips', 'app'],
+  sees: ['emotes'],
   shown: (app) => !!app.get('session') && !app.get('live'),
 
   make(app) {
@@ -26,11 +27,10 @@ export const play = {
     const mic = big('mic', 'Mic on', () => app.flipMic());
     const cam = big('camera', 'Webcam off', () => app.do('camera', { on: !app.get('session').camera.on }));
     const clip = big('clip', 'Save clip', () => app.do('clip', {}, 'Clip saved'), 'go');
-    const ask = big('gamepad', 'Ask to play', () => app.do('ask-turn', {}, 'The host was asked'));
-    mine.append(mic, cam, clip, ask);
+    mine.append(mic, cam, clip);
     const emotes = group('Emotes', 'Everybody in the room sees them');
-    const grid = el('div', 'c-emotes');
-    emotes.root.append(grid);
+    const packs = el('div', 'c-packs');
+    emotes.root.append(packs);
     left.append(turn.root, mine, emotes.root);
     const here = group('In the room', '');
     const who = people(app);
@@ -53,19 +53,30 @@ export const play = {
         if (!cam.hidden) say(cam.words, s.camera.on ? 'Webcam on' : 'Webcam off');
         const c = app.get('clips');
         clip.hidden = !c || !c.wanted || !app.can('clip');
-        ask.hidden = !app.can('ask-turn') || !s.mayAsk;
         const list = app.get('emotes') || [];
         emotes.root.hidden = !list.length || !app.can('emote');
-        rows(grid, list, (e) => `${e.pack}:${e.index}`, (e) => {
-          const b = button('c-emote', '', () => app.do('emote', { pack: e.pack, index: e.index }));
-          const picture = el('img');
-          picture.alt = '';
-          const name = el('small', '', e.name);
-          b.append(picture, name);
-          return { root: b, picture };
-        }, (row, e) => {
-          row.picture.hidden = !e.pic;
-          if (e.pic && row.picture.src !== e.pic) row.picture.src = e.pic;
+        // The packs one below the other, each with its name where there is more than one
+        const all = groups(list, (e) => e.pack, (e) => e.packName);
+        rows(packs, all, (p) => p.id, () => {
+          const box = el('div');
+          const name = el('h3', 'c-sub');
+          const grid = el('div', 'c-emotes');
+          box.append(name, grid);
+          return { root: box, name, grid };
+        }, (box, p) => {
+          say(box.name, p.name);
+          box.name.hidden = all.length < 2;
+          rows(box.grid, p.items, (e) => String(e.index), (e) => {
+            const b = button('c-emote', '', () => app.do('emote', { pack: e.pack, index: e.index }));
+            const picture = el('img');
+            picture.alt = '';
+            b.append(picture, el('small', '', e.name));
+            return { root: b, picture };
+          }, (row, e) => {
+            const pic = app.get(`emote.${e.pack}.${e.index}`) || '';
+            row.picture.hidden = !pic;
+            if (pic && row.picture.src !== pic) row.picture.src = pic;
+          });
         });
         here.root.hidden = !app.get('room');
         who.draw();
@@ -111,8 +122,8 @@ export const buttons = {
   name: 'My buttons',
   short: 'Buttons',
   icon: 'deck',
-  parts: ['live', 'clips', 'session', 'queue', 'alerts', 'room', 'emotes', 'music', 'overlays', 'app', 'scene.'],
-  sees: ['scenes'],
+  parts: ['live', 'clips', 'session', 'queue', 'alerts', 'room', 'emotes', 'music', 'overlays', 'app', 'scene.', 'emote.'],
+  sees: ['scenes', 'emotes'],
   shown: (app) => !!app.get('app') && pressable(app).length > 0,
 
   make(app) {
