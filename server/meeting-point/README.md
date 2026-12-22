@@ -85,15 +85,15 @@ nobody else has:
 - While a fresh note of a host with a token is here, no other host's note is taken
   in that room. The others are told `taken 1`, and learn nothing of the guests who
   want to join. The app says so to its host, who can make a new invite.
-- The room is kept for that host for ten minutes after its last note
-  (`PSRPT_MEET_OWNER_TTL`, 600 seconds), so that a short outage of its line or of this
-  server does not give it to whoever asks next. An app waits up to five minutes
+- The room is kept for that host after its last note for as long as it was there, half a
+  minute at least and ten minutes at most (`PSRPT_MEET_OWNER_TTL`, 600 seconds), so that
+  a short outage of its line or of this server does not give it to whoever asks next. An app waits up to five minutes
   between two tries. Guests get no note of it in that time, and it counts as no session.
   A host that comes back finds its room its own, also from another address.
 - An app that lost its token (installed anew, say) but still has the invite gets the
   room again as soon as its old note is gone, half a minute, when it comes from the
   address of that note; from another address, or behind a proxy nobody has named, only
-  after the ten minutes. A new invite works at once.
+  after that time. A new invite works at once.
 - A host of an older app (no token) is not pushed out either; only a host with a
   token has the room to itself. When the older app restarts, its new note takes the
   place of its old one, which came from the same address (told by the hash below; from
@@ -198,8 +198,8 @@ The files are not removed; one takes under 100 bytes.
 
 - Stored: per room a list of `id`, `role`, sealed note and time, for 30 seconds
   after the note was last posted; older ones are handed to nobody and go with the next
-  post in the room or with its file. Next to them which host the room is kept for, for
-  ten minutes. No IP addresses, no names, no log. With `PSRPT_MEET_STATS_DIR` set, also
+  post in the room or with its file. Next to them which host the room is kept for and
+  since when it is there, for ten minutes at most. No IP addresses, no names, no log. With `PSRPT_MEET_STATS_DIR` set, also
   the day's counts (above): numbers only.
 - The notes are sealed with a key derived from the invite; the script cannot
   open them. The room name is derived from the invite's key in one direction

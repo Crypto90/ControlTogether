@@ -101,9 +101,26 @@ function later(string $folder, string $room, int $seconds): void
     $entries = json_decode((string) file_get_contents($file), true);
     foreach ($entries as $index => $entry) {
         $entries[$index]['t'] -= $seconds;
+        if (isset($entry['since'])) {
+            $entries[$index]['since'] -= $seconds;
+        }
     }
     file_put_contents($file, json_encode($entries));
     touch($file, time() - $seconds);
+}
+
+/** Lets a room's host have been there $seconds longer than it was. */
+function longer(string $folder, string $room, int $seconds): void
+{
+    global $work;
+    $file = "$work/$folder/" . hash('sha256', $room) . '.room';
+    $entries = json_decode((string) file_get_contents($file), true);
+    foreach ($entries as $index => $entry) {
+        if (isset($entry['since'])) {
+            $entries[$index]['since'] -= $seconds;
+        }
+    }
+    file_put_contents($file, json_encode($entries));
 }
 
 // ------------------------------------------------------------------ rooms for each address
@@ -229,6 +246,7 @@ $token = bin2hex(random_bytes(16));
 $other = bin2hex(random_bytes(16));
 $guests = note();
 post('192.0.2.1', $mine, 'h', note(), $id, $token);
+longer('kept', $mine, 900);
 later('kept', $mine, 40);
 $answer = post('198.51.100.4', $mine, 'g', $guests);
 check('its note goes as before', $answer === 'psrpt-meet 1|poll 3000', $answer);
@@ -251,6 +269,7 @@ $answer = post('198.51.100.20', $mine, 'h', note(), $id, $other);
 check('the app started anew without its token, at the same address: it gets the room', $answer === 'psrpt-meet 1|poll 3000', $answer);
 $answer = post('192.0.2.1', $mine, 'h', note(), '', $token);
 check('... which is its own from then on', strpos($answer, '|taken 1') !== false, $answer);
+longer('kept', $mine, 900);
 post('198.51.100.20', $mine, 'h', '', $id, $other);
 check('a host takes its note away', post('198.51.100.4', $mine, 'g', '') === 'psrpt-meet 1|poll 3000');
 $answer = post('203.0.113.7', $mine, 'h', note());
@@ -260,8 +279,24 @@ $answer = post('203.0.113.7', $mine, 'h', note());
 check('after ten minutes it is anybody\'s', $answer === 'psrpt-meet 1|poll 3000', $answer);
 settings('kept-full', ['PSRPT_MEET_MAX_ROOMS' => 1]);
 post('192.0.2.1', $mine, 'h', note(), $id, $token);
+longer('kept-full', $mine, 900);
 later('kept-full', $mine, 100);
+post('198.51.100.4', $mine, 'g', ''); // who only asks for it does not make it look new
 check('a full server keeps no room for who is away', opened('203.0.113.7', 1) === 1);
+
+// A room is kept as long as its host was here: one note alone keeps nobody out for long
+settings('kept-short', ['PSRPT_MEET_ROOMS_PER_ADDRESS' => 50]);
+post('203.0.113.7', $mine, 'h', note(), '', $other);
+later('kept-short', $mine, 31);
+$answer = post('192.0.2.1', $mine, 'h', note(), $id, $token);
+check('whoever was here for a moment only keeps no room', $answer === 'psrpt-meet 1|poll 3000', $answer);
+longer('kept-short', $mine, 120);
+later('kept-short', $mine, 100);
+$answer = post('203.0.113.7', $mine, 'h', note(), '', $other);
+check('two minutes here, kept for two minutes', strpos($answer, '|taken 1') !== false, $answer);
+later('kept-short', $mine, 21);
+$answer = post('203.0.113.7', $mine, 'h', note(), '', $other);
+check('... and not for longer', $answer === 'psrpt-meet 1|poll 3000', $answer);
 
 // ------------------------------------------------------------------ guests' notes
 

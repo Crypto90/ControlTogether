@@ -17,7 +17,7 @@ port (or use a mesh VPN) as before.
   have just seen going out come back in, so the two streams meet: *UDP hole
   punching*.
 - The meeting point stores a few hundred bytes per session for half a minute, and
-  for ten minutes which host the room is for. It cannot read the notes and never
+  for up to ten minutes which host the room is for. It cannot read the notes and never
   sees a session key.
 - Since 0.7.0 the app also asks the host's router to forward the sharing port and
   the port for browsers while it shares (UPnP, see "The router opens the ports"
@@ -117,8 +117,8 @@ What it cannot do: join a session, or make a host send packets anywhere, because
 it cannot write a valid note.
 
 Everybody who holds the invite can open the notes of that room. So a host also
-shows a token: while its note is there, and for ten minutes after its last one, no
-other host gets into the room, and only that host is given the guests' notes, which
+shows a token: while its note is there, and for up to ten minutes after its last one,
+no other host gets into the room, and only that host is given the guests' notes, which
 hold their addresses. A host of an older app shows none and is not pushed out; only
 hosts from 1.4.6 have the room to themselves. What a guest reads, the host's note,
 everybody with the invite can read: in a public room without a relay the host's

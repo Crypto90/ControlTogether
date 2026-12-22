@@ -12,8 +12,8 @@
 // The notes are sealed with a key that only the people with the invite have.
 // This script cannot read them, and the name of a "room" cannot be turned back
 // into that key. A host also shows a token of its own: while its note is here, and for
-// ten minutes after its last one, no other host gets into the room or sees who wants
-// to join. It stores no IP addresses and writes no log of its own. With
+// up to ten minutes after its last one, no other host gets into the room or sees who
+// wants to join. It stores no IP addresses and writes no log of its own. With
 // PSRPT_MEET_STATS_DIR set it counts, per day, how many sessions met here: numbers
 // only, nothing about which session or who.
 //
@@ -46,8 +46,8 @@ const PSRPT_MEET_DIR = '';
 /** Seconds a note stays when it is not posted again. Hosts post every PSRPT_MEET_POLL_MS. */
 const PSRPT_MEET_TTL = 30;
 /**
- * Seconds a room is kept for its host after that host's last note, if it showed a token: a short outage does
- * not give the room to whoever asks next. An app waits up to five minutes between two tries while the
+ * Seconds a room is kept at most for its host after that host's last note, if it showed a token: as long as
+ * it was here (PSRPT_MEET_TTL at least), so that a short outage does not give the room to whoever asks next. An app waits up to five minutes between two tries while the
  * meeting point does not answer. Where this server is full, rooms with nothing else in them go first.
  */
 const PSRPT_MEET_OWNER_TTL = 600;
@@ -198,6 +198,13 @@ function psrpt_meet_sweep(string $dir, int $age): void
         }
         fclose($handle);
     }
+}
+
+/** How long after its last note a room is kept for its host: as long as that was here, at most $owner_ttl. */
+function psrpt_meet_kept_for(array $kept, int $ttl, int $owner_ttl): int
+{
+    $since = is_int($kept['since'] ?? null) ? $kept['since'] : $kept['t'];
+    return min($owner_ttl, max($ttl, $kept['t'] - $since));
 }
 
 /** The rooms here, of whatever age. */
@@ -544,7 +551,7 @@ if (is_string($raw) && $raw !== '') {
                 }
             } elseif (is_array($entry) && isset($entry['host'], $entry['role'], $entry['by'], $entry['t'])
                 && $entry['role'] === 'kept' && is_string($entry['host']) && is_string($entry['by']) && is_int($entry['t'])
-                && $now - $entry['t'] <= $owner_ttl) {
+                && $now - $entry['t'] <= psrpt_meet_kept_for($entry, $ttl, $owner_ttl)) {
                 $kept = $entry;
             } elseif (is_array($entry) && ($entry['role'] ?? '') === 'counted' && is_int($entry['t'] ?? null)) {
                 $counted = $entry['t'];
@@ -613,7 +620,10 @@ if ($role === 'h') {
             $mine[$index]['own'] = $token !== '' && !$others;
         }
         if ($note !== '') {
-            $kept = $token !== '' && !$others ? ['role' => 'kept', 'host' => $host, 'by' => $by, 't' => $now] : null;
+            // Since when it has been here: as long as that, the room is kept for it afterwards
+            $since = $kept !== null && $kept['host'] === $host && is_int($kept['since'] ?? null) ? $kept['since'] : $now;
+            $kept = $token !== '' && !$others
+                ? ['role' => 'kept', 'host' => $host, 'by' => $by, 't' => $now, 'since' => $since] : null;
         }
         $hosts = array_merge($others, $mine);
         // Who wants to join is for a host that is here, not for one that only looks
@@ -663,6 +673,8 @@ if ($entries) {
     ftruncate($handle, 0);
     fwrite($handle, json_encode($entries));
     fflush($handle);
+    // As old as the newest thing in it: who only asks does not make a room look new to the sweep
+    @touch($path, max(array_column(array_merge($hosts, $guests, $kept !== null ? [$kept] : []), 't')));
 } else {
     @unlink($path);
 }

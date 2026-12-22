@@ -133,13 +133,14 @@ if [ -n "$store" ]; then
 	check "files are named after a hash" "0" "$(ls "$store" | grep -v '^limits$' | grep -vc -E '^[0-9a-f]{64}\.room$')"
 	# Notes expire: with a lifetime of 12 s (the shortest, four visits of a host) a
 	# note that is 20 s old is gone. The file's content is aged by hand to avoid waiting.
-	older() { # room, seconds
+	older() { # room, seconds, and how much longer its host was there
 		php -r '$f = $argv[1] . "/" . hash("sha256", $argv[2]) . ".room"; $e = json_decode(file_get_contents($f), true);
-			foreach ($e as $i => $_) { $e[$i]["t"] -= $argv[3]; } file_put_contents($f, json_encode($e));' "$store" "$1" "$2"
+			foreach ($e as $i => $_) { $e[$i]["t"] -= $argv[3]; if (isset($e[$i]["since"])) { $e[$i]["since"] -= $argv[3] + $argv[4]; } }
+			file_put_contents($f, json_encode($e));' "$store" "$1" "$2" "${3:-0}"
 	}
 	d="$(room)"
 	post "$d" $host h "$(long OLDNOTE)" 1 $t1 >/dev/null
-	older "$d" 60
+	older "$d" 60 900
 	check "an old note is forgotten" "psrpt-meet 1|poll 3000|200" "$(post "$d" $guest g $g1)"
 	check "the room is still the host's" "psrpt-meet 1|poll 3000|taken 1|200" "$(post "$d" $other h $h2 1 $t2)"
 	older "$d" 600
