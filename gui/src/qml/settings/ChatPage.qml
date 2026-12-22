@@ -261,7 +261,7 @@ C.SettingsPage {
 
         C.SettingsRow {
             title: qsTr("!join from every chat")
-            subtitle: qsTr("Viewers get in line for your viewer queue from TikTok's and YouTube's chat as well. Twitch's always counts.")
+            subtitle: qsTr("Viewers get in line for your viewer queue from TikTok's chat as well. Twitch's always counts.")
             keywords: qsTr("viewer queue join line code chat")
             switchItem: join
             C.Toggle {

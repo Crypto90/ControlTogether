@@ -65,8 +65,7 @@ export function chatPage(o) {
         ...more,
       ]),
       group('With your viewers', [
-        row({ title: '!join from every chat', subtitle: 'Viewers get in line for your viewer queue from TikTok\'s and YouTube\'s chat as well. Twitch\'s always counts.',
-          switch: switchOf('chat/join', '!join from every chat') }),
+        // The desktop's "!join from every chat" ('chat/join') has nothing to switch here: Twitch's is the one chat read
         row({ title: 'The chat beside the game', subtitle: 'While you are live, under Go live in the stream menu: read, show a message big on the stream, hide one, and write back.',
           controls: [open] }),
       ]),
