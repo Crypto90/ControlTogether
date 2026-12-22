@@ -463,7 +463,7 @@ export class FriendsPanel {
    *   through themselves (mobile/), as the desktop app does, without a page's Origin
    * @param {boolean} [o.hosts] the app around the panel hosts sessions (the phone and tablet apps):
    *   "Friends can join my sessions" is offered, and a hosted session's card goes into chats (setHosted)
-   * @param {boolean} [o.app] in the phone, tablet and TV apps: the friends live on this device, not in a browser
+   * @param {'android'|'ios'} [o.app] in the phone, tablet and TV apps: the friends live on this device, not in a browser
    * @param {(gift: {code: string, id: string, chat: string, what: string}) => void} [o.onGift] the app opens a gift
    *   (redeems its code on its Controller skins page) and answers with giftOpened(); without it (a browser)
    *   the card says to open it in the app
@@ -621,7 +621,7 @@ export class FriendsPanel {
       `Try again first: it often works a moment later, or after a restart.\n\nStarting new puts your old friends, chats and keys aside. They stay ${here} until friends are switched off here, but they are not shown any more, and your friends have to add you again. A backup or another device of yours can still bring them back.`,
       { kind: 'warning', danger: true, yes: 'Start new', focus: 'no' }))) return;
     await this.tryAgain(() => this.fr.startNew());
-    if (this.fr.unreadable) await info('Nothing was changed', 'Your old friends could not be put aside. Try again later.');
+    if (this.fr.unreadable) await info('Nothing was changed', V.storeClosedText(this.o.app || '', location.hostname));
   }
 
   /**

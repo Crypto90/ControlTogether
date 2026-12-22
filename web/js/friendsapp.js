@@ -174,7 +174,7 @@ function startPanel() {
   };
   panel = new FriendsPanel({
     fetch: appFetch,
-    app: true,
+    app: window.CtNative ? 'android' : 'ios',
     onJoin: (card, name) => post({ type: 'join', invite: card.invite || '', web: card.web || '', title: card.title || '', name: name || '' }),
     onCount: (news, online) => {
       takeBack();

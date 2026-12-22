@@ -217,10 +217,13 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
 - **Friends that cannot be read** (a browser's database that fails, a password store that is locked)
   are never written over. A browser and the phone apps offer **Try again** and, after a question,
   **Start new…**, which keeps the old record under another name in the same database until friends
-  are switched off there. On a computer **Switch on friends** reads the file once more and keeps one
-  that still cannot be read as `friends-….unreadable` beside the new one. Switched on again while the
-  server is still being told that they are switched off (10 seconds at most), it starts new as well and
-  keeps the old file in the same way.
+  are switched off there. If the database does not open at all, that cannot work either: the panel then
+  says what does, and what goes with it. In a browser that is deleting the page's data, in the Android
+  app the app's data, on an iPhone or iPad the app; after that a backup or another device brings the
+  friends back. On a computer **Switch on friends** reads the file once more and keeps one that still
+  cannot be read as `friends-….unreadable` beside the new one. Switched on again while the server is
+  still being told that they are switched off (10 seconds at most), it starts new as well and keeps the
+  old file in the same way.
 - **Read and typing:** "seen" is kept per chat and told to the others in the next message or status;
   no typing indicators (they would cost a request each).
 - **What the server still learns:** which inboxes and group boxes exist, how often and how much is

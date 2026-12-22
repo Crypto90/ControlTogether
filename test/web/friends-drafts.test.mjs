@@ -3,6 +3,7 @@
 // The friends panel (web/js/friends/panel.js) with a stand-in for the page's elements and for the friends: what is
 // being written belongs to its chat. It waits there while another chat is open, never goes to somebody else, and is
 // gone once it is sent. The same as the app's (gui/src/qml/FriendsPanel.qml, test/qml/tst_chatdrafts.qml).
+// And what Start new says when the browser does not open what the friends are in.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -36,6 +37,9 @@ class Element {
   removeEventListener() {}
   fire(type, e = {}) { (this.listeners[type] || []).forEach((f) => f({ preventDefault() {}, stopPropagation() {}, target: this, ...e })); }
   focus() { document.activeElement = this; }
+  showModal() {}
+  close(value) { this.returnValue = value; this.fire('close'); }
+  get lastElementChild() { return this.children.at(-1) || null; }
   insertBefore(c, before) {
     c.remove();
     const at = before ? this.children.indexOf(before) : -1;
@@ -140,4 +144,47 @@ test('over the lists and by a notification: the same', async () => {
   assert.equal(field.value, '');
   await panel.show('nova');
   assert.equal(field.value, 'half a sen');
+});
+
+test('friends that can neither be read nor put aside: what helps, by where the panel is', async (t) => {
+  // As a browser whose store for the page is damaged answers every time
+  globalThis.indexedDB = { open: () => {
+    const request = { error: new Error('Internal error opening backing store for indexedDB.open.') };
+    setImmediate(() => request.onerror());
+    return request;
+  } };
+  t.after(() => delete globalThis.indexedDB);
+  const said = async (app) => {
+    const panel = new FriendsPanel({ fetch: async () => { throw new Error('no network in this test'); }, app });
+    await panel.start();
+    assert.equal(panel.fr.unreadable, true);
+    const answer = async (label) => {
+      let asked;
+      let found;
+      for (let i = 0; i < 50 && !found; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        asked = document.body.children.at(-1);
+        found = asked.all().find((e) => e.tagName === 'BUTTON' && e.textContent === label);
+      }
+      const words = asked.textContent;
+      found.fire('click');
+      return words;
+    };
+    const done = panel.askStartNew();
+    await answer('Start new');
+    const words = await answer('OK');
+    await done;
+    assert.ok(panel.fr.unreadable && !panel.fr.enabled, 'nothing was changed');
+    assert.match(words, /Nothing was changed.*free space.*backup file or another device/s);
+    return words;
+  };
+  const page = await said(undefined);
+  assert.match(page, /browser's settings, localhost among the cookies and site data/);
+  assert.doesNotMatch(page, /the app|consoles/);
+  const android = await said('android');
+  assert.match(android, /Clear storage or Clear data/);
+  assert.match(android, /goes with it: consoles, settings, purchases/);
+  const ios = await said('ios');
+  assert.match(ios, /Delete App; Offload App keeps the data/);
+  assert.doesNotMatch(android + ios, /browser/);
 });
