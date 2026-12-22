@@ -3052,6 +3052,13 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 	{
 		// Only now, with the note's room and seal changed too: from here on nothing goes to the old key
 		std::lock_guard<std::mutex> lock(mutex);
+		// Nor is what the meeting point said of the old room true of the new one
+		if(meet_worker)
+		{
+			reach.meet = meet_worker->State();
+			reach.meet_taken = meet_worker->Taken();
+			d.reach_changed = true;
+		}
 		if(holds_back && !stranger_keys.count(secret))
 		{
 			holds_back = false;

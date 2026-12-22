@@ -2720,8 +2720,9 @@ struct QueueRoomSeen
 	std::vector<std::string> bodies;
 	/** The line the queue server answers with (its "entries" array). */
 	std::string entries = "[]";
-	/** There is a meeting point, too, which nobody else asks. */
+	/** There is a meeting point, too, which nobody else asks; or where another host has the room. */
 	bool meet = false;
+	bool taken = false;
 
 	bool Says(const std::string &part)
 	{
@@ -2803,7 +2804,7 @@ static ct_callbacks QueueCallbacks(QueueRoomSeen &seen)
 			else if(where.find("psrpt_rooms.php") != std::string::npos)
 				reply = "{\"ok\":true,\"poll\":15000,\"refresh\":60000}";
 			else if(s->meet && where.find("psrpt_meet.php") != std::string::npos)
-				reply = "psrpt-meet 1\npoll 1000\n";
+				reply = std::string("psrpt-meet 1\npoll 1000\n") + (s->taken ? "taken 1\n" : "");
 			else
 				return 0; // no meeting point here
 			s->bodies.push_back(body);
@@ -3624,8 +3625,78 @@ static void RelayTurnsAway()
 	ct_host_free(p);
 }
 
+/** A public room is on the list only while its invite's room at the meeting point is this host's (coplay::ListedRoom). */
+static void PublicRoomAndItsPlace()
+{
+	QueueRoomSeen hs;
+	ct_callbacks cb = QueueCallbacks(hs);
+	hs.meet = true;
+	auto point = [&](bool there, bool taken) {
+		std::lock_guard<std::mutex> lock(hs.mutex);
+		hs.meet = there;
+		hs.taken = taken;
+	};
+	char why[256] = "", inv[1024] = "";
+	ct_host *h = ct_host_new("Nova", nullptr, 0, 4, 0, &cb, why, sizeof(why));
+	CHECK(h != nullptr && ct_host_set_network(h, 1, "off") == 1);
+	ct_host_set_room(h, "{\"public\":true,\"title\":\"Racing night\",\"game\":\"Kart\"}");
+	CHECK(ct_host_start(h, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+	auto key = [&] {
+		Invite now;
+		CHECK(DecodeInvite(TextOf(hs.State(), "invite"), now, nullptr));
+		return SecretToString(now.secret);
+	};
+	auto listed_with = [&](const std::string &k) { return hs.Field("action=announce", "invite").find(k) != std::string::npos; };
+	CHECK(WaitFor([&] { return hs.Says("\"listed\":true") && listed_with(key()); }, 6000));
+
+	// The meeting point does not answer for a moment: the room stays
+	point(false, false);
+	CHECK(WaitFor([&] { return hs.Says("\"meet\":3"); }, 6000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+	CHECK(hs.Count("action=remove") == 0 && hs.Says("\"listed\":true") && hs.Says("\"listProblem\":\"\""));
+
+	// It answers again, and another host has the room: off the list, and the host is told once
+	point(true, true);
+	CHECK(WaitFor([&] { return hs.Count("action=remove") == 1; }, 12000));
+	CHECK(WaitFor([&] { return hs.Says("\"listed\":false") && hs.Says("\"listProblem\":\"Another session already uses this room's invite"); }, 3000));
+	CHECK(WaitFor([&] { return TextOf(hs.State(), "notice").find("Make a new invite") != std::string::npos; }, 3000));
+	const long told = JsonNumber(hs.State(), "noticeSeq");
+	const size_t announced = hs.Count("action=announce");
+	ct_host_set_room(h, "{\"public\":true,\"title\":\"Racing night\",\"game\":\"Golf\"}");
+	std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+	CHECK(hs.Count("action=announce") == announced && hs.Count("action=remove") == 1);
+
+	// This host's again: back on the list by itself
+	point(true, false);
+	CHECK(WaitFor([&] { return hs.Count("action=announce") > announced && hs.Says("\"listed\":true"); }, 6000));
+	CHECK(hs.Says("\"listProblem\":\"\"") && JsonNumber(hs.State(), "noticeSeq") == told);
+
+	// A new invite: the list gets it only once the meeting point has answered for its room
+	const std::string first = key();
+	point(false, false);
+	CHECK(WaitFor([&] { return hs.Says("\"meet\":3"); }, 6000));
+	ct_host_new_invite(h);
+	CHECK(WaitFor([&] { return hs.Count("action=remove") == 2 && key() != first; }, 6000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+	CHECK(!listed_with(key()) && hs.Says("\"listed\":false"));
+	point(true, false);
+	CHECK(WaitFor([&] { return hs.Says("\"listed\":true") && listed_with(key()); }, 15000));
+	// And soon, while the meeting point answers
+	ct_host_new_invite(h);
+	CHECK(WaitFor([&] { return hs.Says("\"listed\":true") && listed_with(key()); }, 6000));
+	CHECK(JsonNumber(hs.State(), "noticeSeq") == told);
+	ct_host_free(h);
+}
+
 int main(int argc, char **argv)
 {
+	// "ctmobile-test list": the public room's place on the list alone
+	if(argc > 1 && std::string(argv[1]) == "list")
+	{
+		PublicRoomAndItsPlace();
+		std::printf("ctmobile %s (list): %s\n", ct_version(), failures ? "FAILED" : "all passed");
+		return failures ? 1 : 0;
+	}
 	// "ctmobile-test relay": the relay turning the session away alone
 	if(argc > 1 && std::string(argv[1]) == "relay")
 	{
@@ -3647,6 +3718,7 @@ int main(int argc, char **argv)
 	PadExtras();
 	GuestExtras();
 	RelayTurnsAway();
+	PublicRoomAndItsPlace();
 
 	// A host, as the desktop app runs it while sharing its console
 	HostConfig hc;

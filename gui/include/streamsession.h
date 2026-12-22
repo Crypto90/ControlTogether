@@ -1070,6 +1070,7 @@ class StreamSession : public QObject
 		void CoPlayStopHost();
 		void CoPlayStartRoom(const StreamSessionConnectInfo &connect_info, size_t max_guests);
 		void CoPlayUpdateRoom();
+		void CoPlayCheckRoom();
 		void CoPlayFindCover();
 		/** Set when the list of public rooms wants a picture of the game; the frame thread takes it. */
 		QAtomicInteger<int> room_picture_wanted = 0;

@@ -355,6 +355,30 @@ std::vector<MeetCandidate> GatherCandidates(const StunProbe &stun, const UdpSock
 	return out;
 }
 
+// ------------------------------------------------------------------ ListedRoom
+
+bool ListedRoom::Look(const Secret &now, MeetState meet, bool is_taken, bool way_in)
+{
+	if(now != key)
+	{
+		key = now;
+		ready = told = false;
+	}
+	taken = is_taken;
+	if(taken)
+		ready = false;
+	else if(meet == MeetState::Ok && way_in)
+		ready = true;
+	return ready;
+}
+
+bool ListedRoom::TellTaken()
+{
+	const bool tell = taken && !told;
+	told = told || tell;
+	return tell;
+}
+
 // ------------------------------------------------------------------ MeetWorker
 
 MeetConfig MeetWorker::WithHostKey(MeetConfig config)
@@ -416,7 +440,10 @@ void MeetWorker::SetSecret(const Secret &new_secret)
 	extra_text.clear();
 	extra_there = false;
 	extra_new = false;
+	// Nothing is known of the new room before the first answer
 	taken = false;
+	if(state == MeetState::Ok)
+		state = MeetState::Trying;
 	if(have_note)
 	{
 		std::string text;
@@ -587,8 +614,10 @@ void MeetWorker::Run()
 				tally.again = true;
 			}
 			failures = 0;
-			state = MeetState::Ok;
-			taken = reply.taken;
+			// What it said of the room before SetSecret() is not said of this one
+			const bool this_room = round_room == room;
+			state = this_room ? MeetState::Ok : MeetState::Trying;
+			taken = this_room && reply.taken;
 			error.clear();
 			if(host)
 				pace = std::min(std::max(own_pace, reply.poll_ms), std::max(own_pace, kSlowestPollMs));

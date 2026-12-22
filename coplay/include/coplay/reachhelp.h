@@ -74,6 +74,9 @@ struct RelayGone
 /** For the host, in two sentences: what happened, and that whoever joins from now on learns the host's address. */
 std::string RelayGoneText(const RelayGone &gone);
 
+/** For the host of a public room, once (ListedRoom::TellTaken()): why it is off the list, and what brings it back. */
+std::string RoomTakenText();
+
 } // namespace coplay
 
 #endif // COPLAY_REACHHELP_H

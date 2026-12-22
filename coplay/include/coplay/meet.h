@@ -243,6 +243,33 @@ enum class MeetState
 	Failed  // the last request did not work; it is tried again, with growing pauses
 };
 
+/**
+ * Whether a public room may stand on the list of rooms, where everybody finds its invite: once the
+ * meeting point holds the invite's room for this host, until another host holds it there or there is a
+ * new invite, whose room has to become this host's first. A meeting point or a relay that does not
+ * answer for a while changes nothing: the room does not come and go with each failure.
+ */
+class ListedRoom
+{
+	public:
+		/**
+		 * What is known now.
+		 * @param key the invite's
+		 * @param meet, taken what the meeting point says of that invite's room (HostReach::meet, meet_taken)
+		 * @param way_in the relay that is chosen serves the session, or none is chosen
+		 * @return whether the room may stand on the list
+		 */
+		bool Look(const Secret &key, MeetState meet, bool taken, bool way_in);
+		/** Another host holds the room: true once for each invite, for the app to tell its host (RoomTakenText()). */
+		bool TellTaken();
+
+	private:
+		Secret key{};
+		bool ready = false;
+		bool taken = false;
+		bool told = false;
+};
+
 /** The addresses a session's socket can be reached under, for its note. */
 std::vector<MeetCandidate> GatherCandidates(const StunProbe &stun, const UdpSocket &socket, bool own_addresses);
 
@@ -293,6 +320,7 @@ class MeetWorker
 		bool Taken();
 		void Stop();
 
+		/** Ok only once the meeting point has answered for the room of the key there is now (SetSecret()). */
 		MeetState State();
 		/** Why the last request failed. */
 		std::string Error();

@@ -59,6 +59,12 @@ std::string RelayGoneText(const RelayGone &gone)
 		+ here + " and learns its internet address.";
 }
 
+std::string RoomTakenText()
+{
+	return "Another session uses your public room's invite, and whoever joined from the list would end up there. So your room is "
+		"off the list now. Make a new invite, and it goes back on the list with that one.";
+}
+
 std::string GuestUnreachedText(uint16_t port, bool own_router)
 {
 	return std::string("The host is sharing, but your two routers could not connect. Try these, easiest first:\n")

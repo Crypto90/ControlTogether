@@ -492,8 +492,8 @@ struct ct_host
 	uint64_t keys_made = 0;
 	/** The room was public then: it stays off the list, whatever the app says of the room. With room_mutex. */
 	bool made_private = false;
-	/** Guests of this room get to this host (the meeting point has its note, a relay chosen serves it): only then it is listed. With room_mutex. */
-	bool list_ready = false;
+	/** Guests of this room get to this host (the meeting point has its note, a relay chosen serves it): only then it is listed. The room thread's. */
+	ListedRoom list_place;
 
 	// The room, as the list shows it and the room code leads to it
 	std::mutex room_mutex;
@@ -750,9 +750,11 @@ struct ct_host
 		}
 		if(gone)
 			RelayGone(r);
-		else
-			RoomChanged(); // the list, the code and the room link wait for the meeting point and the relay
 		SendState();
+		// The list, the code and the room link wait for the meeting point and the relay. After the state: what
+		// the room thread says of the list next is the last word
+		if(!gone)
+			RoomChanged();
 	}
 
 	/** The project's relay turned the key away: friends join this device directly now (the desktop's CoPlayCheckRelayGone). */
@@ -893,10 +895,12 @@ struct ct_host
 			// Nothing of the host's or the invites' while holding the room's lock: they call back
 			lock.unlock();
 			std::string code_inv, web;
+			Secret key;
 			{
 				std::lock_guard<std::mutex> l(mutex);
 				code_inv = code_invite;
 				web = web_link;
+				key = config.secret; // before what is heard of its room: NewKey() has told the host then
 			}
 			const bool locked = host->Locked();
 			const HostReach reach = host->Reach();
@@ -905,8 +909,8 @@ struct ct_host
 			// Off the list since (the relay went): what was read above is the new invite, which is not for it
 			r.listed = r.listed && room.listed;
 			const bool can_list = meet_on && !rooms_url.empty() && !code_inv.empty();
-			// Not before the room is this host's at the meeting point: whoever reads the list could be there first
-			list_ready = list_ready || (reach.meet == MeetState::Ok && !reach.meet_taken && !no_relay);
+			// Listed only once the room is this host's at the meeting point
+			const bool list_ready = list_place.Look(key, reach.meet, reach.meet_taken, !no_relay);
 
 			// The list of public rooms
 			if(r.listed && can_list && list_ready && !locked)
@@ -920,6 +924,7 @@ struct ct_host
 					std::string answer;
 					const bool got = Ask(form, answer);
 					lock.lock();
+					const bool on_now = !room_announced;
 					room_announced = true;
 					announced_form = form;
 					std::string problem;
@@ -950,7 +955,7 @@ struct ct_host
 						}
 					}
 					next_announce = SteadyMs() + static_cast<uint64_t>(std::max(5000, std::min(60000, poll)));
-					if(problem != list_problem)
+					if(problem != list_problem || on_now)
 					{
 						list_problem = problem;
 						lock.unlock();
@@ -975,8 +980,10 @@ struct ct_host
 			}
 			else if(room_announced)
 			{
-				// Off the list: not public any more, or closed to newcomers; the list forgets its pictures with it
+				// Off the list: not public any more, closed to newcomers, or its invite leads to another host (or not
+				// here yet, a new one); the list forgets its pictures with it
 				room_announced = false;
+				room_poke = true; // and then why, below
 				announced_form.clear();
 				list_problem.clear();
 				picture_ms = 0;
@@ -992,12 +999,15 @@ struct ct_host
 				// Public, but not on the list now: without the meeting point it cannot be; closed, it is not meant to
 				const std::string problem = !can_list ? "A public room needs the meeting point (Settings › Network)."
 					: list_ready ? ""
-					: reach.meet == MeetState::Failed ? "The meeting point does not answer, so nobody could join: the room is listed once it does."
-					: reach.meet_taken ? "Another session already uses this room's invite: make a new invite, then the room is listed." : "";
-				if(problem != list_problem)
+					: reach.meet_taken ? "Another session already uses this room's invite: make a new invite, then the room is listed."
+					: reach.meet == MeetState::Failed ? "The meeting point does not answer, so nobody could join: the room is listed once it does." : "";
+				const bool tell = can_list && list_place.TellTaken();
+				if(problem != list_problem || tell)
 				{
 					list_problem = problem;
 					lock.unlock();
+					if(tell)
+						ExtrasNotice(this, RoomTakenText());
 					SendState();
 					lock.lock();
 				}

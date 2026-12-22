@@ -237,7 +237,8 @@ struct CoPlayState
 	bool is_public = false;
 	/** It was one until the project's relay turned it away (CoPlayCheckRelayGone()): it stays private, with that key's successor. */
 	bool was_public = false;
-	/** On the list only once guests of this room get to this host: the meeting point has its note, a relay chosen serves it. */
+	/** On the list only while guests of this room get to this host: the meeting point has its note, a relay chosen serves it. */
+	coplay::ListedRoom room_place;
 	bool room_ready = false;
 	/** The project's relay is gone: the room link, which anybody may have, leads here no more this session. */
 	bool room_link_off = false;
@@ -1039,8 +1040,8 @@ void StreamSession::CoPlayStartRoom(const StreamSessionConnectInfo &connect_info
 	// The host's controller in front of the game's cover
 	coplay->room->SetPad(connect_info.coplay_pad, connect_info.coplay_pad_proof, connect_info.coplay_installation, connect_info.coplay_has_installation);
 	connect(coplay->room, &CoPlayRoomAnnouncer::Changed, this, [this]() {
-		if(!coplay || !coplay->room)
-			return;
+		if(!coplay || !coplay->room || !coplay->room_ready)
+			return; // (off the list, CoPlayCheckRoom() says why)
 		coplay->room_problem = coplay->room->Problem();
 		if(!coplay->room_problem.isEmpty())
 			CHIAKI_LOGW(GetChiakiLog(), "Play Together: the list of public rooms says: %s", qPrintable(coplay->room_problem));
@@ -1138,6 +1139,29 @@ void StreamSession::CoPlayUpdateRoom()
 		return;
 	coplay->room->SetListed(!coplay->locked && coplay->room_ready);
 	coplay->room->Update(coplay->room_info);
+}
+
+/** The public room goes on the list, or off it, by what the meeting point and the relay say of its invite now. */
+void StreamSession::CoPlayCheckRoom()
+{
+	if(!coplay || !coplay->room)
+		return;
+	const coplay::HostReach reach = coplay->host->Reach();
+	const bool was_ready = coplay->room_ready;
+	coplay->room_ready = coplay->room_place.Look(coplay->invite_secret, reach.meet, reach.meet_taken,
+		coplay->relay_host.isEmpty() || reach.relay == coplay::RelayState::Ok);
+	if(!coplay->room_ready)
+		coplay->room_problem = reach.meet_taken ? tr("Another session already uses this room's invite: make a new invite, then the room is listed.")
+			: reach.meet == coplay::MeetState::Failed ? tr("The meeting point does not answer, so nobody could join: the room is listed once it does.")
+			: QString();
+	else if(!was_ready)
+		coplay->room_problem = coplay->room->Problem();
+	CoPlayUpdateRoom();
+	if(coplay->room_place.TellTaken())
+	{
+		CHIAKI_LOGW(GetChiakiLog(), "Play Together: another host holds the public room's invite, the room is off the list until it is this one's again or there is a new invite");
+		emit CoPlayNotice(QString::fromStdString(coplay::RoomTakenText()));
+	}
 }
 
 void StreamSession::SetCoPlayRoomGame(const QString &game, const QString &title_id)
@@ -1900,17 +1924,7 @@ void StreamSession::CoPlayReachChanged()
 {
 	if(!IsCoPlayHosting())
 		return;
-	const coplay::HostReach reach = coplay->host->Reach();
-	if(coplay->room && !coplay->room_ready)
-	{
-		coplay->room_ready = reach.meet == coplay::MeetState::Ok && !reach.meet_taken
-			&& (coplay->relay_host.isEmpty() || reach.relay == coplay::RelayState::Ok);
-		coplay->room_problem = reach.meet == coplay::MeetState::Failed ? tr("The meeting point does not answer, so nobody could join: the room is listed once it does.")
-			: reach.meet_taken ? tr("Another session already uses this room's invite: make a new invite, then the room is listed.")
-			: QString();
-		if(coplay->room_ready)
-			CoPlayUpdateRoom();
-	}
+	CoPlayCheckRoom();
 	if(coplay->room_link_waits && CoPlayRelayUp())
 		CoPlayUpdateRoomLink();
 	// A called viewer gets the way in only while the relay is there
@@ -2571,11 +2585,11 @@ void StreamSession::CoPlayUseSecret(const std::array<uint8_t, 16> &secret)
 			return;
 		}
 	}
-	// A public room: the list hands out the new one
+	// A public room: the list hands out the new one, once its room at the meeting point is this host's as well
 	if(coplay->room)
 	{
 		coplay->room_info.invite = CoPlayInviteFor(QString());
-		CoPlayUpdateRoom();
+		CoPlayCheckRoom();
 	}
 	emit CoPlayNewKey(QString::fromStdString(coplay::SecretToString(secret)), coplay->is_public || coplay->was_public);
 	// The room link leads to the new invite at once, and the new invite has a new room code

@@ -8870,6 +8870,36 @@ TEST(meet_worker_moves_to_a_new_key)
 	CHECK(left);
 }
 
+TEST(a_public_room_is_listed_only_while_its_invite_leads_to_its_host)
+{
+	const Secret first = GenerateSecret(), second = GenerateSecret();
+	ListedRoom room;
+	// Not before the meeting point has answered, and not while a chosen relay is not there
+	CHECK(!room.Look(first, MeetState::Trying, false, true));
+	CHECK(!room.Look(first, MeetState::Failed, false, true));
+	CHECK(!room.Look(first, MeetState::Ok, false, false));
+	CHECK(room.Look(first, MeetState::Ok, false, true));
+	// A meeting point or a relay that does not answer for a while: it stays
+	CHECK(room.Look(first, MeetState::Failed, false, true));
+	CHECK(room.Look(first, MeetState::Failed, false, false));
+	CHECK(room.Look(first, MeetState::Ok, false, false));
+	CHECK(!room.TellTaken());
+	// Another host has it: off the list at once, also when the meeting point then fails; the host is told once
+	CHECK(!room.Look(first, MeetState::Ok, true, true));
+	CHECK(room.TellTaken() && !room.TellTaken());
+	CHECK(!room.Look(first, MeetState::Failed, true, true));
+	// The host's again; and lost once more, which the host has been told
+	CHECK(room.Look(first, MeetState::Ok, false, true));
+	CHECK(!room.Look(first, MeetState::Ok, true, true));
+	CHECK(!room.TellTaken());
+	// A new invite: only once its own room is this host's
+	CHECK(!room.Look(second, MeetState::Trying, false, true));
+	CHECK(!room.Look(second, MeetState::Failed, false, true));
+	CHECK(room.Look(second, MeetState::Ok, false, true));
+	CHECK(!room.Look(second, MeetState::Ok, true, true));
+	CHECK(room.TellTaken() && !room.TellTaken());
+}
+
 TEST(meet_look_for_host_leaves_nothing_there)
 {
 	Secret secret = GenerateSecret();
@@ -9239,14 +9269,16 @@ struct FakeMeetingPoint
 struct SlowAnswers
 {
 	std::atomic<bool> hold{false};
+	/** How many it held, and how many of these go on all the same. */
 	std::atomic<int> held{0};
+	std::atomic<int> let{0};
 
 	HttpPost Post(FakeMeetingPoint &point)
 	{
 		return [this, post = point.Post()](const HttpRequest &request, HttpResponse &response, std::string *error) {
 			const bool ok = post(request, response, error);
-			held += hold;
-			while(hold && !(request.cancel && *request.cancel))
+			const int number = hold ? ++held : 0;
+			while(hold && number > let && !(request.cancel && *request.cancel))
 				SleepMs(2);
 			return ok;
 		};
@@ -9412,6 +9444,49 @@ TEST(net_meet_the_room_stays_the_hosts_against_another_with_the_invite)
 	other.host->SetSecret(GenerateSecret());
 	CHECK(WaitFor([&] { return !other.host->Reach().meet_taken; }, 5000));
 	next.Stop();
+}
+
+TEST(net_meet_nothing_is_known_of_a_new_invites_room_before_its_first_answer)
+{
+	FakeMeetingPoint point;
+	SlowAnswers slow;
+	TestHost h(4, {}, [&](HostConfig &c) {
+		c.meet = TestMeet(point, {});
+		c.meet.post = slow.Post(point);
+	});
+	CHECK(WaitFor([&] { return h.host->Reach().meet == MeetState::Ok; }, 3000));
+	// The new key comes while an answer for the old room is on its way
+	slow.hold = true;
+	CHECK(WaitFor([&] { return slow.held == 1; }, 2000));
+	const int changes = h.reach_changes;
+	h.config.secret = GenerateSecret();
+	h.host->SetSecret(h.config.secret);
+	CHECK(h.host->Reach().meet == MeetState::Trying && h.reach_changes > changes);
+	// That answer, and the one to taking the note out of the old room, say nothing about the new one
+	slow.let = 2;
+	CHECK(WaitFor([&] { return slow.held == 3; }, 2000));
+	SleepMs(700);
+	CHECK(h.host->Reach().meet == MeetState::Trying);
+	slow.hold = false;
+	CHECK(WaitFor([&] { return h.host->Reach().meet == MeetState::Ok; }, 3000));
+
+	// Another host has the room of the next one: that is known before it could count as ours, and forgotten with it
+	const Secret theirs = GenerateSecret();
+	TestHost other(4, {}, [&](HostConfig &c) {
+		c.secret = theirs;
+		c.meet = TestMeet(point, {});
+	});
+	CHECK(WaitFor([&] { return other.host->Reach().meet == MeetState::Ok; }, 3000));
+	h.host->SetSecret(theirs);
+	std::atomic<bool> ours{false};
+	CHECK(WaitFor([&] {
+		const HostReach reach = h.host->Reach();
+		ours = ours || (reach.meet == MeetState::Ok && !reach.meet_taken);
+		return reach.meet_taken;
+	}, 3000));
+	CHECK(!ours);
+	h.host->SetSecret(h.config.secret);
+	CHECK(!h.host->Reach().meet_taken && h.host->Reach().meet != MeetState::Ok);
 }
 
 TEST(net_meet_a_host_keeps_its_room_over_a_failure_of_twenty_seconds)

@@ -215,7 +215,11 @@ In the stream menu, while sharing, one of:
 - "The meeting point cannot be reached: friends over the internet need UDP port
   9410 forwarded to this computer."
 - "Another session already uses this invite, so friends over the internet do not
-  find yours. Press New invite and send that one." (`taken`, above)
+  find yours. Press New invite and send that one." (`taken`, above).
+  A public room stands on the list of rooms only while the meeting point holds its
+  invite's room for its host, also after a new invite. When another host has it, the
+  room leaves the list, a notice says what helps, and it comes back once it is its
+  host's again. A meeting point that does not answer for a while changes nothing.
 
 followed by what the router said when it was asked to open the ports:
 
