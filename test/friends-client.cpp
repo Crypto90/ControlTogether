@@ -802,6 +802,70 @@ int main(int argc, char **argv)
 		// Gone before it asks the server: the folder is the first device's
 	}
 
+	// ---- a file that cannot be read is never written over
+	{
+		const QString folder = dir.filePath(QStringLiteral("broken"));
+		const QString path = QDir(folder).filePath(QStringLiteral("friends.dat"));
+		const QString key = QDir(folder).filePath(QStringLiteral("friends.key"));
+		const auto read = [&path]() {
+			QFile f(path);
+			return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+		};
+		QString first;
+		{
+			FriendsClient c;
+			c.SetStorage(folder, QString());
+			c.SetServer(server);
+			c.enable();
+			Settle({ &c });
+			first = c.Fingerprint();
+		}
+		const QByteArray before = read();
+		CHECK(!first.isEmpty() && !before.isEmpty());
+		// The key is out of reach, as with a password store that is locked
+		CHECK(QFile::rename(key, key + QStringLiteral(".away")));
+		{
+			FriendsClient c;
+			c.SetStorage(folder, QString());
+			c.SetServer(server);
+			CHECK(!c.Enabled() && !c.Problem().isEmpty());
+			c.SetMyState(QStringLiteral("away"));
+			c.SetShowGame(false);
+			CHECK(read() == before);
+			// It cannot be put aside (names that are taken): nothing is changed, and nothing is on
+			const qint64 now = QDateTime::currentSecsSinceEpoch();
+			QStringList taken;
+			for(qint64 s = now; s < now + 5; s++)
+				taken.append(QDir(folder).filePath(QStringLiteral("friends-%1.unreadable").arg(s)));
+			for(const QString &name : taken)
+				CHECK(QFile::copy(path, name));
+			c.enable();
+			CHECK(!c.Enabled() && !c.Problem().isEmpty() && read() == before);
+			for(const QString &name : taken)
+				CHECK(QFile::remove(name));
+			// The key is there again: switching on brings the same friends back
+			CHECK(QFile::rename(key + QStringLiteral(".away"), key));
+			c.enable();
+			CHECK(c.Enabled() && c.Fingerprint() == first && c.Problem().isEmpty());
+			Settle({ &c });
+		}
+		// The key is gone for good: a new identity, and the old file stays beside it
+		CHECK(QFile::remove(key));
+		const QByteArray last = read();
+		{
+			FriendsClient c;
+			c.SetStorage(folder, QString());
+			c.SetServer(server);
+			c.enable();
+			CHECK(c.Enabled() && c.Fingerprint() != first);
+			Settle({ &c });
+		}
+		const QStringList aside = QDir(folder).entryList({ QStringLiteral("friends-*.unreadable") }, QDir::Files);
+		CHECK(aside.size() == 1);
+		QFile kept(QDir(folder).filePath(aside.value(0)));
+		CHECK(kept.open(QIODevice::ReadOnly) && kept.readAll() == last);
+	}
+
 	// ---- a third device of Alice, linked from the first one (no backup file)
 	{
 		FriendsClient a3;

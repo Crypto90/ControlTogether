@@ -327,6 +327,8 @@ class FriendsClient : public QObject
 		// ---- state, kept in one sealed file
 		void Load();
 		void Save();
+		/** Moves a file that could not be read out of the way before a new one is written; false (and `problem` says so) if it cannot be. */
+		bool PutAside();
 		/** Tells the own other devices about a changed friend, the friends key or the link key. */
 		void SyncOwn(const QString &friend_fp = QString(), bool fk = false, bool lk = false);
 		/** The own friends key, for one friend. */

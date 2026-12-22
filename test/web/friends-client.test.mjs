@@ -25,7 +25,7 @@ import { FriendsClient, MUTE_FOREVER, cleanAnswers, cleanEmbed, cleanPlan, clean
   jpegSize, parseFriendLink } from '../../web/js/friends/client.js';
 import * as fc from '../../web/js/friends/crypto.js';
 import { p256Public, publicFromPrivate } from '../../web/js/friends/p256.js';
-import { MemoryStore, WriteQueue } from '../../web/js/friends/store.js';
+import { IndexedDbStore, MemoryStore, WriteQueue } from '../../web/js/friends/store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -416,6 +416,225 @@ test('a store another tab has is neither read nor written', async () => {
   await c.idle();
   assert.ok(!c.enabled);
   assert.deepEqual(writes, []);
+});
+
+const NO_NETWORK = { timers: false, fetch: () => Promise.reject(new Error('no network in this test')) };
+
+/** A store that has friends, and cannot read them for a while: `broken` says whether it can. */
+async function brokenStore() {
+  const store = new MemoryStore();
+  const c = new FriendsClient(NO_NETWORK);
+  await c.setStorage(store);
+  await c.enable();
+  await c.idle();
+  const fp = c.fingerprint;
+  c.close();
+  const load = store.load.bind(store);
+  const save = store.save.bind(store);
+  store.broken = true;
+  store.saved = 0;
+  store.load = async () => {
+    if (store.broken) throw new Error('Internal error opening backing store');
+    return load();
+  };
+  store.save = async (state) => {
+    store.saved++;
+    await save(state);
+  };
+  return { store, fp, stored: load };
+}
+
+test('friends that cannot be read are not written over, and are back once they can be', async () => {
+  const { store, fp, stored } = await brokenStore();
+  const other = new FriendsClient(NO_NETWORK);
+  const otherStore = new MemoryStore();
+  await other.setStorage(otherStore);
+  await other.enable();
+  const backup = await other.saveBackup('correct horse battery');
+  const c = new FriendsClient(NO_NETWORK);
+  await c.setStorage(store);
+  assert.equal(c.unreadable, true);
+  assert.match(c.problem, /cannot be read/);
+  // Everything that would make an identity here, and every switch
+  await c.enable();
+  assert.equal(await c.restoreBackup(backup, 'correct horse battery'), false);
+  assert.equal(await c.carryIn(JSON.stringify(await friendsBundle(await otherStore.load()))), false);
+  await c.joinLink('controltogether://link/AAAAAAAAAAAAAAAAAAAAAA');
+  assert.equal(c.linkState, '');
+  await c.setMyState('away');
+  await c.setShareOwned(false);
+  await c.setReadReceipts(false);
+  await c.disable();
+  await c.idle();
+  assert.equal(c.enabled, false);
+  assert.equal(store.saved, 0);
+  assert.equal((await stored()).fp, fp);
+  // Still not: it says so again
+  await c.readAgain();
+  assert.equal(c.unreadable, true);
+  store.broken = false;
+  await c.readAgain();
+  assert.equal(c.unreadable, false);
+  assert.equal(c.problem, '');
+  assert.equal(c.enabled, true);
+  assert.equal(c.fingerprint, fp);
+  assert.deepEqual(store.aside, []);
+  c.close();
+  other.close();
+});
+
+test('a store that is still being read takes no new identity', async () => {
+  const { store, fp } = await brokenStore();
+  store.broken = false;
+  const { load } = store;
+  let read;
+  const slow = new Promise((resolve) => { read = resolve; });
+  store.load = () => slow.then(load);
+  const c = new FriendsClient(NO_NETWORK);
+  const reading = c.setStorage(store);
+  await c.enable();
+  assert.equal(store.saved, 0);
+  read();
+  await reading;
+  await c.idle();
+  assert.equal(c.fingerprint, fp);
+  c.close();
+});
+
+test('starting new puts the friends that cannot be read aside, and only then', async () => {
+  const { store, fp } = await brokenStore();
+  const putAside = store.putAside.bind(store);
+  // The old ones cannot be kept: nothing is changed
+  store.putAside = async () => {
+    throw new Error('blocked');
+  };
+  const c = new FriendsClient(NO_NETWORK);
+  await c.setStorage(store);
+  await c.startNew();
+  assert.equal(c.unreadable, true);
+  await c.enable();
+  assert.equal(c.enabled, false);
+  // Put aside: the place is empty and can be read
+  store.putAside = async () => {
+    await putAside();
+    store.broken = false;
+  };
+  await c.startNew();
+  assert.equal(c.unreadable, false);
+  assert.equal(c.enabled, false);
+  assert.equal(store.saved, 0);
+  await c.enable();
+  await c.idle();
+  assert.ok(c.enabled && c.fingerprint !== fp);
+  assert.deepEqual(store.aside.map((s) => s.fp), [fp]);
+  // Switched off, nothing stays behind
+  await c.disable();
+  assert.deepEqual(store.aside, []);
+  assert.equal(await store.load(), null);
+});
+
+test('starting new keeps the friends if they can be read by now', async () => {
+  const { store, fp } = await brokenStore();
+  const c = new FriendsClient(NO_NETWORK);
+  await c.setStorage(store);
+  store.broken = false;
+  await c.startNew();
+  assert.equal(c.enabled, true);
+  assert.equal(c.fingerprint, fp);
+  assert.deepEqual(store.aside, []);
+  c.close();
+});
+
+/** What plays the browser's IndexedDB: one database, its object stores by name, and connections that can be lost. */
+function fakeIndexedDb() {
+  const db = { version: 0, stores: new Map(), opened: 0, lost: false };
+  const later = (f) => setImmediate(f);
+  const storeOf = (names) => (name) => {
+    assert.ok(names.includes(name) && db.stores.has(name), name);
+    let own = name;
+    const answer = (value) => {
+      const r = { result: value };
+      later(() => r.onsuccess && r.onsuccess());
+      return r;
+    };
+    return {
+      get name() { return own; },
+      set name(to) {
+        db.stores.set(to, db.stores.get(own));
+        db.stores.delete(own);
+        own = to;
+      },
+      get: (key) => answer(db.stores.get(own).get(key)),
+      put: (value, key) => answer(db.stores.get(own).set(key, structuredClone(value)) && key),
+      clear: () => answer(db.stores.get(own).clear()),
+    };
+  };
+  db.open = (_, version) => {
+    const request = {};
+    later(() => {
+      db.opened++;
+      const connection = {
+        lost: db.lost,
+        version: db.version,
+        get objectStoreNames() { return [...db.stores.keys()]; },
+        createObjectStore: (name) => db.stores.set(name, new Map()),
+        transaction: (names) => {
+          if (connection.lost) throw new Error('Connection to Indexed Database server lost');
+          const tx = { objectStore: storeOf([].concat(names)) };
+          setTimeout(() => tx.oncomplete && tx.oncomplete(), 5);
+          return tx;
+        },
+        close() {},
+      };
+      request.result = connection;
+      const to = version || db.version || 1;
+      if (to < db.version) {
+        request.error = new Error('VersionError');
+        request.onerror();
+        return;
+      }
+      if (to > db.version) {
+        db.version = connection.version = to;
+        request.transaction = { objectStore: storeOf([...db.stores.keys()]), abort() {} };
+        request.onupgradeneeded();
+      }
+      later(() => request.onsuccess());
+    });
+    return request;
+  };
+  return db;
+}
+
+test('the browser\'s store: a lost connection is opened anew, a broken record is renamed as it is', async (t) => {
+  const db = fakeIndexedDb();
+  globalThis.indexedDB = db;
+  t.after(() => delete globalThis.indexedDB);
+  const store = new IndexedDbStore('test');
+  assert.equal(await store.load(), null, 'nothing there yet');
+  await store.save({ fp: 'old' });
+  assert.deepEqual(await store.load(), { fp: 'old' });
+  store.close();
+  // The connection is lost right away; the one after it is not
+  db.lost = true;
+  await assert.rejects(store.load(), /lost/);
+  db.lost = false;
+  assert.deepEqual(await store.load(), { fp: 'old' });
+  // There, but as nothing: not the same as no friends
+  db.stores.get('state').set('state', null);
+  await assert.rejects(store.load(), /cannot be opened/);
+  await store.putAside();
+  assert.equal(await store.load(), null);
+  await store.save({ fp: 'new' });
+  const aside = [...db.stores.keys()].filter((name) => name !== 'state');
+  assert.equal(aside.length, 1);
+  assert.match(aside[0], /^state-unreadable-\d+$/);
+  assert.equal(db.stores.get(aside[0]).get('state'), null, 'as it was');
+  // The next page opens the database as it is now
+  const next = new IndexedDbStore('test');
+  assert.deepEqual(await next.load(), { fp: 'new' });
+  await next.clear();
+  assert.equal(await next.load(), null);
+  assert.equal(db.stores.get(aside[0]).size, 0);
 });
 
 // ------------------------------------------------------------------ two browsers

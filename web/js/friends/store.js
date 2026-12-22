@@ -5,8 +5,9 @@
 // (gui/src/friends.cpp); a browser keeps it in IndexedDB, which stores the object as it is,
 // CryptoKeys included (structured clone), so private keys never leave WebCrypto.
 //
-// A store has load() (the state, or null), save(state) and clear(). save() takes its copy of
-// the state at once, before it returns to the event loop: what changes afterwards is not in it.
+// A store has load() (the state, or null), save(state), clear() and putAside(). save() takes its
+// copy of the state at once, before it returns to the event loop: what changes afterwards is not
+// in it. putAside() keeps a state that cannot be read under another name and leaves its place empty.
 // WriteQueue below lets the client save as often as it likes: one write at a time, never two
 // interleaved, and a save() resolves only once a write that started after it is done (so a
 // ratchet is on disk before its message goes out).
@@ -14,6 +15,7 @@
 /** Keeps the state in memory only, as a copy: for tests, and where IndexedDB is missing. */
 export class MemoryStore {
   #data = null;
+  #aside = [];
 
   async load() {
     return this.#data === null ? null : structuredClone(this.#data);
@@ -25,6 +27,17 @@ export class MemoryStore {
 
   async clear() {
     this.#data = null;
+    this.#aside = [];
+  }
+
+  async putAside() {
+    this.#aside.push(this.#data);
+    this.#data = null;
+  }
+
+  /** What was put aside, oldest first. */
+  get aside() {
+    return this.#aside;
   }
 }
 
@@ -57,27 +70,55 @@ export class IndexedDbStore {
     this.name = name;
   }
 
-  #open() {
+  /** The database as it is, made if there is none; with `version` and `aside` changed as putAside() needs it. */
+  #open(version = undefined, aside = '') {
     if (this.#db) return this.#db;
-    this.#db = new Promise((resolve, reject) => {
-      const request = globalThis.indexedDB.open(this.name, 1);
-      request.onupgradeneeded = () => request.result.createObjectStore('state');
+    // Only this connection's own end forgets it, not a newer one that has taken its place
+    const forget = () => {
+      if (this.#db === opening) this.#db = null;
+    };
+    const opening = new Promise((resolve, reject) => {
+      const request = version ? globalThis.indexedDB.open(this.name, version) : globalThis.indexedDB.open(this.name);
+      let late = false;
+      request.onupgradeneeded = () => {
+        // Said to have failed already: nothing is changed behind the player's back
+        if (late) {
+          request.transaction.abort();
+          return;
+        }
+        if (aside) request.transaction.objectStore('state').name = aside;
+        request.result.createObjectStore('state');
+      };
       request.onsuccess = () => {
         const db = request.result;
+        if (late) {
+          db.close();
+          return;
+        }
         // A newer page that changes the database: this one lets go
         db.onversionchange = () => {
           db.close();
-          this.#db = null;
+          forget();
         };
+        // The browser took the connection away: the next use opens a new one
+        db.onclose = forget;
         resolve(db);
       };
       request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error('the friends database is blocked by another tab'));
+      request.onblocked = () => {
+        late = true;
+        reject(new Error('the friends database is blocked by another tab'));
+      };
     });
-    this.#db.catch(() => {
-      this.#db = null;
-    });
-    return this.#db;
+    this.#db = opening;
+    opening.catch(forget);
+    return opening;
+  }
+
+  /** Lets the connection go: the next use opens a new one. */
+  #letGo() {
+    if (this.#db) this.#db.then((db) => db.close(), () => {});
+    this.#db = null;
   }
 
   /** Whether this tab may use the state: false while another tab of the page has it. */
@@ -101,9 +142,17 @@ export class IndexedDbStore {
   }
 
   async load() {
-    const db = await this.#open();
-    const value = await done(db.transaction('state', 'readonly').objectStore('state').get('state'));
-    return value === undefined ? null : value;
+    try {
+      const db = await this.#open();
+      const value = await done(db.transaction('state', 'readonly').objectStore('state').get('state'));
+      // No record is undefined: null is one that is there, but that the browser cannot open
+      if (value === null) throw new Error('the friends are there, but cannot be opened');
+      return value === undefined ? null : value;
+    } catch (e) {
+      // A connection that was lost stays lost: the next try gets its own
+      this.#letGo();
+      throw e;
+    }
   }
 
   async save(state) {
@@ -114,11 +163,23 @@ export class IndexedDbStore {
     await finished(tx);
   }
 
+  /** Removes the state, and what was put aside before it: friends that are switched off leave nothing here. */
   async clear() {
     const db = await this.#open();
-    const tx = db.transaction('state', 'readwrite', { durability: 'strict' });
-    tx.objectStore('state').delete('state');
+    const names = Array.from(db.objectStoreNames);
+    const tx = db.transaction(names, 'readwrite', { durability: 'strict' });
+    for (const name of names) tx.objectStore(name).clear();
     await finished(tx);
+  }
+
+  /**
+   * Keeps the record under another name in the same database and leaves its place empty. A record
+   * that cannot be read cannot be copied either: so the whole object store is renamed, as it is.
+   */
+  async putAside() {
+    const { version } = await this.#open();
+    this.#letGo();
+    await this.#open(version + 1, `state-unreadable-${Date.now()}`);
   }
 
   close() {
@@ -126,10 +187,7 @@ export class IndexedDbStore {
       this.#release();
       this.#release = null;
     }
-    if (this.#db) {
-      this.#db.then((db) => db.close(), () => {});
-      this.#db = null;
-    }
+    this.#letGo();
   }
 }
 

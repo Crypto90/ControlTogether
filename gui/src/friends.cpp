@@ -935,9 +935,21 @@ void FriendsClient::Load()
 	my_free = settings.value(QStringLiteral("free")).toString();
 }
 
+bool FriendsClient::PutAside()
+{
+	const QString path = QDir(folder).filePath(QStringLiteral("friends.dat"));
+	if(!QFile::exists(path)
+		|| QFile::rename(path, QDir(folder).filePath(QStringLiteral("friends-%1.unreadable").arg(QDateTime::currentSecsSinceEpoch()))))
+		return true;
+	problem = tr("The friends of this computer cannot be read, and their file cannot be put aside. Nothing was changed.");
+	emit changed();
+	return false;
+}
+
 void FriendsClient::Save()
 {
-	if(folder.isEmpty())
+	// Off, or friends that could not be read: nothing goes over the file that is there
+	if(folder.isEmpty() || !enabled)
 		return;
 	QDir().mkpath(folder);
 	fc::Key32 key{};
@@ -997,11 +1009,23 @@ void FriendsClient::enable()
 {
 	if(enabled)
 		return;
+	if(QFile::exists(QDir(folder).filePath(QStringLiteral("friends.dat"))))
+	{
+		// It may only have been for a moment (a password store that was locked): friends that can be
+		// read now are simply on again
+		problem.clear();
+		SetStorage(folder, secret_name);
+		if(enabled)
+		{
+			PublishCard();
+			emit changed();
+			return;
+		}
+	}
 	generation++;
 	// A file that could not be read is kept aside, not written over: a key found later still opens it
-	const QString path = QDir(folder).filePath(QStringLiteral("friends.dat"));
-	if(QFile::exists(path))
-		QFile::rename(path, QDir(folder).filePath(QStringLiteral("friends-%1.unreadable").arg(QDateTime::currentSecsSinceEpoch())));
+	if(!PutAside())
+		return;
 	fc::Identity id;
 	if(!fc::MakeIdentity(id))
 	{
@@ -5020,9 +5044,6 @@ bool FriendsClient::RestoreFrom(QJsonObject restored)
 {
 	if(!restored.contains(QStringLiteral("identity")))
 		return false;
-	const QString path_now = QDir(folder).filePath(QStringLiteral("friends.dat"));
-	if(!enabled && QFile::exists(path_now))
-		QFile::rename(path_now, QDir(folder).filePath(QStringLiteral("friends-%1.unreadable").arg(QDateTime::currentSecsSinceEpoch())));
 	// This computer becomes a new device of the identity, on the server it uses now
 	fc::DeviceId device{};
 	coplay::RandomBytes(device.data(), device.size());
@@ -5035,7 +5056,7 @@ bool FriendsClient::RestoreFrom(QJsonObject restored)
 	state = restored;
 	// The keys have to be the identity the bundle names
 	fc::Identity id;
-	if(!Identity(id) || B64(id.fp) != OwnFp(state))
+	if(!Identity(id) || B64(id.fp) != OwnFp(state) || (!enabled && !PutAside()))
 	{
 		state = before;
 		return false;
