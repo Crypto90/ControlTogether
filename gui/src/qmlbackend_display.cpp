@@ -227,6 +227,11 @@ QObject *QmlBackend::liveAlerts() const
     return live_alerts;
 }
 
+QObject *QmlBackend::sourcesObject() const
+{
+    return web_sources;
+}
+
 QObject *QmlBackend::twitchElementsObject() const
 {
     return twitch_elements;

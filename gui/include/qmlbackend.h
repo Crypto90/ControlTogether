@@ -110,6 +110,8 @@ class QmlBackend : public QObject
     // The player's Twitch account and its events, and the alerts made of them
     Q_PROPERTY(QObject* twitch READ twitchClient CONSTANT)
     Q_PROPERTY(QObject* alerts READ liveAlerts CONSTANT)
+    /** Web pages in the live stream, as OBS' browser sources (websources.h). */
+    Q_PROPERTY(QObject* sources READ sourcesObject CONSTANT)
     // What the Twitch channel shows on the game picture: latest follower, goals, poll, chat, ...
     Q_PROPERTY(QObject* twitchElements READ twitchElementsObject CONSTANT)
     Q_PROPERTY(QObject* viewerActions READ viewerActionsObject CONSTANT)
@@ -367,6 +369,7 @@ public:
     class LiveSkins *LiveSkinsBackend() const { return live_skins; }
     QObject *twitchClient() const;
     QObject *liveAlerts() const;
+    QObject *sourcesObject() const;
     QObject *twitchElementsObject() const;
     QObject *viewerActionsObject() const;
     QObject *deviceCheckObject() const;
@@ -447,6 +450,8 @@ public:
 #ifdef CHIAKI_HAVE_WEBENGINE
     Q_INVOKABLE void setWebEngineHints(QQuickWebEngineProfile *profile);
     Q_INVOKABLE void clearCookies(QQuickWebEngineProfile *profile);
+    /** What the browser sources' pages keep (cookies, their own notes), apart from the PSN login's; made when first used. */
+    Q_INVOKABLE QQuickWebEngineProfile *webSourcesProfile();
 #endif
 
 signals:
@@ -705,6 +710,8 @@ private:
     class Clips *clip_shelf = {};
     class TwitchClient *twitch = {};
     class LiveAlerts *live_alerts = {};
+    class WebSources *web_sources = {};
+    class PageSounds *page_sounds = {};
     class TwitchElements *twitch_elements = {};
     class ViewerActions *viewer_actions = {};
     class DeviceCheck *device_check = {};
@@ -739,5 +746,6 @@ private:
     QMap<QString, PsnHost> psn_nickname_hosts = {};
 #ifdef CHIAKI_HAVE_WEBENGINE
     SecUaRequestInterceptor * request_interceptor = {};
+    QQuickWebEngineProfile *web_sources_profile = {};
 #endif
 };

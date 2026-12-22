@@ -815,6 +815,37 @@ Item {
         }
     }
 
+    // The browser sources (Chiaki.sources, docs/live-streaming.md): one web page each, shown on the stream's
+    // pictures and, if wanted, over the game on the streamer's own screen (with OpenGL nothing can be drawn over it)
+    WebPages {
+        id: webPages
+        wide: view.drawsWide && !useSeparateMenuWindow
+        upright: view.drawsUpright && !useSeparateMenuWindow
+        screen: !useSeparateMenuWindow
+        Component.onCompleted: Chiaki.sources.drawing = true
+        Component.onDestruction: Chiaki.sources.drawing = false
+    }
+
+    Loader {
+        active: !useSeparateMenuWindow && Chiaki.sources.onScreen
+        anchors.fill: parent
+        sourceComponent: Component {
+            Item {
+                WebLayer {
+                    readonly property real fit: Math.min(parent.width / 1920, parent.height / 1080)
+                    picture: "screen"
+                    pages: webPages
+                    sceneUp: view.localSceneUp
+                    x: (parent.width - 1920 * fit) / 2
+                    y: (parent.height - 1080 * fit) / 2
+                    scale: fit
+                    transformOrigin: Item.TopLeft
+                    enabled: false
+                }
+            }
+        }
+    }
+
     // Going live (Chiaki.live): the display once more, laid out like the one on screen but
     // 16:9, and drawn into a picture of the stream's size that the app lays over the game
     // picture of the stream (QmlMainWindow::captureLiveFrame). It never shows on screen:
@@ -827,7 +858,7 @@ Item {
         readonly property bool sceneUp: !!Chiaki.scenes && Chiaki.scenes.shown !== "game"
         /** A Twitch alert is up: it goes on top of whatever the stream shows. */
         readonly property bool alertUp: !!Chiaki.alerts && !!Chiaki.alerts.current.kind
-        active: view.drawsWide && !useSeparateMenuWindow && (!!Chiaki.live.values.overlays || sceneUp || alertUp)
+        active: view.drawsWide && !useSeparateMenuWindow && (!!Chiaki.live.values.overlays || sceneUp || alertUp || Chiaki.sources.onWide)
         onSceneUpChanged: if (active) Chiaki.window.setLiveScene(sceneUp)
         onActiveChanged: Chiaki.window.setLiveScene(active && sceneUp)
         sourceComponent: Component {
@@ -856,6 +887,15 @@ Item {
                         scale: liveCanvas.height / 1080
                         transformOrigin: Item.TopLeft
                         enabled: false
+                    }
+
+                    // Web pages: over the cards and those that stay over a scene too, under the alerts
+                    WebLayer {
+                        picture: "wide"
+                        pages: webPages
+                        sceneUp: liveOverlayLoader.sceneUp
+                        scale: liveCanvas.height / 1080
+                        transformOrigin: Item.TopLeft
                     }
 
                     StreamAlert {
@@ -900,6 +940,7 @@ Item {
                 UprightStage {
                     id: uprightCanvas
                     scene: Chiaki.scenes ? Chiaki.scenes.shown : "game"
+                    pages: webPages
                     enabled: false
                 }
 

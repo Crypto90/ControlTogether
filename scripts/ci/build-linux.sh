@@ -134,6 +134,11 @@ done
 echo "== Going live to several places at once"
 build_appimage/gui/livestream-test > build_appimage/livestream-test.log 2>&1 || { cat build_appimage/livestream-test.log; exit 1; }
 grep -E "checks, 0 failed" build_appimage/livestream-test.log
+echo "== The previews' pictures, and web pages in the stream"
+for t in livepreview-test websources-test; do
+	QT_QPA_PLATFORM=offscreen build_appimage/gui/$t > "build_appimage/$t.log" 2>&1 || { cat "build_appimage/$t.log"; exit 1; }
+	grep -E "checks, 0 failed" "build_appimage/$t.log"
+done
 echo "== The upright picture of a live stream (skipped without a graphics card, as in a container)"
 build_appimage/gui/uprightpicture-test
 

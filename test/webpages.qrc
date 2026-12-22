@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/live">
+    <file alias="pagesound.js">../web/js/live/pagesound.js</file>
+  </qresource>
+</RCC>

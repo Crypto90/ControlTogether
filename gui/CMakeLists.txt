@@ -174,6 +174,10 @@ set(SOURCE_FILES
 	src/twitch.cpp
 	include/livealerts.h
 	src/livealerts.cpp
+	include/websources.h
+	src/websources.cpp
+	include/pagesounds.h
+	src/pagesounds.cpp
 	include/twitchelements.h
 	include/vieweractions.h
 	src/twitchelements.cpp
@@ -662,6 +666,18 @@ if(COPLAY_ENABLE_TESTS)
 	target_include_directories(uprightpicture-test PRIVATE include)
 	target_link_libraries(uprightpicture-test PkgConfig::LIBPLACEBO)
 	set_target_properties(uprightpicture-test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+	# Browser sources (test/websources.cpp): the list, whose sound goes where, TikNova's overlays from a server of its own
+	add_executable(websources-test "${CMAKE_SOURCE_DIR}/test/websources.cpp" include/websources.h src/websources.cpp)
+	target_include_directories(websources-test PRIVATE include)
+	target_link_libraries(websources-test Qt::Core Qt::Gui Qt::Network)
+	# The same as the app draws them (test/webpages.cpp): its QML, Qt WebEngine and pages from a server of its own
+	if (${Qt6WebEngineQuick_FOUND})
+		add_executable(webpages-test "${CMAKE_SOURCE_DIR}/test/webpages.cpp" include/websources.h src/websources.cpp "${CMAKE_SOURCE_DIR}/test/webpages.qrc")
+		target_include_directories(webpages-test PRIVATE include)
+		target_compile_definitions(webpages-test PRIVATE CHIAKI_HAVE_WEBENGINE SCENES="${CMAKE_CURRENT_SOURCE_DIR}/src/qml/scenes")
+		target_link_libraries(webpages-test Qt::Core Qt::Gui Qt::Network Qt::Quick Qt::WebEngineQuick)
+		set_target_properties(webpages-test PROPERTIES AUTOMOC ON AUTORCC ON)
+	endif()
 	# What the preview windows show of it (test/livepreview.cpp)
 	add_executable(livepreview-test "${CMAKE_SOURCE_DIR}/test/livepreview.cpp" include/livepreview.h src/livepreview.cpp)
 	target_include_directories(livepreview-test PRIVATE include)

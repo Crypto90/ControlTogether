@@ -14,8 +14,11 @@
 #include "gamenight.h"
 #include "clips.h"
 #include "livepreview.h"
+#include "livestream.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
+#include "pagesounds.h"
+#include "websources.h"
 #include "devicecheck.h"
 #include "gamecomputersetup.h"
 #include "keymouse.h"
@@ -590,6 +593,23 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     };
     connect(twitch, &TwitchClient::changed, this, room_stream);
     connect(this, &QmlBackend::sessionChanged, this, room_stream);
+    // Browser sources: web pages in the stream, heard where they show
+    page_sounds = new PageSounds(this);
+    web_sources = new WebSources({ [settings = settings]() { return settings->GetValue(QStringLiteral("sources/list")).toByteArray(); },
+        [settings = settings](const QByteArray &list) { settings->SetValue(QStringLiteral("sources/list"), list); } }, this);
+    web_sources->SetSink([this](const WebSources::Piece &p) {
+        if (p.shapes)
+            live::Engine::Get().PushPage(p.tap, p.pcm, p.frames, p.rate, p.gain, p.shapes);
+        if (p.here && session)
+            page_sounds->Play(p.tap, p.pcm, p.frames, p.rate, p.gain, settings->GetAudioOutDevice());
+    });
+    auto scene_up = [this]() { web_sources->SetSceneUp(live_scenes->shown() != QLatin1String("game")); };
+    connect(live_scenes, &LiveScenes::sceneChanged, web_sources, scene_up);
+    scene_up();
+    connect(this, &QmlBackend::sessionChanged, page_sounds, [this](StreamSession *s) {
+        if (!s)
+            page_sounds->Stop();
+    });
     twitch_elements = new TwitchElements(settings, twitch, live_controller, live_alerts, this);
     connect(twitch, &TwitchClient::Event, twitch_elements, &TwitchElements::OnTwitchEvent);
     viewer_actions = new ViewerActions(settings, twitch, this);
@@ -2497,6 +2517,16 @@ void QmlBackend::clearCookies(QQuickWebEngineProfile *profile)
 {
     auto cookieStore = profile->cookieStore();
     cookieStore->deleteAllCookies();
+}
+
+QQuickWebEngineProfile *QmlBackend::webSourcesProfile()
+{
+    if (!web_sources_profile) {
+        web_sources_profile = new QQuickWebEngineProfile(this);
+        web_sources_profile->setStorageName(QStringLiteral("browser-sources"));
+        web_sources_profile->setOffTheRecord(false);
+    }
+    return web_sources_profile;
 }
 
 void QmlBackend::setWebEngineHints(QQuickWebEngineProfile *profile)
