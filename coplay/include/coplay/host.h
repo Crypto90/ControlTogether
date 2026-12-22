@@ -655,7 +655,8 @@ class Host
 		 * This invite's key goes to people the host does not know: the list of public rooms, a called
 		 * viewer, a room link anybody may have. Said before it does. While a relay stands in front of
 		 * this computer that is no harm; should the session have to go on without it, it waits for a
-		 * new key first (HostReach::needs_new_key). Holds for this key, also in a later Host (Memory()).
+		 * new key first (HostReach::needs_new_key). Holds for this key, also in a later Host (Memory()),
+		 * and for one that SetSecret() hands to guests who may have come in with it.
 		 */
 		void KeyWentToStrangers(const Secret &key);
 		/**

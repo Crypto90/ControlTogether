@@ -2560,7 +2560,8 @@ void StreamSession::CoPlayUseSecret(const std::array<uint8_t, 16> &secret)
 			: local.isEmpty() ? QStringLiteral("127.0.0.1") : local);
 		coplay->invite = coplay->invite_address.isEmpty() ? coplay->invite_lan : CoPlayInviteFor(coplay->invite_address);
 	}
-	if(coplay->room || (coplay->queue && coplay->queue->On()))
+	// Strangers get this one as well: from the list, the queue, or as guests who had the one before (Host::SetSecret())
+	if(coplay->room || (coplay->queue && coplay->queue->On()) || coplay->host->Memory().stranger_keys.count(secret))
 	{
 		CoPlayKeyWentToStrangers();
 		// The project's relay went this moment: what brings strangers ends first, and they do not get this one

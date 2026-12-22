@@ -3012,6 +3012,7 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 		std::lock_guard<std::mutex> lock(mutex);
 		if(secret == config.secret)
 			return;
+		const bool strangers_had_it = stranger_keys.count(config.secret) > 0;
 		config.secret = secret;
 		hello_key = DeriveHelloKey(secret);
 		welcome_key = DeriveWelcomeKey(secret);
@@ -3036,8 +3037,12 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 		for(auto &entry : guests)
 		{
 			Guest &g = *entry.second;
-			g.new_key_since_ms = tell == NewKeyFor::GuestsInside && g.ticket.empty() ? now : 0;
+			const bool told = tell == NewKeyFor::GuestsInside && g.ticket.empty();
+			g.new_key_since_ms = told ? now : 0;
 			g.new_key_sent_ms = 0;
+			// Strangers may have come in with the key before: then this one is theirs, too
+			if(told && strangers_had_it)
+				stranger_keys.insert(secret);
 		}
 		TickNewKey(now);
 	}

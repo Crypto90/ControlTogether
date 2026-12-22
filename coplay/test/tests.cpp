@@ -11910,6 +11910,50 @@ TEST(net_project_relay_gone_and_an_answer_from_the_old_room_still_on_its_way)
 	CHECK(heard(invited, 700) > 0);
 }
 
+TEST(net_project_relay_gone_after_a_new_invite_was_handed_to_who_came_in_with_a_strangers_key)
+{
+	// The queue is over, and the host makes a new invite: who is in is handed it. If they came in with a key that
+	// strangers have, so may these be; with nobody in, the new key is nobody's but the host's
+	for(const bool somebody_in : { true, false })
+	{
+		const std::string ann = MakeRelayAccessKey();
+		TestRelay r(false, [&](RelayConfig &c) {
+			c.open = false;
+			RelayAccessKey k;
+			k.hash = RelayAccessKeyHash(ann);
+			k.name = "Ann";
+			c.access_keys = { k };
+		});
+		FakeMeetingPoint point;
+		auto hp = HostWithRelay(r, 4, [&](HostConfig &c) {
+			c.relay = r.Link(ann);
+			c.relay_fallback = true;
+			c.meet = TestMeet(point, {});
+			c.meet.own_addresses = true;
+		});
+		TestHost &h = *hp;
+		h.host->SetQueueDoor(true);
+		h.host->SetQueueDoor(false);
+		TestGuest guest(r.InviteFor(h), "Guest");
+		if(somebody_in)
+		{
+			CHECK(guest.Connect());
+			CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+		}
+		h.config.secret = GenerateSecret();
+		h.host->SetSecret(h.config.secret, NewKeyFor::GuestsInside);
+		if(somebody_in)
+			CHECK(WaitFor([&] { return guest.NewInvite().secret == h.config.secret; }, 2000));
+		CHECK(h.host->Memory().stranger_keys.count(h.config.secret) == (somebody_in ? 1u : 0u));
+		r.relay->SetAccess(false, {});
+		CHECK(WaitFor([&] { return h.host->Reach().relay_fallback; }, 4000));
+		CHECK(h.host->Reach().needs_new_key == somebody_in);
+		if(somebody_in)
+			SleepMs(700); // longer than the first note without a relay would take
+		CHECK(WaitFor([&] { return NamesPort(HostNotesFor(point, h.config.secret), h.host->Port()); }, somebody_in ? 0 : 5000) == !somebody_in);
+	}
+}
+
 TEST(net_project_relay_gone_is_known_to_the_room_that_follows)
 {
 	// Another source, the console back after a loss: a new Host with the same key and the room's memory
