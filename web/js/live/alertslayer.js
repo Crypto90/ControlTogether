@@ -19,7 +19,9 @@ const frame = document.getElementById('alerts');
 root.classList.toggle('upright', upright);
 
 function fit() {
-  root.style.transform = `scale(${upright ? Math.min(window.innerWidth / UPRIGHT_W, window.innerHeight / UPRIGHT_H) : window.innerWidth / 1920})`;
+  // (not window.innerWidth: stage.js says why)
+  const { clientWidth, clientHeight } = document.documentElement;
+  root.style.transform = `scale(${upright ? Math.min(clientWidth / UPRIGHT_W, clientHeight / UPRIGHT_H) : clientWidth / 1920})`;
 }
 window.addEventListener('resize', fit);
 fit();
