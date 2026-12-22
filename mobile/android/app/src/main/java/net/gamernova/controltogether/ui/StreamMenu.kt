@@ -954,9 +954,9 @@ fun QualityGroup(onPlacebo: () -> Unit) {
     }
 }
 
-/** The controller: how strongly it rumbles, and its settings pages (Controllers…, Keyboard & mouse…). */
+/** The controller: how strongly it rumbles, and its settings pages (Controllers…, Keyboard & mouse…, Companion). */
 @Composable
-fun ControllerMenu(keep: net.gamernova.controltogether.Keep, onControllers: () -> Unit, onKeys: (() -> Unit)?) {
+fun ControllerMenu(keep: net.gamernova.controltogether.Keep, onControllers: () -> Unit, onKeys: (() -> Unit)?, onCompanion: () -> Unit) {
     var level by remember { mutableStateOf(keep.rumbleLevel) }
     DockMenu("gamepad", "Controller") { close ->
         RumbleNames.forEachIndexed { i, n ->
@@ -965,6 +965,8 @@ fun ControllerMenu(keep: net.gamernova.controltogether.Keep, onControllers: () -
         SmMenuLine()
         SmEntry("Controllers…", icon = "gamepad") { close(); onControllers() }
         if (onKeys != null) SmEntry("Keyboard & mouse…", icon = "keyboard") { close(); onKeys() }
+        // A phone or tablet beside the game that does what this menu does
+        SmEntry("Companion on another device…", icon = "tablet") { close(); onCompanion() }
     }
 }
 

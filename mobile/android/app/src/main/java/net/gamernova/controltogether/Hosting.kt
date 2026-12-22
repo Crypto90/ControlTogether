@@ -823,8 +823,14 @@ class HostShare(
     private val _queueNow = MutableStateFlow(HostQueue())
     override val queueNow: StateFlow<HostQueue> = _queueNow
 
+    /** The room as the core said it last, whole, for the companion. */
+    @Volatile var stateNow: StateNow? = null
+        private set
+
     override fun onState(json: ByteArray) {
-        val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        val text = String(json, Charsets.UTF_8)
+        val o = runCatching { JSONObject(text) }.getOrNull() ?: return
+        stateNow = StateNow(text)
         o.optJSONObject("queue")?.let { queueJson = it }
         LiveStream.hostState(this, o) // the stream's display: the same players a guest sees
         displayState(o)

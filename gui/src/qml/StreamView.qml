@@ -12,6 +12,7 @@ import "connect" as Connect
 
 Item {
     id: view
+    objectName: "streamView"
 
     readonly property var hostWindow: view.Window.window
     // What the stream's own windows (the stream menu and its questions with the OpenGL renderer,
@@ -1438,6 +1439,35 @@ Item {
             canOpen: !view.useSeparateMenuWindow
             room: view.width
             onOpen: (id) => root.showClip(id)
+        }
+    }
+
+    // Somebody opened the companion with the code from the settings (CompanionAsk.qml), and that page is closed again:
+    // the question over the game, as the note above
+    Window {
+        transientParent: view.streamWindow
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint
+        color: "transparent"
+        width: Math.max(320, Math.min(620, view.width - 32))
+        height: companionAsk.implicitHeight
+        x: view.streamGlobalX + Math.round((view.width - width) / 2)
+        y: view.streamGlobalY + 64
+        visible: companionAsk.wanted && settingsWindow.page !== "companion" && !Chiaki.reconnecting
+                 && Chiaki.window.visibility !== Window.Hidden
+                 && Chiaki.window.visibility !== Window.Minimized
+                 && view.StackView.status === StackView.Active
+
+        CompanionAsk {
+            id: companionAsk
+            anchors.fill: parent
+        }
+    }
+
+    // The scenes' small pictures, while a companion shows them. With OpenGL nothing is drawn beside the game
+    Loader {
+        active: !useSeparateMenuWindow && !!Chiaki.companionPictures && Chiaki.companionPictures.scenesWanted
+        sourceComponent: Component {
+            CompanionScenes {}
         }
     }
 

@@ -52,6 +52,7 @@
     <file>EmoteWheel.qml</file>
     <file>ClipDialog.qml</file>
     <file>ClipNote.qml</file>
+    <file>CompanionAsk.qml</file>
     <file>GameNight.qml</file>
     <file>GameNightCard.qml</file>
     <file>GameNightNote.qml</file>
@@ -83,6 +84,7 @@
     <file>settings/UprightPicture.qml</file>
     <file>settings/ScenesPage.qml</file>
     <file>settings/ChatPage.qml</file>
+    <file>settings/CompanionPage.qml</file>
     <file>settings/TwitchPage.qml</file>
     <file>settings/AlertsPage.qml</file>
     <file>settings/TwitchElementsPage.qml</file>
@@ -131,6 +133,7 @@
     <file>scenes/WebPageEngine.qml</file>
     <file>scenes/WebPageView2.qml</file>
     <file>scenes/WebPages.qml</file>
+    <file>scenes/CompanionScenes.qml</file>
     <file>scenes/WebLayer.qml</file>
     <file>scenes/preview/game.jpg</file>
     <file>scenes/preview/nova.jpg</file>

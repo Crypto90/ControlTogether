@@ -81,6 +81,7 @@ add_library(coplay STATIC
 	src/stun.cpp
 	src/video.cpp
 	src/web.cpp
+	src/companion.cpp
 	src/webrtc.cpp
 )
 target_compile_features(coplay PUBLIC cxx_std_17)

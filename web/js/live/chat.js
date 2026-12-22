@@ -444,8 +444,8 @@ export class ReadAloud {
   }
 }
 
-/** Made-up messages to try it with, one after the other. */
-export function samples(at) {
+/** Made-up messages to try it with, one after the other; `from`: only of the chats this app reads. */
+export function samples(at, from) {
   return [
     { from: 'twitch', id: 's1', uid: '1', name: 'Luna', badges: ['sub'], text: 'hello from Lisbon' },
     { from: 'tiktok', id: 's2', uid: '2', name: 'kiki.plays', text: 'that jump was close' },
@@ -453,5 +453,7 @@ export function samples(at) {
     { from: 'tiktok', id: 's4', uid: '4', name: 'sam_on_tour', kind: 'gift', what: 'sent a Rose x5' },
     { from: 'twitch', id: 's5', uid: '5', name: 'Ben', text: 'left, there is a chest behind the tower' },
     { from: 'youtube', id: 's6', uid: 'UC6', name: 'Mina', text: 'greetings from the train, one more round please' },
-  ].map((m, i) => message(Object.assign({ at: at + i * 900 }, m)));
+    { from: 'twitch', id: 's7', uid: '7', name: 'pixelwolf', kind: 'sub', what: 'subscribed for 6 months' },
+    { from: 'twitch', id: 's8', uid: '8', name: 'Theo', badges: ['mod'], text: 'who is player two?' },
+  ].filter((m) => !from || from.indexOf(m.from) >= 0).map((m, i) => message(Object.assign({ at: at + i * 900 }, m)));
 }

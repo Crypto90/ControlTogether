@@ -133,6 +133,9 @@ class HudWeb(
         }
     }
 
+    /** The companion beside this device (AppCompanion.kt): what it shows of the display, and its presses there. */
+    fun companion(m: JSONObject) = js("ctHud.companion && ctHud.companion($m)")
+
     /** The stream menu's React: the picker on the display ({owned, packId, controller}). */
     fun react(json: String) = js("ctHud.react && ctHud.react($json)")
 
@@ -241,6 +244,9 @@ class HudWeb(
                         if (pcm.size >= 2 && LiveNative.running())
                             LiveNative.pcm(LiveNative.PART_PRESSES, 0, pcm, pcm.size / 2, 2, m.optInt("rate", 48000))
                     }
+                    "companion" -> AppCompanion.fromHud(m)
+                    "companion-picture" -> AppCompanion.picture("emotes", m.optString("name"), m.optString("data"))
+                    "companion-done" -> AppCompanion.done(m.optLong("press"), m.optString("error"))
                     "entranceWanted" -> Entrances.want(view.context, m.optString("entrance")) { entrance(it) }
                     "touch" -> {
                         touching = m.optBoolean("on")

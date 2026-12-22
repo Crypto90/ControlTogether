@@ -33,6 +33,7 @@
 #include <coplay/ownership.h>
 #include <coplay/video.h>
 #include <coplay/web.h>
+#include <coplay/companion.h>
 #include <coplay/viewerqueue.h>
 
 #include <algorithm>
@@ -9303,10 +9304,25 @@ struct FakeGateway : WebGateway
 		std::vector<uint64_t> closed;
 		std::vector<uint64_t> connected;
 		bool alive = true;
+		std::function<void()> stop; // a test's own thread that calls back ends here
 	};
 	std::shared_ptr<Shared> shared;
 
 	explicit FakeGateway(std::shared_ptr<Shared> s) : shared(std::move(s)) {}
+	/** Of this browser's certificate: the test's page has the same. */
+	static std::array<uint8_t, kWebFingerprintSize> Certificate(uint64_t peer_id)
+	{
+		std::array<uint8_t, kWebFingerprintSize> f{};
+		f[0] = 0x77;
+		f[1] = static_cast<uint8_t>(peer_id);
+		return f;
+	}
+	void Stop() override
+	{
+		if(shared->stop)
+			shared->stop();
+	}
+	std::array<uint8_t, kWebFingerprintSize> PeerFingerprint(uint64_t peer_id) override { return Certificate(peer_id); }
 	~FakeGateway() override
 	{
 		std::lock_guard<std::mutex> lock(shared->mutex);
@@ -9447,6 +9463,366 @@ struct WebTestHost
 
 	size_t Count(uint64_t peer, PacketType type) { return Sent(peer, type).size(); }
 };
+
+/** The companion's side of the app with a stand-in gateway and meeting point; the test is the page. */
+struct TestCompanion
+{
+	FakeMeetingPoint point;
+	std::shared_ptr<FakeGateway::Shared> web = std::make_shared<FakeGateway::Shared>();
+	std::atomic<uint64_t> now{1000};
+	std::mutex mutex;
+	std::vector<std::string> said; // what the app was told, in order
+	CompanionConfig config;
+	std::unique_ptr<Companion> c;
+
+	explicit TestCompanion(std::vector<CompanionDevice> devices = {})
+	{
+		config.secret = GenerateSecret();
+		config.meet = TestMeet(point, {});
+		config.devices = std::move(devices);
+		config.now_ms = [this] { return now.load(); };
+		config.web_factory = [this](const WebConfig &, const WebGateway::Callbacks &cb) {
+			web->callbacks = cb;
+			return std::unique_ptr<WebGateway>(new FakeGateway(web));
+		};
+		CompanionCallbacks cb;
+		cb.on_ask = [this](uint64_t peer, const std::string &name, const std::string &kind, const std::string &shown) {
+			number = shown;
+			Note("ask " + std::to_string(peer) + " " + name + " " + kind);
+		};
+		cb.on_open = [this](uint64_t peer, const CompanionDevice &d) { Note("open " + std::to_string(peer) + " " + d.name); };
+		cb.on_message = [this](uint64_t peer, const std::string &text) { Note("text " + std::to_string(peer) + " " + std::to_string(text.size()) + " " + text.substr(0, 20)); };
+		cb.on_closed = [this](uint64_t peer) { Note("closed " + std::to_string(peer)); };
+		cb.on_devices = [this] {
+			Note("devices " + std::to_string(c->Devices().size()));
+			if(meanwhile)
+				std::exchange(meanwhile, nullptr)();
+		};
+		c = std::make_unique<Companion>(config, cb);
+	}
+
+	void Note(const std::string &text)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		said.push_back(text);
+	}
+	std::vector<std::string> Said()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return std::exchange(said, {});
+	}
+	void Open(uint64_t peer) { web->callbacks.on_open(peer); }
+	void Say(uint64_t peer, const std::string &text, size_t piece = 1000)
+	{
+		for(size_t from = 0; from == 0 || from < text.size(); from += piece)
+		{
+			const std::string part = text.substr(from, piece);
+			std::vector<uint8_t> data(1, static_cast<uint8_t>((from == 0 ? 1 : 0) | (from + piece >= text.size() ? 2 : 0)));
+			data.insert(data.end(), part.begin(), part.end());
+			web->callbacks.on_message(peer, data.data(), data.size());
+		}
+	}
+	static constexpr const char *kRandom = "0123456789abcdef";
+	bool proved = false; // the app showed the last Hello() that it is the one
+	std::string number; // of the last question here
+	std::string shown; // on the last page that said Hello()
+	std::function<void()> meanwhile; // once, while the app keeps its devices
+	std::map<uint64_t, std::vector<std::string>> before; // what a page got while it said hello
+	/** The way in as the page goes it; it tells its secret also to an app that proved nothing. */
+	void Hello(uint64_t peer, const std::string &how, const std::string &with, const std::string &name = "Tablet", const std::string &id = std::string())
+	{
+		Open(peer);
+		Say(peer, "hello\n1\n" + how + "\n" + id + "\n" + kRandom + "\n" + name + "\ntablet");
+		std::vector<std::string> got = Got(peer);
+		FakeGateway mine(web);
+		proved = got.size() == 1 && got[0] == "app\n" + CompanionProof(how == "token" ? CompanionTokenMark(with) : with, kRandom,
+			mine.Answers().fingerprint, FakeGateway::Certificate(peer));
+		if(got.size() == 1 && got[0].compare(0, 4, "app\n") == 0)
+		{
+			shown = CompanionNumber(got[0].substr(4));
+			Say(peer, "secret\n" + with);
+		}
+		else
+			before[peer] = got;
+	}
+	/** The messages this page got since the last call. */
+	std::vector<std::string> Got(uint64_t peer)
+	{
+		std::vector<std::string> out = std::exchange(before[peer], {});
+		std::lock_guard<std::mutex> lock(web->mutex);
+		for(const auto &piece : web->sent[peer])
+		{
+			if(piece[0] & 1)
+				out.emplace_back();
+			CHECK(!out.empty() && piece.size() <= 1200);
+			out.back().append(piece.begin() + 1, piece.end());
+		}
+		web->sent[peer].clear();
+		return out;
+	}
+	/** The token this page got with its "ok" (after `before`, when given), the only place it is ever told. */
+	std::string Token(uint64_t peer, const std::string &id, const std::string &rights, const std::string &before = std::string())
+	{
+		std::vector<std::string> got = Got(peer);
+		if(!before.empty() && !got.empty() && got[0] == before)
+			got.erase(got.begin());
+		const std::string start = "ok\n" + id + "\n", end = "\n" + rights;
+		CHECK(got.size() == 1 && got[0].size() > start.size() + end.size() && got[0].compare(0, start.size(), start) == 0
+			&& got[0].compare(got[0].size() - end.size(), end.size(), end) == 0);
+		return got.empty() ? std::string() : got[0].substr(start.size(), got[0].size() - start.size() - end.size());
+	}
+	bool Closed(uint64_t peer)
+	{
+		std::lock_guard<std::mutex> lock(web->mutex);
+		return std::find(web->closed.begin(), web->closed.end(), peer) != web->closed.end();
+	}
+};
+
+TEST(companion_pairs_once_and_comes_back_by_its_token)
+{
+	TestCompanion t;
+	using S = std::vector<std::string>;
+	// Nobody gets in without a code, nor with a wrong one
+	t.Hello(1, "code", "");
+	CHECK(t.Got(1) == S{"no\ncode"});
+	const std::string code = t.c->NewCode();
+	CHECK(t.c->Link("https://example.org/play", code) == "https://example.org/play/companion/#" + SecretToString(t.config.secret) + "?p=" + code);
+	t.Hello(2, "code", std::string(code.size(), 'A'));
+	CHECK(t.Got(2) == S{"no\ncode"} && !t.proved);
+	CHECK(t.Said().empty());
+
+	// The right one waits for the word here, says nothing to the app before it, and works once
+	t.Hello(3, "code", code, "Mika's tablet");
+	CHECK(t.Got(3) == S{"wait"} && t.proved);
+	CHECK(t.number.size() == 2 && t.number == t.shown);
+	t.Say(3, "{\"do\":\"end\"}");
+	CHECK(!t.c->Send(3, "{}"));
+	CHECK(t.Said() == S{"ask 3 Mika's tablet tablet"});
+	t.Hello(4, "code", code);
+	CHECK(t.Got(4) == S{"no\ncode"});
+	t.c->Allow(3, CompanionRights::Stream);
+	t.c->Allow(3, CompanionRights::Everything); // a second click counts for nothing
+	CHECK(t.Said() == (S{"devices 1", "open 3 Mika's tablet"}));
+	const CompanionDevice device = t.c->Devices()[0];
+	CHECK(device.rights == CompanionRights::Stream && device.kind == "tablet");
+	const std::string token = t.Token(3, device.id, "stream");
+	// The app keeps no more of the token than it needs to know it again
+	CHECK(token.size() == 32 && device.mark == CompanionTokenMark(token) && device.mark.find(token) == std::string::npos);
+
+	// Messages both ways, long ones in pieces
+	t.Say(3, std::string(5000, 'x'));
+	CHECK(t.Said() == S{"text 3 5000 xxxxxxxxxxxxxxxxxxxx"});
+	const std::string state(300000, 'y');
+	CHECK(t.c->Send(3, state));
+	CHECK(t.Got(3) == S{state});
+	CHECK(t.c->Send(3, ""));
+	CHECK(t.Got(3) == S{""});
+
+	// Gone and back, also after the app was started anew; another token does not work
+	t.web->callbacks.on_closed(3);
+	CHECK(t.Said() == S{"closed 3"});
+	CHECK(!t.c->Send(3, "{}"));
+	TestCompanion later({device});
+	later.Hello(9, "token", token, "Tablet", device.id);
+	CHECK(later.Said() == S{"open 9 Mika's tablet"} && later.proved);
+	later.Hello(10, "token", std::string(32, 'b'), "Tablet", device.id);
+	CHECK(later.Got(10) == S{"no\ntoken"} && !later.proved);
+	later.Hello(12, "token", device.mark, "Tablet", device.id);
+	CHECK(later.Got(12) == S{"no\ntoken"});
+	later.Hello(13, "token", token, "Tablet", "another");
+	CHECK(later.Got(13) == S{"no\ntoken"} && !later.proved);
+	// Forgotten: out at once, and the token is worth nothing
+	later.Got(9);
+	later.c->SetRights(device.id, CompanionRights::Look);
+	CHECK(later.c->Devices()[0].rights == CompanionRights::Look);
+	later.c->Forget(device.id);
+	CHECK(later.Got(9) == S{"no\ntoken"});
+	CHECK(later.Closed(9));
+	CHECK(later.Said() == (S{"devices 1", "closed 9", "devices 0"}));
+	later.Hello(11, "token", token, "Tablet", device.id);
+	CHECK(later.Got(11) == S{"no\ntoken"});
+}
+
+TEST(companion_keeps_strangers_and_oversized_messages_out)
+{
+	TestCompanion t;
+	using S = std::vector<std::string>;
+	// The code runs out, and ends with the QR code
+	std::string code = t.c->NewCode();
+	t.now += kCompanionCodeMs;
+	t.Hello(1, "code", code);
+	CHECK(t.Got(1) == S{"no\ncode"});
+	code = t.c->NewCode();
+	t.c->EndCode();
+	t.Hello(2, "code", code);
+	CHECK(t.Got(2) == S{"no\ncode"});
+	// Another version, no hello, bytes of nothing
+	t.Open(3);
+	t.Say(3, "hello\n2\ncode\n\n0123456789abcdef\ny\nphone");
+	CHECK(t.Got(3) == S{"no\nversion"});
+	t.Open(4);
+	t.Say(4, "{}");
+	CHECK(t.Got(4) == S{"no\nversion"});
+	const uint8_t middle[] = {0, 'x'};
+	t.Open(5);
+	t.web->callbacks.on_message(5, middle, 0);
+	t.web->callbacks.on_message(5, middle, sizeof(middle));
+	CHECK(t.Got(5).empty());
+	// A stranger has nothing long to say
+	t.Say(5, std::string(3000, 'x'));
+	CHECK(t.Closed(5));
+	// Denied; and who is in and sends too much is out
+	t.Hello(6, "code", t.c->NewCode());
+	t.c->Deny(6);
+	CHECK(t.Got(6) == (S{"wait", "no\ndenied"}));
+	t.Hello(7, "code", t.c->NewCode());
+	t.c->Allow(7, CompanionRights::Everything);
+	t.Said();
+	const std::string token = t.Token(7, t.c->Devices()[0].id, "everything", "wait");
+	t.Say(7, std::string(kCompanionMaxIn + 1, 'x'));
+	CHECK(t.Closed(7));
+	CHECK(t.Said() == S{"closed 7"});
+	// Six at once
+	const std::string id = t.c->Devices()[0].id;
+	for(uint64_t peer = 20; peer < 20 + kCompanionMaxConnected; peer++)
+		t.Hello(peer, "token", token, "Tablet", id);
+	CHECK(t.Said().size() == kCompanionMaxConnected);
+	t.Hello(30, "token", token, "Tablet", id);
+	CHECK(t.Got(30) == S{"no\nfull"});
+	CHECK(t.Said().empty());
+	// Nor with a yes at the app; nothing is kept of it then
+	t.Hello(31, "code", t.c->NewCode());
+	CHECK(t.Said() == S{"ask 31 Tablet tablet"});
+	t.c->Allow(31, CompanionRights::Everything);
+	CHECK(t.Got(31) == (S{"wait", "no\nfull"}) && t.Said().empty() && t.c->Devices().size() == 1);
+	// The sixth comes in between the yes and the way in, or the one who waited goes: nobody has that token
+	t.web->callbacks.on_closed(20);
+	t.Hello(32, "code", t.c->NewCode());
+	t.Said();
+	t.meanwhile = [&t, token, id] { t.Hello(33, "token", token, "Tablet", id); };
+	t.c->Allow(32, CompanionRights::Everything);
+	CHECK(t.Got(32) == (S{"wait", "no\nfull"}) && t.c->Devices().size() == 1);
+	CHECK(t.Said() == (S{"devices 2", "open 33 Tablet", "devices 1"}));
+	t.web->callbacks.on_closed(21);
+	t.Hello(34, "code", t.c->NewCode());
+	t.meanwhile = [&t] { t.web->callbacks.on_closed(34); };
+	t.c->Allow(34, CompanionRights::Everything);
+	CHECK(t.c->Devices().size() == 1 && t.c->Devices()[0].id == id);
+}
+
+TEST(companion_shows_that_it_is_the_app_first)
+{
+	// Nobody but the app of this connection can say the proof: another secret, another random text or somebody in between
+	std::array<uint8_t, kWebFingerprintSize> app{}, device{}, between{};
+	app[0] = 1;
+	device[0] = 2;
+	between[0] = 3;
+	const std::string proof = CompanionProof("the code", "0123456789abcdef", app, device);
+	CHECK(proof.size() == 43 && proof == CompanionProof("the code", "0123456789abcdef", app, device));
+	// The page's companion/link.js makes the same (test/web/companion.test.mjs)
+	CHECK(proof == "Rpj1W2x6pRDoy7Nxy-r94myiXitJsWMDdnLWrJQjQHE");
+	CHECK(proof != CompanionProof("the code", "0123456789abcdef", app, between) && proof != CompanionProof("the code", "0123456789abcdef", between, device));
+	CHECK(proof != CompanionProof("the cod", "0123456789abcdef", app, device) && proof != CompanionProof("the code", "0123456789abcdee", app, device));
+	CHECK(CompanionProof("", "0123456789abcdef", app, device).empty());
+	CHECK(CompanionNumber(proof) == "72" && CompanionNumber("AAAA") == "00" && CompanionNumber("").empty());
+
+	TestCompanion t;
+	using S = std::vector<std::string>;
+	// The code stays good for the one who knows it, whoever only said hello
+	const std::string code = t.c->NewCode();
+	t.Open(1);
+	t.Say(1, std::string("hello\n1\ncode\n\n") + TestCompanion::kRandom + "\nStranger\nphone");
+	CHECK(t.Got(1).size() == 1);
+	t.Say(1, "hello again");
+	CHECK(t.Got(1) == S{"no\ncode"});
+	// Too short a text to be random: no page of ours
+	t.Open(2);
+	t.Say(2, "hello\n1\ncode\n\nshort\nStranger\nphone");
+	CHECK(t.Got(2) == S{"no\nversion"});
+	// Without a name it can still be asked about
+	t.Hello(3, "code", code, "");
+	CHECK(t.proved && t.Said() == S{"ask 3 Companion tablet"});
+	t.c->Allow(3, CompanionRights::Look);
+	CompanionDevice who;
+	CHECK(t.c->Who(3, who) && who.name == "Companion" && who.rights == CompanionRights::Look);
+	t.c->SetRights(who.id, CompanionRights::Stream);
+	CHECK(t.c->Who(3, who) && who.rights == CompanionRights::Stream);
+	t.c->Forget(who.id);
+	CHECK(!t.c->Who(3, who) && !t.c->Who(4, who));
+	t.Said();
+	// Nobody waits for ever, and in the way of others
+	t.Hello(5, "code", t.c->NewCode());
+	t.Said();
+	t.now += kCompanionCodeMs + 1;
+	WebOffer offer = SampleOffer();
+	std::string text;
+	CHECK(SealWebOffer(t.config.secret, offer, text));
+	HttpRequest request;
+	request.url = "https://meet.test/psrpt_meet.php";
+	request.body = MeetRequestBody(MeetRoomId(t.config.secret), offer.peer_id, MeetRole::Guest, text);
+	HttpResponse response;
+	CHECK(t.point.Post()(request, response, nullptr));
+	CHECK(WaitFor([&] { return t.Closed(5); }, 8000));
+	CHECK(WaitFor([&] { return t.Said() == S{"closed 5"}; }, 1000));
+}
+
+TEST(companion_ends_while_browsers_still_talk)
+{
+	for(int round = 0; round < 200; round++)
+	{
+		TestCompanion t;
+		std::atomic<bool> end{false};
+		std::thread talks([&] {
+			for(uint64_t peer = 1; !end; peer++)
+			{
+				t.web->callbacks.on_answers_changed();
+				t.Open(peer);
+				t.Say(peer, "nothing we know");
+			}
+		});
+		t.web->stop = [&] {
+			end = true;
+			if(talks.joinable())
+				talks.join();
+		};
+		std::this_thread::sleep_for(std::chrono::microseconds(200 * (round % 5)));
+		t.c.reset();
+		CHECK(end);
+	}
+}
+
+TEST(net_companion_is_found_at_the_meeting_point)
+{
+	TestCompanion t;
+	const std::string room = MeetRoomId(t.config.secret);
+	CHECK(WaitFor([&] { return t.c->State() == MeetState::Ok; }, 4000));
+	t.Open(77); // connected, and never says who it is
+	t.now += 11000;
+	WebOffer offer = SampleOffer();
+	std::string text;
+	CHECK(SealWebOffer(t.config.secret, offer, text));
+	HttpPost post = t.point.Post();
+	// Its answer stands there for the page, and the silent one is let go of
+	CHECK(WaitFor([&] {
+		HttpRequest request;
+		request.url = "https://meet.test/psrpt_meet.php";
+		request.body = MeetRequestBody(room, offer.peer_id, MeetRole::Guest, text);
+		HttpResponse response;
+		MeetReply reply;
+		if(!post(request, response, nullptr) || !ParseMeetReply(response.body, reply, nullptr))
+			return false;
+		for(const std::string &note : reply.notes)
+		{
+			WebAnswers answers;
+			if(OpenWebAnswers(t.config.secret, note, answers))
+				return answers.answers.size() == 1 && answers.answers[0].peer_id == offer.peer_id;
+		}
+		return false;
+	}, 4000));
+	CHECK(t.Closed(77));
+	std::lock_guard<std::mutex> lock(t.web->mutex);
+	CHECK(t.web->offers.size() == 1);
+}
 
 TEST(net_browser_is_led_to_the_host_by_the_meeting_point)
 {

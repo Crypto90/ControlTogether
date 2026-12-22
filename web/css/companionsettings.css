@@ -1,0 +1,274 @@
+/* SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL */
+
+/*
+ * Settings › Companion (js/companion/settings.js), in the phone apps' Settings and in the page's own: the desktop's
+ * CompanionPage.qml and CompanionAsk.qml.
+ */
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 18px 26px;
+  padding: 20px 22px;
+}
+
+.pair-code {
+  flex: none;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  width: 204px;
+  height: 204px;
+  border-radius: 16px;
+  overflow: hidden;
+  text-align: center;
+}
+
+.pair-code.empty {
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--field);
+}
+
+.pair-code img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pair-code small {
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.pair-how {
+  flex: 1 1 260px;
+  min-width: min(260px, 100%);
+}
+
+.pair-steps {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.pair-steps li {
+  position: relative;
+  min-height: 26px;
+  padding-left: 38px;
+  counter-increment: step;
+}
+
+.pair-steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(140, 82, 255, 0.24);
+  color: #ddd0ff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 26px;
+  text-align: center;
+}
+
+.pair-steps b,
+.pair-steps small {
+  display: block;
+}
+
+.pair-steps b {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pair-steps small {
+  margin-top: 1px;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.pair-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.pair-note {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.set-row.device .micon.here {
+  color: var(--good);
+}
+
+.set-row.device .set-text b {
+  overflow-wrap: anywhere;
+}
+
+.set-row.device .set-controls {
+  flex-wrap: nowrap;
+}
+
+.set-row.device select {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.ask-head .pill.danger,
+.ask-head .pill.danger:hover:not(:disabled) {
+  background: rgba(240, 70, 110, 0.16);
+  color: #ff9db1;
+}
+
+input.device-name {
+  width: 220px;
+  max-width: 100%;
+}
+
+/* ---- the question */
+.ask-place:empty {
+  display: none;
+}
+
+.ask-card {
+  padding: 16px;
+  border: 2px solid var(--brand-from);
+  border-radius: 20px;
+  background: linear-gradient(90deg, #2b1f55, #1d1838 70%);
+}
+
+.ask-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.ask-head > .micon {
+  flex: none;
+  color: #cdb6ff;
+}
+
+.ask-words {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.ask-words b,
+.ask-words small,
+.ask-answer b,
+.ask-answer small {
+  display: block;
+}
+
+.ask-words b {
+  font-size: 16px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.ask-words small {
+  margin-top: 2px;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.ask-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ask-answer {
+  display: block;
+  min-height: 0;
+  padding: 11px 8px;
+  border: 1px solid var(--line-strong, rgba(255, 255, 255, 0.18));
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.ask-answer:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.ask-answer.most {
+  background: var(--button);
+}
+
+.ask-answer.most:hover {
+  filter: brightness(1.15);
+}
+
+.ask-answer:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ask-answer b {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ask-answer small {
+  margin-top: 1px;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.ask-answer.most small {
+  color: #ddd0ff;
+}
+
+.ask-answer.no {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .ask-head .pill.danger {
+    display: none;
+  }
+
+  .ask-answers {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ask-answer.no {
+    display: block;
+    border-color: rgba(240, 70, 110, 0.4);
+    background: rgba(240, 70, 110, 0.16);
+    color: #ff9db1;
+  }
+
+  .ask-answer.no small {
+    color: #d9a3b1;
+  }
+}
+
+/* Over the game in a browser, while the window under Settings is closed (js/companion/pagehost.js) */
+.dialog.companion-ask {
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: none;
+}

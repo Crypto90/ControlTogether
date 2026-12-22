@@ -375,6 +375,33 @@ BackendBase {
     readonly property bool gcEvening: page.startsWith("stream-gc")
     sources: appshotSources
     streamChat: appshotChat
+    // the companion's page: Alex's tablet is in, a phone was let in once; companion=ask: another one asks
+    companion: QtObject {
+        property bool on: true
+        property bool supported: true
+        property string problem: ""
+        property string link: "https://play.controltogether.com/companion/#an-example"
+        property var asking: Qt.application.arguments.includes("companion=ask") ? ({ peer: "1", name: "Nova’s phone", kind: "phone", number: "47", another: false }) : ({})
+        property int here: 1
+        property var devices: [
+            { id: "a", name: "Alex’s tablet", kind: "tablet", rights: 3, here: true },
+            { id: "b", name: "Old phone", kind: "phone", rights: 2, here: false }
+        ]
+        function pairing(on) { }
+        function allow(peer, rights) { asking = ({}); }
+        function deny(peer) { asking = ({}); }
+        function setRights(id, rights) { }
+        function rename(id, name) { }
+        function forget(id) { }
+    }
+    companionPictures: QtObject {
+        property bool scenesWanted: false
+        function takeScene(id, image) { }
+    }
+    // any link's code: the picture of one that leads to an example
+    function qrRows(url) {
+        return "111111100100010000110111001111111 100000101101101111101000001000001 101110100111001110011100001011101 101110101101011001010000101011101 101110100010101010110001001011101 100000101010001110100010101000001 111111101010101010101010101111111 000000000000100010011100100000000 111110111110111001010011110101010 000100001100010011111101001000111 101100100101100101001000111011010 101100010111000000111110001010100 000000111101011111110010010111000 000100000010100011111001011000011 001001111010001100001010010010010 110111001110101010000110000100100 001011100010110101010010110110010 000011011000010010111001011001011 101100101111101110000110000111010 100010000001001110011111001010100 100001100001101001010000110110010 100100001110101001011001001101011 100101101010010110101010011001010 100011000000000110100111011111100 100100101110101101000011111111001 000000001000000010111100100010101 111111101110001100100001101010110 100000100100001110000111100011101 101110101011101001001010111110010 101110101010000011111000110011000 101110101000100100001011101000110 100000101000001100001111011001100 111111101000101111010011100100010".split(" ");
+    }
     live: LiveBase {
         state: chiaki.onAir ? "live" : "off"
         live: chiaki.onAir
@@ -472,7 +499,7 @@ BackendBase {
         values: Twitch.values((id, on) => chiaki.onAir && on)
         // chat=big: one message shown big, as the streamer does it in the chat's window
         data: chiaki.onAir ? Object.assign(Twitch.data(chiaki.now), { chat_signs: true, chat_live: true,
-            chat_big: Qt.application.arguments.includes("chat=big") ? { key: "b1", from: "youtube", kind: "say", name: "Mina", text: "greetings from the train, one more round please" } : ({}) }) : ({})
+            chat_big: Qt.application.arguments.includes("chat=big") ? { key: "b1", from: "tiktok", kind: "say", name: "Mina", text: "greetings from the train, one more round please" } : ({}) }) : ({})
     }
     viewerActions: ViewerActionsBase {}
     keyMouse: KeyMouseBase {}

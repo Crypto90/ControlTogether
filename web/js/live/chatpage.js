@@ -43,7 +43,7 @@ export function chatPage(o) {
 
   return {
     title: 'Chat',
-    text: 'Everything your viewers write, from all places you stream to, in one chat. Each message carries the sign of its platform.',
+    text: 'What your viewers write, in one chat. Each message carries the sign of its platform.',
     parts: [
       group('Your chats', [twitchRow]),
       group('On the stream', [

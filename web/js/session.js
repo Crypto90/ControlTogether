@@ -5,12 +5,10 @@
 // Picture, sound and controllers go straight from browser to host and back;
 // only the two notes that set the connection up pass a server.
 
-import { bytesEqual, concat, hex } from './bytes.js';
-import * as meet from './meet.js';
+import { bytesEqual, concat } from './bytes.js';
+import { ReachError, reach } from './reach.js';
 import * as P from './proto.js';
 import { FrameAssembler } from './video.js';
-
-const STUN_SERVERS = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
 
 const HELLO_INTERVAL_MS = 250;
 /** How long a guest waits for a host that lets each newcomer in by hand. */
@@ -58,7 +56,6 @@ export class JoinError extends Error {
   }
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const nowMs = () => performance.now();
 
 /** A sequence number that may start over after a pause, like VoiceSequence in the app. */
@@ -198,140 +195,31 @@ export class Session {
     if (typeof RTCPeerConnection !== 'function') {
       throw new JoinError('This browser has no WebRTC, which the direct connection to the host needs.', 'unsupported');
     }
-    const { secret, meetUrl } = this.options;
-    const { room, noteKey } = await meet.deriveSession(secret);
-    const peerId = crypto.getRandomValues(new Uint8Array(8));
-    peerId[0] |= 1; // never all zeros
-    const myId = hex(peerId);
-
-    this.status('Getting ready…');
-    // Whom to ask for this browser's address on the internet: the host's choice if
-    // its link names one ("off": nobody), otherwise the servers the app asks too
-    const stun = this.options.stun || '';
-    const iceServers = stun === 'off' ? [] : stun ? [{ urls: 'stun:' + stun }] : [{ urls: STUN_SERVERS }];
-    const pc = new RTCPeerConnection({ iceServers });
-    this.pc = pc;
-    // Like UDP: no order, nothing sent again. The protocol repairs what it needs itself.
-    const dc = pc.createDataChannel('psrpt', { ordered: false, maxRetransmits: 0 });
-    dc.binaryType = 'arraybuffer';
-    this.dc = dc;
-
-    let opened = false;
-    let failed = false;
-    let wake = () => {};
-    const woken = () => new Promise((resolve) => { wake = resolve; });
-    dc.onopen = () => {
-      opened = true;
-      wake();
-    };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') {
-        failed = true;
-        wake();
-      }
-      if (this.connected && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) this.lost('timeout');
-    };
-    dc.onclose = () => {
-      if (this.connected) this.lost('timeout');
-    };
-
-    await pc.setLocalDescription(await pc.createOffer());
-    const mine = meet.describeOffer(pc.localDescription.sdp);
-    if (!mine) throw new JoinError('This browser describes its connection in a way this page does not understand.', 'unsupported');
-    let noteStale = true;
-    let gathered = pc.iceGatheringState === 'complete';
-    pc.onicecandidate = (e) => {
-      if (e.candidate && e.candidate.candidate) {
-        if (meet.addCandidate(mine.side.candidates, e.candidate.candidate)) noteStale = true;
-      } else gathered = true;
-      wake();
-    };
-    // A moment for the browser to learn its address on the internet; the note is
-    // written again if more turns up later
-    const gatherStart = nowMs();
-    while (!gathered && nowMs() - gatherStart < 1500
-      && !mine.side.candidates.some((c) => c.type === meet.CAND_REFLEXIVE)) {
-      await Promise.race([woken(), sleep(100)]);
+    const { secret, meetUrl, stun } = this.options;
+    try {
+      await reach({
+        secret, meetUrl, stun, label: 'psrpt',
+        // Like UDP: no order, nothing sent again. The protocol repairs what it needs itself.
+        channel: { ordered: false, maxRetransmits: 0 },
+        made: (pc, dc) => { this.pc = pc; this.dc = dc; },
+        status: (text) => this.status(text),
+        gone: () => this.closed,
+        signal: this.abort.signal,
+        lost: () => { if (this.connected) this.lost('timeout'); },
+      });
+    } catch (e) {
+      if (!(e instanceof ReachError)) throw e;
+      throw new JoinError({
+        unsupported: 'This browser describes its connection in a way this page does not understand.',
+        routers: UNREACHED_TEXT,
+        meet: `The meeting point could not be reached (${e.detail}). Check your internet connection.`,
+        'no-web': 'The host is sharing, but its app did not answer a web browser. '
+          + 'It needs a version that lets friends join from a browser, with "Browsers allowed" switched on on its Host page.',
+        'no-host': 'No answer from the host, and it is not at the meeting point either. Check the link, and that the host is sharing right now.',
+        version: versionMessage(Number(e.detail) || 0),
+        cancelled: 'Cancelled',
+      }[e.kind] || e.message, e.kind);
     }
-
-    this.status('Looking for the host…');
-    const started = nowMs();
-    let note = '';
-    let hostSeen = false;
-    let answered = false;
-    let answeredMs = 0;
-    let hostProtocol = 0;
-    let remoteSet = false;
-    const added = new Set();
-    let meetProblem = '';
-    let meetFailures = 0;
-
-    while (!opened && !this.closed) {
-      const elapsed = nowMs() - started;
-      if (failed || (answered && nowMs() - answeredMs > 25000)) {
-        throw new JoinError(UNREACHED_TEXT, 'routers');
-      }
-      if (!answered && elapsed > 20000) {
-        if (meetFailures > 3 && !hostSeen) {
-          throw new JoinError(`The meeting point could not be reached (${meetProblem}). Check your internet connection.`, 'meet');
-        }
-        if (hostSeen) {
-          throw new JoinError('The host is sharing, but its app did not answer a web browser. '
-            + 'It needs a version that lets friends join from a browser, with "Browsers allowed" switched on on its Host page.', 'no-web');
-        }
-        throw new JoinError('No answer from the host, and it is not at the meeting point either. Check the link, and that the host is sharing right now.', 'no-host');
-      }
-
-      if (noteStale) {
-        noteStale = false;
-        note = await meet.sealOffer(noteKey, { peerId, fingerprint: mine.fingerprint, mid: mine.mid, side: mine.side });
-      }
-      let reply = null;
-      try {
-        reply = await meet.visit(meetUrl, room, peerId, note, this.abort.signal);
-        meetFailures = 0;
-      } catch (e) {
-        if (this.closed) break;
-        meetFailures++;
-        meetProblem = e && e.message ? e.message : 'no answer';
-      }
-      if (reply) {
-        if (reply.notes.length) hostSeen = true;
-        for (const text of reply.notes) {
-          const answers = await meet.openAnswers(noteKey, text);
-          if (!answers) continue;
-          hostProtocol = answers.protocol;
-          const answer = answers.answers.find((a) => a.peerId === myId);
-          if (!answer) continue;
-          if (!remoteSet) {
-            remoteSet = true;
-            answered = true;
-            answeredMs = nowMs();
-            this.status('Host found, connecting…');
-            await pc.setRemoteDescription({ type: 'answer', sdp: meet.answerSdp(mine.mid, answers.fingerprint, answer) });
-          }
-          for (let i = 0; i < answer.side.candidates.length; i++) {
-            const line = meet.candidateLine(answer.side.candidates[i], i);
-            const key = line.split(' ').slice(4, 8).join(' ');
-            if (added.has(key)) continue;
-            added.add(key);
-            try {
-              await pc.addIceCandidate({ candidate: line, sdpMid: mine.mid, sdpMLineIndex: 0 });
-            } catch (e) {
-              console.warn('candidate not taken:', line, e);
-            }
-          }
-        }
-      }
-      if (hostProtocol && hostProtocol !== P.PROTOCOL_VERSION) {
-        throw new JoinError(versionMessage(hostProtocol), 'version');
-      }
-      if (!opened) await Promise.race([woken(), sleep(meetFailures ? 1500 : 700)]);
-    }
-    if (this.closed) throw new JoinError('Cancelled', 'cancelled');
-
-    // The note has done its work
-    meet.visit(meetUrl, room, peerId, '', this.abort.signal).catch(() => {});
 
     this.status('Connected, saying hello…');
     await this.handshake();

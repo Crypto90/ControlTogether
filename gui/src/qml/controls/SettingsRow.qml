@@ -66,6 +66,7 @@ Item {
             visible: text.length > 0
             text: row.title
             wrapMode: Text.WordWrap
+            textFormat: Text.PlainText // a device's or a player's own name may stand here
             color: Theme.text
             font.pixelSize: 15
             font.weight: Font.ExtraBold

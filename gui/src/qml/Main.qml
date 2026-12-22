@@ -806,6 +806,18 @@ Item {
         onOpen: (id) => root.showClip(id)
     }
 
+    // Somebody opened the companion with the code from the settings, and that page is closed again. Over the game the
+    // question is the stream view's (StreamView.qml)
+    CompanionAsk {
+        z: 32
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 22
+        width: Math.min(620, parent.width - 32)
+        height: implicitHeight
+        visible: wanted && !!stack.currentItem && stack.currentItem.objectName !== "streamView" && stack.currentItem.page !== "companion"
+    }
+
     /** One of the kept clips, the newest without an id. */
     function showClip(id) {
         const kept = Chiaki.clips.kept;

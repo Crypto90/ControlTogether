@@ -33,6 +33,9 @@ QQC.AbstractButton {
     focusPolicy: Qt.StrongFocus
     implicitHeight: C.Theme.touch
     implicitWidth: skinRoom + 18 + words.implicitWidth + (compact ? 30 : 84)
+    /** How wide it is with all its words and with the name alone, whichever it shows (the head's row asks). */
+    readonly property real fullWidth: skinRoom + 18 + Math.max(headWidth.width, nameWidth.width) + 84
+    readonly property real shortWidth: skinRoom + 18 + shortNameWidth.width + 30
     Accessible.role: Accessible.Button
     Accessible.name: look ? qsTr("New this week: %1").arg(look.name) : ""
     Accessible.description: qsTr("This week's look and its controller skin")
@@ -44,6 +47,26 @@ QQC.AbstractButton {
 
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
+    }
+
+    TextMetrics {
+        id: headWidth
+        font: headLabel.font
+        text: headLabel.text
+    }
+
+    TextMetrics {
+        id: nameWidth
+        font.pixelSize: 15
+        font.weight: Font.ExtraBold
+        text: banner.look ? banner.look.name : ""
+    }
+
+    TextMetrics {
+        id: shortNameWidth
+        font.pixelSize: 14
+        font.weight: Font.ExtraBold
+        text: nameWidth.text
     }
 
     // The look's picture, the motif's side, larger than the banner: drawn into the banner's round shape
@@ -155,6 +178,7 @@ QQC.AbstractButton {
             spacing: 0
 
             Text {
+                id: headLabel
                 visible: !banner.compact
                 textFormat: Text.PlainText
                 font.pixelSize: 9

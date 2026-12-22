@@ -13,6 +13,7 @@
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
+#include <coplay/companion.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
 #include <coplay/web.h>
@@ -171,6 +172,11 @@ static void Usage()
 		"      --switch-mode S[,S] after S seconds, ask it to switch to its other mode (SteamOS: Game\n"
 		"                          Mode / Desktop Mode), as the app's Desktop Mode / Game Mode button\n"
 		"\n"
+		"coplay-sim companion --meet URL --web PAGE [--state FILE] [--secret KEY]\n"
+		"    The app's side of the companion (docs/companion.md) without an app: prints the link its\n"
+		"    QR code would carry, lets in whoever opens it, sends each line of FILE to it, again when\n"
+		"    the file changes, and prints what comes back. --secret keeps the link's key over runs.\n"
+		"\n"
 		"coplay-sim stun [server[:port] ...]\n"
 		"    Asks STUN servers under which address this machine is seen from the internet,\n"
 		"    the way the app does for the invite for friends elsewhere, and prints what\n"
@@ -216,6 +222,7 @@ struct Options
 	int max_guests = 4;
 	std::string cam;
 	std::string meet, stun;
+	std::string state; // of the companion: a file
 	/** The page for guests in a web browser; empty: no such guests. */
 	std::string web;
 	int web_port = 0;
@@ -260,6 +267,7 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--seconds") { if(!value(v)) return false; o.seconds = std::atoi(v.c_str()); }
 		else if(a == "--cam") { if(!value(o.cam)) return false; }
 		else if(a == "--meet") { if(!value(o.meet)) return false; }
+		else if(a == "--state") { if(!value(o.state)) return false; }
 		else if(a == "--stun") { if(!value(o.stun)) return false; }
 		else if(a == "--web") { if(!value(o.web)) return false; }
 		else if(a == "--web-port") { if(!value(v)) return false; o.web_port = std::atoi(v.c_str()); }
@@ -1679,6 +1687,97 @@ static int RunGuest(const Options &o)
 
 // ---------------------------------------------------------------- public address
 
+static int RunCompanion(const Options &o)
+{
+	CompanionConfig config;
+	if(!MeetOptions(o, config.meet))
+		return 2;
+	const std::string page = WebUrlFromText(o.web == "default" ? std::string() : o.web);
+	if(o.web.empty() || page.empty() || !config.meet.Enabled())
+	{
+		std::fprintf(stderr, "companion needs the address of the page (--web) and a meeting point (--meet)\n");
+		return 2;
+	}
+	if(o.secret.empty())
+		config.secret = GenerateSecret();
+	else if(!SecretFromString(o.secret, config.secret))
+	{
+		std::fprintf(stderr, "--secret: 22 letters and digits, as in an invite\n");
+		return 2;
+	}
+	config.web.enabled = true;
+	config.web.stun_servers = config.meet.stun_servers;
+
+	std::mutex mutex;
+	std::vector<uint64_t> in;
+	std::string state;
+	std::unique_ptr<Companion> companion;
+	auto send = [&](uint64_t peer) {
+		std::istringstream lines(state);
+		std::string line;
+		while(std::getline(lines, line))
+		{
+			if(!line.empty())
+				companion->Send(peer, line);
+		}
+	};
+	CompanionCallbacks cb;
+	cb.on_log = [](const std::string &text) { std::printf("%s\n", text.c_str()); };
+	cb.on_ask = [&](uint64_t peer, const std::string &name, const std::string &kind, const std::string &number) {
+		std::printf("asks: %s (%s), it shows %s, allowed everything\n", name.c_str(), kind.c_str(), number.c_str());
+		companion->Allow(peer, CompanionRights::Everything);
+	};
+	cb.on_open = [&](uint64_t peer, const CompanionDevice &device) {
+		std::printf("in: %s\n", device.name.c_str());
+		std::lock_guard<std::mutex> lock(mutex);
+		in.push_back(peer);
+		send(peer);
+	};
+	cb.on_message = [&](uint64_t peer, const std::string &text) {
+		std::printf("says: %s\n", text.c_str());
+		// Every press is done: the page waits for that
+		const size_t at = text.find("\"id\":");
+		if(text.find("\"t\":\"do\"") == std::string::npos || at == std::string::npos)
+			return;
+		const unsigned long id = std::strtoul(text.c_str() + at + 5, nullptr, 10);
+		companion->Send(peer, "{\"t\":\"done\",\"id\":" + std::to_string(id) + ",\"error\":\"\"}");
+	};
+	cb.on_closed = [&](uint64_t peer) {
+		std::printf("gone\n");
+		std::lock_guard<std::mutex> lock(mutex);
+		in.erase(std::remove(in.begin(), in.end(), peer), in.end());
+	};
+	companion = std::make_unique<Companion>(config, cb);
+	const std::string meet = config.meet.url == kDefaultMeetUrl ? std::string() : config.meet.url;
+	std::string code;
+	const auto started = std::chrono::steady_clock::now();
+	for(int round = 0; !g_quit; round++)
+	{
+		if(round % 1200 == 0) // the code of the link lives for ten minutes and one device
+		{
+			code = companion->NewCode();
+			std::printf("Companion: %s\n", companion->Link(page, code, meet, WebStunForLink(o.stun)).c_str());
+		}
+		if(!o.state.empty() && round % 2 == 0)
+		{
+			std::ifstream file(o.state, std::ios::binary);
+			const std::string now((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!now.empty() && now != state)
+			{
+				state = now;
+				for(uint64_t peer : in)
+					send(peer);
+			}
+		}
+		std::fflush(stdout);
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		if(o.seconds > 0 && std::chrono::steady_clock::now() - started > std::chrono::seconds(o.seconds))
+			break;
+	}
+	return 0;
+}
+
 static int RunStun(const Options &o)
 {
 	std::vector<StunServer> servers;
@@ -1997,6 +2096,8 @@ int main(int argc, char **argv)
 		return RunGuest(o);
 	if(command == "stun")
 		return RunStun(o);
+	if(command == "companion")
+		return RunCompanion(o);
 	Usage();
 	return 2;
 }

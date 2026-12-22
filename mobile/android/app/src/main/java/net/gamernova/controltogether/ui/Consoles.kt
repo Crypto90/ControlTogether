@@ -272,7 +272,7 @@ fun ConsolePlayScreen(
     /** The statistics as for a friend's session: 0 off, 1 the compact line, 2 every number (kept). */
     val keepContext = androidx.compose.ui.platform.LocalContext.current
     val keep = remember { net.gamernova.controltogether.Keep(keepContext) }
-    var showStats by remember { mutableStateOf(keep.statsLevel) }
+    var showStats by remember(playSettings) { mutableStateOf(keep.statsLevel) }
     var pin by remember { mutableStateOf("") }
     var desktop by remember { mutableStateOf(false) }
     var placebo by remember { mutableStateOf(false) }
@@ -530,7 +530,8 @@ private fun OwnMenu(
                 QualityGroup(onPlacebo)
                 // A game computer's bit rate while playing (the desktop's room panel has it): 1.0.0 and newer take it at once
                 if (session.computer && (features and net.gamernova.controltogether.OwnNative.GC_RATE) != 0) GcBitrateMenu(session)
-                ControllerMenu(keep, onControllers = { SettingsNav.at("controllers"); onSettings() }, onKeys = onKeys)
+                ControllerMenu(keep, onControllers = { SettingsNav.at("controllers"); onSettings() }, onKeys = onKeys,
+                    onCompanion = { SettingsNav.at("companion"); onSettings() })
                 if (onDisplay != null) OverlaysMenu(onArrange, onDisplay)
             }
             LiveDockMenus()

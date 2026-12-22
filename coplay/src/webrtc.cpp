@@ -171,6 +171,7 @@ struct Peer
 	std::shared_ptr<rtc::PeerConnection> pc;
 	std::shared_ptr<rtc::DataChannel> channel;
 	WebAnswer answer;
+	std::array<uint8_t, kWebFingerprintSize> fingerprint{}; // its certificate's, from the offer
 	bool described = false; // the library has said under which name and password it answers
 	bool open = false;
 	bool gone = false;      // on_closed was reported, or Close() was called
@@ -234,6 +235,11 @@ class RtcGateway : public WebGateway
 
 		~RtcGateway() override
 		{
+			RtcGateway::Stop();
+		}
+
+		void Stop() override
+		{
 			std::vector<std::shared_ptr<Peer>> all;
 			{
 				std::lock_guard<std::mutex> lock(shared->mutex);
@@ -266,6 +272,7 @@ class RtcGateway : public WebGateway
 				if(pending >= kWebMaxPending)
 					return; // it asks again in a moment
 				peer->id = offer.peer_id;
+				peer->fingerprint = offer.fingerprint;
 				peer->answer.peer_id = offer.peer_id;
 				peer->created_ms = NowMs();
 				shared->peers[offer.peer_id] = peer;
@@ -540,6 +547,13 @@ class RtcGateway : public WebGateway
 			shared->trash.push_back(it->second);
 			shared->peers.erase(it);
 			MarkDirty(*shared);
+		}
+
+		std::array<uint8_t, kWebFingerprintSize> PeerFingerprint(uint64_t peer_id) override
+		{
+			std::lock_guard<std::mutex> lock(shared->mutex);
+			auto it = shared->peers.find(peer_id);
+			return it == shared->peers.end() ? std::array<uint8_t, kWebFingerprintSize>{} : it->second->fingerprint;
 		}
 
 		std::string PeerAddress(uint64_t peer_id) override

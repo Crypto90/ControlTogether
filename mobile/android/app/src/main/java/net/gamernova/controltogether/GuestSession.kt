@@ -300,7 +300,9 @@ class GuestSession(
     private val skinFiles = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     /** A player's skin's file by its hash (Player.skinHash), checked; null while it has not come. */
     fun skinFile(hash: String): ByteArray? = if (hash.isEmpty()) null else skinFiles[hash]
-    @Volatile private var lastStateJson = ""
+    /** The room as the core said it last, whole (the display, the companion). */
+    @Volatile var stateNow: StateNow? = null
+        private set
 
     /** Whether the display on the game picture is there: it shows the webcams then (WebcamTiles only without it). */
     private val _displayOn = MutableStateFlow(false)
@@ -319,7 +321,7 @@ class GuestSession(
         if (to == null) return
         _blobs.value.forEach { (hash, data) -> to.blob(hash, data, false) }
         skinFiles.forEach { (hash, data) -> to.blob(hash, data, true) }
-        if (lastStateJson.isNotEmpty()) to.state(lastStateJson)
+        stateNow?.let { to.state(it.json) }
         _cams.value.forEach { (slot, jpeg) -> to.cam(slot, jpeg) }
     }
 
@@ -696,7 +698,7 @@ class GuestSession(
             _queueNow.value = if (it.runsQueue) it.queue else HostQueue()
             _room.value = it
         }
-        lastStateJson = text
+        stateNow = StateNow(text)
         display?.state(text)
     }
 

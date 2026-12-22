@@ -213,7 +213,7 @@ done
 # ---- The page's parts in the app: Friends, the display on the game picture, Controller skins, Keyboard & mouse (project.yml: build/web)
 rm -rf "$OUT/web"
 mkdir -p "$OUT/web"
-(cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html clip.html padpicture.html css js fonts img pad "$OUT/web/")
+(cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html clip.html companionsettings.html padpicture.html css js fonts img pad "$OUT/web/")
 # The emotes' sounds (the display plays them, web/js/emotes.js), the app's own small sounds (CtSound) and the
 # controller presses' (web/js/presssounds.js)
 mkdir -p "$OUT/web/sounds/presses" && cp -R "$ROOT/web/sounds/emotes" "$ROOT/web/sounds/entrances" "$OUT/web/sounds/" && cp "$ROOT"/web/sounds/*.flac "$OUT/web/sounds/"
@@ -245,9 +245,10 @@ mkdir -p "$H"
 # ctmobile.h and the extras it includes (ctroom.h: one's own music, the chat's emoji and previews, the stats' line;
 # ctguest.h: a guest's choices, joining again, the touchpad and motion, the sounds;
 # ctown.h: one's own console and game computer's quality, microphone, waking and Steam), the renderer (ctrender.h:
-# Settings › Picture); going live (ctlive.h) and the stream scenes' looks (ctlooks.h, where there is one)
+# Settings › Picture); going live (ctlive.h), the companion beside this device (ctcompanion.h) and the stream scenes' looks
+# (ctlooks.h, where there is one)
 cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctguest.h" "$ROOT/mobile/core/include/ctown.h" \
-	"$ROOT/mobile/core/include/ctrender.h" "$ROOT/mobile/core/include/ctlive.h" "$ROOT/mobile/core/include/ctclip.h" "$H/"
+	"$ROOT/mobile/core/include/ctrender.h" "$ROOT/mobile/core/include/ctlive.h" "$ROOT/mobile/core/include/ctclip.h" "$ROOT/mobile/core/include/ctcompanion.h" "$H/"
 LOOKS_HEADER=""
 if [ -f "$ROOT/mobile/core/include/ctlooks.h" ]; then
 	cp "$ROOT/mobile/core/include/ctlooks.h" "$H/"
@@ -262,6 +263,7 @@ module CTCore {
     header "ctown.h"
     header "ctlive.h"
     header "ctclip.h"
+    header "ctcompanion.h"
 $LOOKS_HEADER
     export *
 }

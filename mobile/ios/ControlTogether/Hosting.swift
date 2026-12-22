@@ -184,6 +184,8 @@ final class HostShare: ObservableObject {
         for (slot, jpeg) in cams { d.cam(slot, jpeg) }
     }
     private var displayState = ""
+    /// The room as the core said it last, whole, for the companion (AppCompanion.swift).
+    private(set) var stateNow: StateNow?
 
     /// The room's title and game as Share with friends chose them, for the panel's heading.
     var roomTitle: String { roomField("title") }
@@ -588,6 +590,7 @@ final class HostShare: ObservableObject {
 
     /// The room's state as the core has it (ct_host_new's state JSON), on the main thread.
     func apply(_ o: [String: Any]) {
+        stateNow = StateNow(state: o)
         LiveStream.shared.hostState(self, o)
         // The display on the game picture: the host is "you" there
         if !device {

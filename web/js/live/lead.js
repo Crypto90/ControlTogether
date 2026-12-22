@@ -16,6 +16,7 @@ import { roomLogin } from './text.js';
 import { readPlaces } from './places.js';
 import { chosenLook } from './lookpacks.js';
 import { localRedeemed, lookCall } from './lookstore.js';
+import { LiveCompanion } from './companion.js';
 
 /**
  * @param {{shape: string, settings: import('./store.js').LiveSettings, hudStyle: function(): string, emit: function(string, string, string): void,
@@ -66,6 +67,10 @@ export function leading(o) {
     for (const kind of ['scene', 'alerts', 'twitch']) mirror(kind);
   });
 
+  // ---- the companion: a phone or a tablet beside this one (made below, once everything it shows is there)
+  let companion = null;
+  const companionChanged = () => { if (companion) companion.changed(); };
+
   // ---- the parts
   const scenes = new LiveScenes({ values, set, qr, look, onChange: () => sceneChanged() });
   scenes.avatarUrl = o.avatarUrl;
@@ -110,6 +115,7 @@ export function leading(o) {
     onChange: () => {
       o.pushTwitch();
       mirror('twitch');
+      companionChanged();
     },
   });
 
@@ -124,17 +130,25 @@ export function leading(o) {
   let chatTimer = 0;
   // The app has the chat open beside the game (livechat.html): it gets every message then
   let watched = false;
+  /** How each platform's chat is, for who shows it. */
+  const platforms = () => {
+    const on = twitch.state === 'logged_in';
+    return [{ id: 'twitch', name: 'Twitch', state: !on ? 'off' : twitch.events === 'on' ? 'on' : 'connecting', line: on ? twitch.login : '', writes: on && !!twitch.canWrite }];
+  };
+  /** The way into the viewer queue, to send a viewer. */
+  const queueLink = () => {
+    const queue = ((session && session.room) || {}).queue || {};
+    return queue.on && queue.link ? queue.link : '';
+  };
   function chatShown() {
     clearTimeout(chatTimer);
     chatTimer = 0;
     const s = chatSettings();
     elements.setChat(chat.picture(s, 6), s.signs !== false, chat.big ? onStream(chat.big, s) : null, Date.now() < elsewhereTill);
+    companionChanged();
     if (!watched) return;
-    const on = twitch.state === 'logged_in';
-    const queue = ((session && session.room) || {}).queue || {};
-    post({ type: 'chat', voice: values('chat/voice') ? voiceProblem : '', messages: chat.list('all', 200), counts: chat.counts(), big: chat.big ? chat.big.key : '', link: queue.on && queue.link ? queue.link : '',
-      platforms: [{ id: 'twitch', name: 'Twitch', state: !on ? 'off' : twitch.events === 'on' ? 'on' : 'connecting', line: on ? twitch.login : '',
-        writes: on && twitch.canWrite }] });
+    post({ type: 'chat', voice: values('chat/voice') ? voiceProblem : '', messages: chat.list('all', 200), counts: chat.counts(), big: chat.big ? chat.big.key : '',
+      link: queueLink(), platforms: platforms() });
   }
   /** A busy chat is drawn ten times a second at most. */
   const chatChanged = () => {
@@ -192,18 +206,19 @@ export function leading(o) {
     else if (w.do === 'big') chat.showBig(String(w.key || ''));
     else if (w.do === 'clear') ['twitch', 'youtube', 'tiktok'].forEach((from) => chat.clear(from));
     else if (w.do === 'send') twitch.sendChat(String(w.text || '')).then((problem) => post({ type: 'chat-sent', problem }));
-    else if (w.do === 'test') {
-      samples(Date.now()).forEach((m, i) => setTimeout(() => {
-        const id = `s${chat.number()}`;
-        chat.take({ add: Object.assign({}, m, { id, key: `${m.from}:${id}` }) });
-        // Not left among the real ones
-        setTimeout(() => {
-          chat.take({ gone: { from: m.from, id } });
-          if (!chat.all.length) elsewhereTill = 0;
-        }, 25000);
-      }, i * 900));
-    }
+    else if (w.do === 'test') testChat();
   });
+  function testChat() {
+    samples(Date.now(), ['twitch']).forEach((m, i) => setTimeout(() => {
+      const id = `s${chat.number()}`;
+      chat.take({ add: Object.assign({}, m, { id, key: `${m.from}:${id}` }) });
+      // Not left among the real ones
+      setTimeout(() => {
+        chat.take({ gone: { from: m.from, id } });
+        if (!chat.all.length) elsewhereTill = 0;
+      }, 25000);
+    }, i * 900));
+  }
 
   let session = null;
   const actions = new ViewerActions({
@@ -214,6 +229,23 @@ export function leading(o) {
     hasGame: () => !!session && !session.justTalk,
     press: (pad, ms) => post(Object.assign({ type: 'viewer', ms }, pad)),
     onChange: () => alertsChanged(),
+  });
+
+  companion = new LiveCompanion({
+    values, set, scenes, alerts, elements, chat, platforms, queueLink, testChat, post,
+    send: (text) => twitch.sendChat(text),
+    redeemed: localRedeemed,
+  });
+  on('companion', (what) => {
+    const w = typeof what === 'string' ? JSON.parse(what) : what || {};
+    if (w.do === 'watch') companion.watch(!!w.on);
+    else if (w.do === 'press') {
+      companion.press(String(w.what || ''), w.with).catch((e) => (e && e.message) || 'That did not work.')
+        .then((error) => {
+          post({ type: 'companion-done', press: w.press, error });
+          companion.say();
+        });
+    }
   });
 
   /** What a frame asks for (obsshim.js), as text. The alerts are each picture's own. */
@@ -230,6 +262,7 @@ export function leading(o) {
   function sceneChanged() {
     o.onScene();
     mirror('scene');
+    companionChanged();
     const shown = scenes.shown();
     const up = shown !== 'game';
     const wants = up && ['play', 'brb', 'lobby'].includes(shown);
@@ -250,6 +283,7 @@ export function leading(o) {
   // ---- what the app is told
   let alertsSent = '';
   function alertsChanged() {
+    companionChanged();
     const a = alerts.anyShown;
     const report = {
       type: 'alerts',
@@ -341,6 +375,7 @@ export function leading(o) {
       }
       scenes.refresh();
       alerts.update();
+      companionChanged();
       if (keys.includes('twitch/show_in_rooms')) twitchChanged();
     },
     hudChanged: () => mirror('twitch'),

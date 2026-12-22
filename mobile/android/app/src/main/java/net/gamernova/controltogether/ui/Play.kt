@@ -153,7 +153,9 @@ fun PlayScreen(
     /** The statistics: 0 off, 1 the compact line of what Settings chose, 2 every number (as the desktop's stats button steps; kept). */
     val context = androidx.compose.ui.platform.LocalContext.current
     val keep = remember { net.gamernova.controltogether.Keep(context) }
-    var showStats by remember { mutableStateOf(keep.statsLevel) }
+    /** Changed elsewhere (Settings, the companion on another device): what is kept is read again. */
+    val playSettings by net.gamernova.controltogether.PlaySettings.version.collectAsState()
+    var showStats by remember(playSettings) { mutableStateOf(keep.statsLevel) }
     /** One's own music to the room: its player over the game. */
     var musicOpen by remember { mutableStateOf(false) }
     /** The custom renderer settings, opened from the menu's Placebo…. */
@@ -162,7 +164,7 @@ fun PlayScreen(
     var lastSeen by remember { mutableStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
     /** The picture on this screen (kept): how it fills it and the zoom (its quality and smoother motion: Rendering.kt). */
-    var fit by remember { mutableStateOf(keep.pictureFit) }
+    var fit by remember(playSettings) { mutableStateOf(keep.pictureFit) }
     var zoom by remember { mutableFloatStateOf(keep.pictureZoom) }
     var lobbyOn by remember { mutableStateOf(keep.lobby) }
     /** A webcam big, over the game (its slot), until tapped. */
@@ -549,7 +551,8 @@ internal fun GuestMenu(
                     QualityGroup(onPlacebo)
                 }
             }
-            ControllerMenu(keep, onControllers = { SettingsNav.at("controllers"); onSettings() }, onKeys = onKeys)
+            ControllerMenu(keep, onControllers = { SettingsNav.at("controllers"); onSettings() }, onKeys = onKeys,
+                onCompanion = { SettingsNav.at("companion"); onSettings() })
             if (onDisplay != null) OverlaysMenu(onArrange, onDisplay)
             LiveDockMenus()
             if (talkOnly && onLobbyToggle != null) DockButton("people", if (lobbyOn) "Lobby" else "Plain view", checked = lobbyOn, onClick = onLobbyToggle)

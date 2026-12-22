@@ -177,6 +177,11 @@ QVariantList StreamChat::messages() const
 	return messages_cache;
 }
 
+QVariantList StreamChat::All() const
+{
+	return shown_from == QLatin1String("all") ? messages() : Call(chat, "list", { QStringLiteral("all") }).toVariant().toList();
+}
+
 void StreamChat::setFrom(const QString &from)
 {
 	if(from == shown_from)
@@ -229,7 +234,7 @@ void StreamChat::clear()
 
 void StreamChat::test()
 {
-	const QJSValue samples = Call(module, "samples", { Now() });
+	const QJSValue samples = Call(module, "samples", { Now(), engine.toScriptValue(QStringList { "twitch", "tiktok" }) });
 	const int n = samples.property(QStringLiteral("length")).toInt();
 	for(int i = 0; i < n; i++)
 	{

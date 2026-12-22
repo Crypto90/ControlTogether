@@ -33,6 +33,8 @@
 #include "websources.h"
 #include "twitchelements.h"
 #include "streamchat.h"
+#include "appcompanion.h"
+#include "companionhost.h"
 #include "overlayserver.h"
 #include "presetsettings.h"
 
@@ -242,6 +244,16 @@ QObject *QmlBackend::streamChatObject() const
 QObject *QmlBackend::twitchElementsObject() const
 {
     return twitch_elements;
+}
+
+QObject *QmlBackend::companionObject() const
+{
+    return companion_host;
+}
+
+QObject *QmlBackend::companionPicturesObject() const
+{
+    return app_companion;
 }
 
 QObject *QmlBackend::viewerActionsObject() const

@@ -195,6 +195,9 @@ class WebGateway
 
 		virtual ~WebGateway() = default;
 
+		/** Ends every connection: once it returns no callback comes any more, and the other calls do nothing. */
+		virtual void Stop() = 0;
+
 		/** A browser wants in. The same offer may be handed in any number of times. */
 		virtual void Offer(const WebOffer &offer) = 0;
 		/** What to tell the browsers that are on their way in right now. */
@@ -205,6 +208,8 @@ class WebGateway
 		/** Bytes that wait to be sent to this browser; grows when its connection cannot keep up. */
 		virtual size_t Buffered(uint64_t peer_id) = 0;
 		virtual void Close(uint64_t peer_id) = 0;
+		/** The certificate this browser's connection was made with, as its offer named it (the connection checks that); zeros for nobody. */
+		virtual std::array<uint8_t, kWebFingerprintSize> PeerFingerprint(uint64_t peer_id) = 0;
 		/** "203.0.113.7:54321", or empty if it is not known. */
 		virtual std::string PeerAddress(uint64_t peer_id) = 0;
 };

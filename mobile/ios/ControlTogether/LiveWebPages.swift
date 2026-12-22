@@ -101,6 +101,9 @@ final class LiveWebPages {
     /// Every piece of sound as it comes, for the test (LiveSourcesTest.swift).
     var overheard: ((String) -> Void)?
 
+    /// How the pages that run are doing, for the test: never their addresses, which can hold a secret.
+    var states: String { running.values.map { $0.note.isEmpty ? $0.state : "\($0.state) (\($0.note))" }.joined(separator: ", ") }
+
     private var kept = ""
     private var list: [LiveSource] = []
     private var running: [String: LiveWebPage] = [:]

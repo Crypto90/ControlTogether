@@ -119,6 +119,10 @@ const ICONS = {
   people: [2, '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4a6.5 6.5 0 0 1 3.5 5.6"/>'],
   link: [2.2, '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'],
   copy: [2.3, '<rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5.5A2.5 2.5 0 0 1 7.5 3H15"/>'],
+  // The viewer queue's line (js/companion/more.js)
+  queue: [2, '<path d="M4 6h10M4 12h10M4 18h7"/><path d="M18 9v8M15 14l3 3 3-3"/>'],
+  deck: [2, '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>'],
+  palette: [2, '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.5 0 2-1 1.7-2.1-.4-1.5.4-2.7 2-2.7h1.8a3 3 0 0 0 3-3C20.5 7.5 16.7 3.5 12 3.5z"/><path d="M8 11v.01M11 7.5v.01M15.5 8.5v.01"/>'],
   clock: [2, '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
   back: [2.4, '<path d="M19 12H5M11 18l-6-6 6-6"/>'],
   more: [0, '<circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/>'],
@@ -137,6 +141,11 @@ const ICONS = {
   trash: [2, '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/>'],
   alert: [2, '<path d="M10.3 4.2 2.6 17.6A2 2 0 0 0 4.3 20.6h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.5M12 17.2h.01"/>'],
   help: [2, '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.8c0 1.7-2.5 2.3-2.5 3.9M12 17h.01"/>'],
+  // gui/res/ui/phone.svg, tablet.svg, pencil.svg, external.svg
+  phone: [2, '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.2h2"/>'],
+  tablet: [2, '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10.5 18.2h3"/>'],
+  pencil: [2, '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'],
+  external: [2, '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'],
   bellOff: [2, '<path d="M8.7 3.9A6 6 0 0 1 18 9c0 3.2.8 5.3 1.6 6.6M17 17H4.5c1-1.4 1.5-3.5 1.5-8 0-.6.1-1.2.2-1.7"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/><path d="m3 3 18 18"/>'],
 };
 
@@ -387,6 +396,9 @@ export class StreamMenu {
     // One's own controller, its shape and free colour (js/skinsdialog.js): for the next session, as in the app's settings
     this.skinsButton = button('mpill', '', () => h.onSkins());
     this.skinsButton.append(icon('gamepad', 15), el('span', '', 'Controller skins…'));
+    // A phone, tablet or second window beside this one (js/companion/pagehost.js)
+    this.companionButton = button('mpill', '', () => h.onCompanion());
+    this.companionButton.append(icon('tablet', 15), el('span', '', 'Companion…'));
     // The room's music, while the host shares some: off and on for this player only (its volume,
     // and whether it makes room for the voices, are under Voice & webcam), as in the app's panel
     this.musicButton = button('mpill', '', () => h.onMusic());
@@ -394,7 +406,7 @@ export class StreamMenu {
     this.musicButton.musicText = el('span', '', 'Music on');
     this.musicButton.append(icon('music', 15), this.musicButton.musicText);
     this.musicButton.hidden = true;
-    this.camRow.append(this.voiceSettings, this.friendsButton, this.musicButton, this.skinsButton);
+    this.camRow.append(this.voiceSettings, this.friendsButton, this.musicButton, this.skinsButton, this.companionButton);
 
     // The chat: the last messages, newest at the bottom, and a field to write in
     this.chat = el('div', 'mchat');

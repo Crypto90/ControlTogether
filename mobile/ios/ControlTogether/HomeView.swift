@@ -150,14 +150,26 @@ struct HomeView: View {
     }
 
     /// The desktop's compact header (under 760): one row, How it works as its icon, You play as its picture.
+    /// This week's look is in the row where it has room, else under it.
     private var compactHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            compactRow(week: true)
+            VStack(alignment: .leading, spacing: 0) {
+                compactRow(week: false)
+                WeekPill(under: true)
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    private func compactRow(week: Bool) -> some View {
         HStack(spacing: 8) {
             Image("Logo").resizable().frame(width: 40, height: 40)
             Text("ControlTogether").font(Ct.font(20, .heavy)).foregroundStyle(Ct.nameGradient)
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.leading, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            WeekPill(short: true)
+            if week { WeekPill(short: true) }
             CtIconButton(icon: "gift", label: "Shop", size: 42) { openShop() }
             YourClipsButton(size: 42)
             newDot(CtIconButton(icon: "play", label: "How it works", size: 42) { model.introOpen = true })
@@ -165,7 +177,6 @@ struct HomeView: View {
             CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
             CtIconButton(icon: "sliders", label: "Settings", size: 42) { model.settingsOpen = true }
         }
-        .padding(.vertical, 10)
     }
 
     private var wideHeader: some View {
@@ -178,7 +189,7 @@ struct HomeView: View {
             .padding(.leading, 12).padding(.trailing, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
-                WeekPill(short: false)
+                WeekPill()
                 Button { openShop() } label: { IconLabel(text: "Shop", icon: "gift") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12))
                 newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
@@ -194,7 +205,8 @@ struct HomeView: View {
         .padding(.top, 14).padding(.bottom, 14)
     }
 
-    /// A phone: the name with your picture beside it, How it works, Friends and Settings under them (the desktop's narrow header).
+    /// A phone: the name with your picture beside it, How it works, Friends and Settings under them (the desktop's narrow
+    /// header), and this week's look in a row of its own: beside the buttons it would push the page off the screen.
     private var narrowHeader: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
@@ -207,10 +219,13 @@ struct HomeView: View {
                 profile(small: true)
             }
             HStack(spacing: 0) {
-                newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
-                    .buttonStyle(CtButtonStyle(primary: false, h: 14, v: 10))
-                    .fixedSize())
-                WeekPill(short: true).padding(.leading, 8)
+                // The smallest phones: its icon
+                ViewThatFits(in: .horizontal) {
+                    newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
+                        .buttonStyle(CtButtonStyle(primary: false, h: 14, v: 10))
+                        .fixedSize())
+                    newDot(CtIconButton(icon: "play", label: "How it works", size: 42) { model.introOpen = true })
+                }
                 Spacer(minLength: 8)
                 CtIconButton(icon: "gift", label: "Shop", size: 42) { openShop() }
                     .padding(.trailing, 8)
@@ -219,6 +234,7 @@ struct HomeView: View {
                     .padding(.leading, 8)
             }
             .padding(.top, 12)
+            WeekPill(under: true)
         }
         .padding(.vertical, 12)
     }
@@ -589,10 +605,11 @@ private struct UpdatePill: View {
 /// (the motif's side, darkened where the words stand), its name in its colour, its controller skin standing at the
 /// banner's edge like a sticker. Opens the look's window (LooksNotice). While that window was not seen here, a light
 /// at its corner and a ring in the look's colour call in two calm steps. Nothing without a look of this week.
-/// `short`: the name alone (a phone, a narrow window).
+/// `short`: the name alone (in a narrow window's row); `under`: in a row of its own under the header (a phone).
 struct WeekPill: View {
     @ObservedObject private var notice = LooksNotice.shared
-    let short: Bool
+    var short = false
+    var under = false
     @State private var lit = true
     // Two calm steps, as the desktop's: no animation that keeps the screen drawing
     private let tick = Timer.publish(every: 0.9, on: .main, in: .common).autoconnect()
@@ -624,7 +641,7 @@ struct WeekPill: View {
                                     let w = h * 16 / 9
                                     Image(uiImage: picture).resizable().aspectRatio(contentMode: .fill)
                                         .frame(width: w, height: h)
-                                        .offset(x: geo.size.width * 0.84 - w * 0.86, y: geo.size.height * 0.5 - h * 0.46)
+                                        .offset(x: max(geo.size.width * 0.84 - w * 0.86, geo.size.width - w), y: geo.size.height * 0.5 - h * 0.46)
                                 }
                             } else {
                                 tint.opacity(0.18)
@@ -651,6 +668,7 @@ struct WeekPill: View {
             }
             .buttonStyle(.plain)
             .fixedSize()
+            .padding(.top, under ? 12 : 0)
             .accessibilityLabel("New this week: \(week.name)")
             .accessibilityHint("This week's look and its controller skin")
             .onReceive(tick) { _ in lit = week.noticed ? true : !lit }

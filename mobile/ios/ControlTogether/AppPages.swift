@@ -134,6 +134,8 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             js("ctHud.emote && ctHud.emote(\(json))")
         }
     }
+    /// The companion beside this device (AppCompanion.swift): what it shows of the display, and its presses there.
+    func companion(_ m: [String: Any]) { js("ctHud.companion && ctHud.companion(\(liveJson(m)))") }
     /// The stream menu's React: the picker on the display ({owned, packId, controller}).
     func react(_ json: String) { js("ctHud.react && ctHud.react(\(json))") }
 
@@ -202,6 +204,9 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             // The picker's More: the app's shop, on its emote packs (docs/shop.md)
             let pack = m["pack"] as? String ?? ""
             DispatchQueue.main.async { LiveLooks.openShop?(pack.isEmpty ? "emotes" : "", pack.isEmpty ? "" : "emotes:" + pack) }
+        case "companion": AppCompanion.shared.fromHud(m)
+        case "companion-picture": AppCompanion.shared.picture("emotes", m["name"] as? String ?? "", m["data"] as? String ?? "")
+        case "companion-done": AppCompanion.shared.done((m["press"] as? NSNumber)?.uint64Value ?? 0, m["error"] as? String ?? "")
         case "entranceWanted":
             // A premium entrance's drawings and sound: its file, checked here, handed to the display
             if let entrance = m["entrance"] as? String {

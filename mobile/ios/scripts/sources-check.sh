@@ -14,7 +14,8 @@ trap 'kill %1' EXIT
 xcrun simctl terminate "$device" $app 2> /dev/null || true
 xcrun simctl launch "$device" $app --sources http://127.0.0.1:19400/source-page.html
 said() { cat "$(xcrun simctl get_app_container "$device" $app data)/Documents/sources-test.txt" 2> /dev/null || true; }
-for _ in $(seq 1 60); do said | grep -x "the end" > /dev/null && break; sleep 3; done
+# Up to 5 minutes: the app itself can take one to start here, and gives the page 100 s
+for _ in $(seq 1 100); do said | grep -x "the end" > /dev/null && break; sleep 3; done
 xcrun simctl io "$device" screenshot "$out/ios-sources.png"
 cp "$(xcrun simctl get_app_container "$device" $app data)"/Documents/sources-*.png "$out/" || true
 xcrun simctl terminate "$device" $app || true

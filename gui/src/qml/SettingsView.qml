@@ -51,6 +51,8 @@ DialogView {
         { key: "sound", group: qsTr("Playing"), title: qsTr("Sound & Wi-Fi"), icon: "speaker", file: "SoundPage.qml" },
         { key: "controllers", group: qsTr("Playing"), title: qsTr("Controllers"), icon: "gamepad", file: "ControllersPage.qml" },
         { key: "keyboard", group: qsTr("Playing"), title: qsTr("Keyboard & mouse"), icon: "keyboard", file: "KeyboardPage.qml" },
+        // A phone or tablet beside the game that shows and works the app
+        { key: "companion", group: qsTr("Playing"), title: qsTr("Companion"), icon: "tablet", file: "CompanionPage.qml" },
         { key: "voice", group: qsTr("Play Together"), title: qsTr("Voice & webcam"), icon: "mic", file: "VoicePage.qml" },
         { key: "friends", group: qsTr("Play Together"), title: qsTr("Friends & chats"), icon: "people", file: "FriendsPage.qml" },
         { key: "overlays", group: qsTr("Play Together"), title: qsTr("Overlays & OBS"), icon: "layers", file: "OverlaysPage.qml" },

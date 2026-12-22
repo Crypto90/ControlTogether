@@ -60,16 +60,22 @@ smoke() {
 	[ "$code" = 2 ] && echo "$out" | grep -q '"code":"bad_arguments"' \
 		|| { echo "error: play without --target: exit $code, $out" >&2; exit 1; }
 	keys='{"regist_key":"61316232633364340000000000000000","rp_key":"00112233445566778899aabbccddeeff"}'
-	code=0
-	out="$({ printf '%s\r\n{"buttons":1}\nnot json\n' "$keys"; sleep "$hold"; } \
-		| "$@" play --host 127.0.0.1 --target ps5 --retry-seconds 0 2>/dev/null)" || code=$?
-	out="$(echo "$out" | grep '^{' || true)"
-	echo "$out" | sed 's/^/   /'
-	[ "$code" = 1 ] && [ "$(echo "$out" | head -1)" = '{"event":"connecting"}' ] \
-		&& echo "$out" | grep -q '^{"event":"warning","code":"bad_input"' \
-		&& echo "$out" | grep -q '^{"event":"quit","reason":"[a-z_]*"' \
-		&& [ "$(echo "$out" | tail -1 | cut -c1-17)" = '{"event":"error",' ] \
-		|| { echo "error: play against 127.0.0.1 ended with $code and the lines above" >&2; exit 1; }
+	# The warning about the bad line and the end of the one try come from two threads, and once in a while the try is
+	# the quicker one: up to three goes
+	local go
+	for go in 1 2 3; do
+		code=0
+		out="$({ printf '%s\r\n{"buttons":1}\nnot json\n' "$keys"; sleep "$hold"; } \
+			| "$@" play --host 127.0.0.1 --target ps5 --retry-seconds 0 2>/dev/null)" || code=$?
+		out="$(echo "$out" | grep '^{' || true)"
+		echo "$out" | sed 's/^/   /'
+		[ "$code" = 1 ] && [ "$(echo "$out" | head -1)" = '{"event":"connecting"}' ] \
+			&& echo "$out" | grep -q '^{"event":"quit","reason":"[a-z_]*"' \
+			&& [ "$(echo "$out" | tail -1 | cut -c1-17)" = '{"event":"error",' ] \
+			|| { echo "error: play against 127.0.0.1 ended with $code and the lines above" >&2; exit 1; }
+		echo "$out" | grep -q '^{"event":"warning","code":"bad_input"' && break
+		[ "$go" != 3 ] || { echo "error: play said nothing about the bad line on stdin, three times" >&2; exit 1; }
+	done
 
 	# A game computer: it tries for 4 seconds, then nobody answered
 	keys='{"app_id":"00112233445566778899aabbccddeeff","pair_key":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"}'

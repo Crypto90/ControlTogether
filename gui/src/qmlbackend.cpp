@@ -12,7 +12,10 @@
 #include "liveplateart.h"
 #include "liveentrances.h"
 #include "gamenight.h"
+#include "appcompanion.h"
 #include "clips.h"
+#include "companionhost.h"
+#include "coplaymeet.h"
 #include "livepreview.h"
 #ifdef CHIAKI_HAVE_WEBVIEW2
 #include "webpageview.h"
@@ -38,6 +41,7 @@
 #include "vieweractions.h"
 
 #include <coplay/invite.h>
+#include <coplay/web.h>
 #include "qmlsettings.h"
 #include "qmlmainwindow.h"
 #include "streamsession.h"
@@ -811,6 +815,37 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
     connect(settings_qml, &QmlSettings::coplayMusicChanged, this, &QmlBackend::updateRoomMusic);
     initOverlay();
+    // Phones, tablets and other windows beside the app (docs/companion.md)
+    {
+        AppCompanion::Uses a;
+        a.settings = settings_qml;
+        a.window = window;
+        a.live = live_controller;
+        a.scenes = live_scenes;
+        a.alerts = live_alerts;
+        a.elements = twitch_elements;
+        a.sources = web_sources;
+        a.chat = stream_chat;
+        a.clips = clip_shelf;
+        a.emotes = live_emotes;
+        a.hud = hud_settings;
+        // After the answer to the press is on its way: the session takes its room with it
+        a.stop = [this](bool sleep) { QTimer::singleShot(100, this, [this, sleep] { stopSession(sleep); }); };
+        app_companion = new AppCompanion(a, this);
+        connect(this, &QmlBackend::sessionChanged, app_companion, &AppCompanion::SetSession);
+        companion_host = new CompanionHost({ [settings = settings](const QString &key, const QVariant &unset) { return settings->GetValue(key, unset); },
+                [settings = settings](const QString &key, const QVariant &value) { settings->SetValue(key, value); } },
+            [settings = settings] {
+                CompanionHost::Way way;
+                way.meet = CoPlayMeet::ForHost(settings->GetCoPlayMeetServer(), settings->GetCoPlayStunServer());
+                way.page = coplay::WebUrlFromText(settings->GetCoPlayWebUrl().toStdString());
+                way.invite_meet = CoPlayMeet::InviteValue(settings->GetCoPlayMeetServer());
+                way.invite_stun = coplay::WebStunForLink(settings->GetCoPlayStunServer().toStdString());
+                return way;
+            }, app_companion, this);
+        connect(app_companion, &AppCompanion::soon, companion_host, &CompanionHost::Soon);
+        connect(settings_qml, &QmlSettings::coplayChanged, companion_host, &CompanionHost::Follow);
+    }
     startupmarks::Mark("the overlay");
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
     // frame delivery switches during a stream, at the next draw
@@ -1035,6 +1070,7 @@ bool QmlBackend::prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_
 
 QmlBackend::~QmlBackend()
 {
+    companion_host->Shutdown();
     live_controller->Shutdown();
     teardownSession();
 #ifdef CHIAKI_HAVE_WEBENGINE

@@ -21,6 +21,8 @@ QtObject {
     property var sources: null
     property var twitchElements: null
     property var streamChat: null
+    property var companion: null
+    property var companionPictures: null
     property var viewerActions: null
     property var deviceCheck: null
     property var permissions: null

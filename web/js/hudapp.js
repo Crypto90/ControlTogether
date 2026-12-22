@@ -32,6 +32,10 @@
 //                   ctHud.emoteWheel(json)      the controller's wheel while Create is held ({wheel: {...}}, ct_emote_pad)
 //                   ctHud.react(json)           the app's menu asks to send one: the picker over the picture,
 //                                               {owned, packId, soundsOn, holdName, controller}; closes by itself
+//                   ctHud.companion({do: 'watch', on, pictures, owned})  a companion is connected (docs/companion.md):
+//                                               what it shows of this display is told, the emotes of the packs `owned`
+//                                               with it, their pictures while somebody looks at them
+//                   ctHud.companion({do: 'press', press, what, with})  a press of it: "display", "overlay" with "hud:…"
 //                   ctHud.pressSounds(on, volume)  the others' controller presses heard (presssounds.js), as the
 //                                               app's Settings › Sound & Wi-Fi say: on, and how loud (0..100)
 //                   ctHud.emotePack(base64)     a premium emote pack's file the app has fetched and checked
@@ -41,7 +45,10 @@
 //                                               (ct_plate_art_check), after a plateArtWanted
 //                   ctHud.entrance(base64)      a premium entrance's file the app has fetched and checked
 //                                               (ct_entrance_check), after an entranceWanted
-//   display -> app  {type: 'emote', pack, index}   one chosen in the picker (ct_session_emote, ct_host_emote)
+//   display -> app  {type: 'companion', overlays, display, emotes}  after a watch, and when it changed
+//                   {type: 'companion-picture', name, data}  an emote's picture, a data URL
+//                   {type: 'companion-done', press, error}
+//                   {type: 'emote', pack, index}   one chosen in the picker (ct_session_emote, ct_host_emote)
 //                   {type: 'emotePack', pack}   the picker's or the wheel's pack chosen (kept by the app)
 //                   {type: 'emoteSounds', on}   the picker's sound switch
 //                   {type: 'pressPcm', rate, pcm}  while live: the others' presses as heard here, for the stream's mix
@@ -63,7 +70,7 @@ import { clipWords } from './clip/core.js';
 import { Hud } from './hud.js';
 import { DEFAULT_VOLUME as PRESS_VOLUME, PressSounds } from './presssounds.js';
 import { EmotePicker, EmoteSounds } from './emotes.js';
-import { addEmotePack, readEmotePackBody, setEmotePackSource } from './emotepacks.js';
+import { addEmotePack, onEmotePacks, readEmotePackBody, setEmotePackSource } from './emotepacks.js';
 import { addEntrance, readEntranceBody, setEntranceSource } from './entrancefiles.js';
 import { inSettings } from './insettings.js';
 import { Lobby } from './lobby.js';
@@ -75,6 +82,7 @@ import { turnTags } from './turns.js';
 import * as P from './proto.js';
 import { addPlates, nameplateOf } from './nameplates.js';
 import { addCheckedPlateArt, setPlateArtSource } from './platesart.js';
+import { EmotePictures, displayOverlays, displayPart, emotesPart, pressDisplay } from './companion/display.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -203,8 +211,25 @@ if (inSettings()) {
 hud.skinOf = (player) => (player && player.skinKey ? skins.get(player.skinKey) || null : null);
 hud.onWantChange = () => post({ type: 'want', inputs: !!hud.wantPads });
 hud.onEditingChange = () => syncTouch();
-settings.onChange = () => hud.settingsChanged();
-settings.onPresetsChange = () => hud.settingsChanged();
+
+// The companion: a phone or a tablet beside this one shows and switches what is on the picture here
+const beside = { on: false, owned: ['free'], sent: '' };
+const emotePictures = new EmotePictures((name, data) => post({ type: 'companion-picture', name, data }));
+function tellCompanion() {
+  if (!beside.on) return;
+  const now = { type: 'companion', overlays: displayOverlays(settings), display: displayPart(settings), emotes: emotesPart(beside.owned) };
+  const text = JSON.stringify(now);
+  if (text === beside.sent) return;
+  beside.sent = text;
+  post(now);
+}
+settings.onChange = () => {
+  hud.settingsChanged();
+  tellCompanion();
+};
+settings.onPresetsChange = settings.onChange;
+// A pack that came names its emotes
+onEmotePacks(() => tellCompanion());
 
 const MODES = { together: P.MIX_TOGETHER, turns: P.MIX_LAST_ACTIVE, host: P.MIX_HOST_ONLY, each: P.MIX_EACH_OWN };
 const POLICIES = { pickup: P.TURN_PICK_UP, host: P.TURN_HOST_PICKS, turns: P.TURN_TURNS };
@@ -356,6 +381,20 @@ fitToScreen();
 window.addEventListener('resize', fitToScreen);
 
 window.ctHud = {
+  companion(json) {
+    const w = typeof json === 'string' ? JSON.parse(json) : json;
+    if (w.do === 'press') {
+      const error = pressDisplay(settings, w.what, w.with);
+      tellCompanion();
+      post({ type: 'companion-done', press: w.press, error });
+      return;
+    }
+    beside.on = !!w.on;
+    beside.owned = Array.isArray(w.owned) && w.owned.length ? w.owned : ['free'];
+    beside.sent = '';
+    emotePictures.look(beside.on && !!w.pictures, beside.owned);
+    tellCompanion();
+  },
   /** What Settings › Overlays set meanwhile (the storage event is the page's own way; this, the app's) */
   reload: () => settings.reload(),
   /** The looks server's list (its text), fetched by the app ({type: 'plates'}): the looks' own nameplates. */

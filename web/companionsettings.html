@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Settings › Companion, for the phone, tablet and TV apps (mobile/): the code to scan, who may do what, and the
+  devices let in (js/companion/settings.js). What it says goes to the app's core (ct_companion_page). Not linked
+  from the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Companion</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/mobileapp.css">
+<link rel="stylesheet" href="css/companionsettings.css">
+<script type="module" src="js/companion/settingsapp.js"></script>
+</head>
+<body class="looks-app">
+<main id="page" class="dialog settings looks-page">
+  <div class="looks-head">
+    <div>
+      <h2>Companion</h2>
+      <p>Your phone or tablet beside the game as a second screen: scenes, chat, players and more, without the stream menu.</p>
+    </div>
+    <button id="done" class="primary" type="button">Done</button>
+  </div>
+  <div id="companion-settings" class="set-body"></div>
+</main>
+</body>
+</html>

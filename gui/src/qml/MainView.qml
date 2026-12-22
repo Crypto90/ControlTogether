@@ -158,7 +158,8 @@ Pane {
     /** The page in rows, top to bottom: each console card is a row of its own. */
     function focusRows() {
         let rows = [
-            { items: [weeklyButton, shopButton, shopIconButton, introButton, introIconButton, profileButton, settingsButton, moreButton, quitButton] }
+            { items: [weeklyButton, shopButton, shopIconButton, introButton, introIconButton, profileButton, friendsButton, settingsButton, moreButton, quitButton] },
+            { items: [weeklyUnder] }
         ];
         if (doorsStacked) {
             rows.push({ items: [hostButton] });
@@ -575,14 +576,43 @@ Pane {
             left: parent.left
             right: parent.right
         }
-        height: 76
+        height: bar + (lookUnder ? weeklyUnder.height + 14 : 0)
+
+        // What the row needs with its words and with icons alone, measured apart from what it shows now: a window
+        // too narrow for the words has the icons, and one too narrow for this week's look beside them has it under them
+        readonly property int bar: 76
+        readonly property real step: C.Theme.touch + 10
+        readonly property real start: 2 * consolePane.sideMargin + 42 + 10 + appName.implicitWidth
+        readonly property real icons: (moreButton.visible ? 4 : 3) * step
+        readonly property real profileWords: 74 + Math.min(200, Math.max(playAsWidth.width, playNameWidth.width)) + (youPad.has ? 44 : 0)
+        readonly property real needWords: start + shopButton.implicitWidth + introButton.implicitWidth + profileWords + icons + 30
+                                          + (root.weeklyLook ? weeklyButton.fullWidth + 10 : 0)
+        readonly property real needIcons: start + 3 * step + icons + (root.weeklyLook ? weeklyButton.shortWidth + 10 : 0)
+        readonly property bool slim: consolePane.narrow || width < needWords
+        readonly property bool lookUnder: !!root.weeklyLook && slim && width < needIcons
+
+        TextMetrics {
+            id: playAsWidth
+            font.pixelSize: 11
+            text: playAs.text
+        }
+
+        TextMetrics {
+            id: playNameWidth
+            font.pixelSize: 14
+            font.bold: true
+            text: playName.text
+        }
 
         RowLayout {
             anchors {
-                fill: parent
+                top: parent.top
+                left: parent.left
+                right: parent.right
                 leftMargin: consolePane.sideMargin
                 rightMargin: consolePane.sideMargin
             }
+            height: header.bar
             spacing: 10
 
             // The app's own icon: two linked rings over the controller (qrc:/icons/ui/app-icon.svg)
@@ -598,10 +628,13 @@ Pane {
 
             ColumnLayout {
                 Layout.fillWidth: true
+                // Without the line under the name too: the buttons stand together on the right
+                Layout.maximumWidth: Number.POSITIVE_INFINITY
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 1
 
                 C.GradientText {
+                    id: appName
                     text: "ControlTogether"
                     font.pixelSize: 19
                     font.weight: Font.ExtraBold
@@ -611,7 +644,7 @@ Pane {
 
                 Label {
                     Layout.fillWidth: true
-                    visible: !consolePane.narrow
+                    visible: !header.slim
                     elide: Text.ElideRight
                     font.pixelSize: 13
                     color: C.Theme.textDim
@@ -624,8 +657,8 @@ Pane {
             WeekBanner {
                 id: weeklyButton
                 look: root.weeklyLook
-                visible: !!look
-                compact: consolePane.narrow
+                visible: !!look && !header.lookUnder
+                compact: header.slim
                 onClicked: root.showWeeklyLook()
             }
 
@@ -633,7 +666,7 @@ Pane {
             // own is marked Included there, and a gift for a friend starts at the friend (Give a gift…)
             PageButton {
                 id: shopButton
-                visible: !consolePane.narrow
+                visible: !header.slim
                 iconName: "gift"
                 text: qsTr("Shop")
                 Accessible.description: qsTr("Looks, controller skins, nameplates, emotes and entrances")
@@ -642,7 +675,7 @@ Pane {
 
             PageIconButton {
                 id: shopIconButton
-                visible: consolePane.narrow
+                visible: header.slim
                 iconName: "gift"
                 tip: qsTr("Shop")
                 onClicked: root.showShop()
@@ -652,7 +685,7 @@ Pane {
             // installation (one from before the film): a small light on the button says it is new.
             PageButton {
                 id: introButton
-                visible: !consolePane.narrow
+                visible: !header.slim
                 iconName: "play"
                 text: qsTr("How it works")
                 Accessible.description: qsTr("Plays the short intro film")
@@ -673,7 +706,7 @@ Pane {
 
             PageIconButton {
                 id: introIconButton
-                visible: consolePane.narrow
+                visible: header.slim
                 iconName: "play"
                 tip: qsTr("How it works")
                 onClicked: root.showIntro()
@@ -689,7 +722,7 @@ Pane {
                 implicitHeight: C.Theme.touch
                 implicitWidth: implicitContentWidth + leftPadding + rightPadding
                 leftPadding: 6
-                rightPadding: consolePane.narrow ? 6 : 16
+                rightPadding: header.slim ? 6 : 16
                 Accessible.name: qsTr("Profile & settings…")
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
@@ -741,16 +774,18 @@ Pane {
                     }
 
                     ColumnLayout {
-                        visible: !consolePane.narrow
+                        visible: !header.slim
                         spacing: 0
 
                         Label {
+                            id: playAs
                             font.pixelSize: 11
                             color: C.Theme.textDim
                             text: Chiaki.settings.coplayName ? qsTr("You play as") : qsTr("Play Together")
                         }
 
                         Label {
+                            id: playName
                             Layout.maximumWidth: 200
                             elide: Text.ElideRight
                             font.pixelSize: 14
@@ -764,7 +799,8 @@ Pane {
                     C.PadBadge {
                         id: youPad
                         readonly property var own: Chiaki.skins ? Chiaki.skins.ownPad : null
-                        visible: !consolePane.narrow && !!own && !!own.kind
+                        readonly property bool has: !!own && !!own.kind
+                        visible: !header.slim && has
                         Layout.preferredWidth: 34
                         Layout.preferredHeight: Math.round(34 * 672 / 868)
                         pad: own && own.kind ? own : null
@@ -881,6 +917,19 @@ Pane {
                 tip: qsTr("Quit")
                 onClicked: Qt.quit()
             }
+        }
+
+        WeekBanner {
+            id: weeklyUnder
+            anchors {
+                left: parent.left
+                leftMargin: consolePane.sideMargin
+                top: parent.top
+                topMargin: header.bar
+            }
+            look: root.weeklyLook
+            visible: header.lookUnder
+            onClicked: root.showWeeklyLook()
         }
 
         Rectangle {

@@ -162,6 +162,8 @@ Window {
         id: filter
         property string which
         readonly property bool on: win.chat.from === which
+        // A platform only where the app reads its chat, or something came from it; as on phones (livechat.html)
+        visible: which === "all" || on || (win.counts[which] || 0) > 0 || win.chat.platforms.some((p) => p.id === which)
         hoverEnabled: true
         implicitHeight: 36
         implicitWidth: filterRow.implicitWidth + 22
