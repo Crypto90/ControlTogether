@@ -15,8 +15,10 @@ const POLICIES = [['pick-up', 'Whoever picks it up', ''], ['host-decides', 'I ha
 /** One line about a player: what they do, and how they are here. */
 export function about(p, room) {
   const c = room.control || {};
-  if (p.slot === c.holder && room.mode === 'one-at-a-time') return 'Plays now';
-  if (p.slot === c.next && c.policy === 'turns') return 'Plays next';
+  const you = p.slot === room.me ? 'You · ' : '';
+  if (p.slot === c.holder && room.mode === 'one-at-a-time') return you ? `${you}plays now` : 'Plays now';
+  if (p.slot === c.next && c.policy === 'turns') return you ? `${you}plays next` : 'Plays next';
+  if (you) return p.host ? 'You · host' : p.canPlay === false ? 'You · only watches' : 'You';
   const how = p.host ? 'Host' : p.web ? 'Browser' : 'App';
   const far = p.rttMs ? ` · ${p.rttMs} ms` : '';
   return `${how}${far}${p.canPlay === false && !p.host ? ' · only watches' : ''}`;

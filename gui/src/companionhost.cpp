@@ -438,7 +438,7 @@ CompanionRights CompanionHost::Needs(const QString &what)
 	// What the viewers see, both chats and the queue. Everything else is about the room or this computer
 	static const QStringList kStream = { QStringLiteral("scene"), QStringLiteral("countdown"), QStringLiteral("place"), QStringLiteral("live-start"),
 		QStringLiteral("live-stop"), QStringLiteral("chat-big"), QStringLiteral("chat-hide"), QStringLiteral("chat-send"), QStringLiteral("chat-test"),
-		QStringLiteral("alert-skip"), QStringLiteral("alert-pause"), QStringLiteral("alert-clear"), QStringLiteral("alert-test"), QStringLiteral("overlay"),
+		QStringLiteral("alert-skip"), QStringLiteral("alert-pause"), QStringLiteral("alert-clear"), QStringLiteral("alert-test"), QStringLiteral("overlay"), QStringLiteral("display"),
 		QStringLiteral("look"), QStringLiteral("clip"), QStringLiteral("say"), QStringLiteral("round-over"), QStringLiteral("queue-on"),
 		QStringLiteral("queue-set"), QStringLiteral("queue-keep"), QStringLiteral("queue-remove") };
 	return kStream.contains(what) ? CompanionRights::Stream : CompanionRights::Everything;

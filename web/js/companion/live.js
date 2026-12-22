@@ -71,8 +71,10 @@ export function doors(app) {
         const named = (slot) => ((room.players || []).find((p) => p.slot === slot) || {}).name || 'Nobody';
         this.left = c.leftSeconds === null ? null : c.leftSeconds * 1000;
         this.paused = c.paused;
-        this.who = named(c.holder);
-        say(then, c.next === null ? '' : `Then ${named(c.next)}`);
+        // Whoever looks at their own turn is "You"
+        this.who = c.holder === room.me ? 'You play' : `${named(c.holder)} plays`;
+        turn.classList.toggle('mine', c.holder === room.me);
+        say(then, c.next === null ? '' : c.next === room.me ? 'Then you' : `Then ${named(c.next)}`);
         next.hidden = !app.can('next-turn');
         this.tick();
       }
@@ -81,7 +83,7 @@ export function doors(app) {
     tick() {
       if (turn.hidden || !this.who) return;
       const left = this.left === null ? '' : this.paused ? ' · paused' : ` · ${clock(this.left - app.age('room'))} left`;
-      say(who, `${this.who} plays${left}`);
+      say(who, `${this.who}${left}`);
     },
   };
 }

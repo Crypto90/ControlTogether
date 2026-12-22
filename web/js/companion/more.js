@@ -120,17 +120,23 @@ export const overlays = {
   id: 'overlays',
   name: 'Overlays',
   icon: 'layers',
-  parts: ['overlays', 'alerts', 'app'],
+  parts: ['overlays', 'display', 'alerts', 'app'],
   shown: (app) => !!app.get('overlays') || !!app.get('alerts'),
 
   make(app) {
     const root = el('div', 'c-page c-columns');
     const left = el('div', 'c-column');
     const right = el('div', 'c-column');
-    const shown = group('On the stream', 'Off here is off for the viewers at once');
+    const shown = group('What is shown', 'Changes at once');
     const lists = el('div', 'c-packs');
     shown.root.append(lists);
     left.append(shown.root);
+    // The arrangements kept in the app under Settings › Overlays & OBS
+    const display = group('How it is arranged', 'On your own game picture');
+    const arranged = el('div');
+    display.root.append(arranged);
+    let presets = null;
+    let madeOf = '';
 
     const alerts = group('Alerts', '');
     const card = el('div', 'c-card');
@@ -148,7 +154,7 @@ export const overlays = {
     const kinds = el('div', 'c-kinds');
     test.root.append(kinds);
     alerts.root.append(card, line, hold.root);
-    right.append(alerts.root, test.root);
+    right.append(alerts.root, test.root, display.root);
     root.append(left, right);
 
     return {
@@ -174,6 +180,17 @@ export const overlays = {
             t.root.disabled = !app.can('overlay');
           });
         });
+        const d = app.get('display');
+        display.root.hidden = !d || !app.can('display') || !(d.presets || []).length;
+        if (!display.root.hidden) {
+          const key = JSON.stringify(d.presets);
+          if (madeOf !== key) {
+            madeOf = key;
+            presets = choices('How it is arranged', d.presets.map((name, i) => [i, name]), (i) => app.do('display', { index: i }));
+            arranged.replaceChildren(presets.root);
+          }
+          presets.set(d.now);
+        }
         const a = app.get('alerts');
         alerts.root.hidden = test.root.hidden = !a;
         if (!a) return;

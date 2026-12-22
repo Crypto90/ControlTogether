@@ -347,7 +347,8 @@ body.companion {
 .c-scene[aria-pressed="true"] { border-color: var(--bad); }
 
 .c-places { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
-.c-quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.c-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.c-quick > * { flex: 1 1 130px; }
 
 .c-doors { display: flex; flex-direction: column; gap: 8px; }
 .c-waiting { display: contents; }
@@ -405,6 +406,10 @@ body.companion {
 
 /* ---------------------------------------------------------------- Play, My buttons, More */
 
+/* Lists one below the other, each with its name */
+.c-packs { display: grid; gap: 14px; }
+.c-sub { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--text-soft); }
+.c-turn.mine { border-color: #34d399; background: #14302b; }
 .c-emotes { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
 .c-emote { min-height: 88px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
 .c-emote img { width: 52px; height: 52px; }
@@ -414,6 +419,8 @@ body.companion {
 .c-tile { display: flex; flex-direction: column; gap: 6px; }
 .c-tile-go { position: relative; width: 100%; aspect-ratio: 1; display: flex; flex-direction: column; justify-content: flex-end; padding: 10px; overflow: hidden; border: 1px solid #37315f; border-radius: 18px; background: #1c1839; text-align: left; }
 .c-tile-go img { position: absolute; top: 0; left: 0; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+/* An emote is drawn whole */
+.c-tile-go img.whole { object-fit: contain; padding: 8px 0 0; }
 /* The picture says what kind it is */
 .c-tile-go img:not([hidden]) ~ small { display: none; }
 .c-tile-go small,

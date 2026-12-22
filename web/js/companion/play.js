@@ -181,6 +181,7 @@ export const buttons = {
         row.mark.replaceChildren(icon(b.sign, 26));
       }
       row.picture.hidden = !b.picture;
+      row.picture.classList.toggle('whole', b.kind === 'Emote');
       if (b.picture && row.picture.src !== b.picture) row.picture.src = b.picture;
       row.tools.hidden = !tools;
     };

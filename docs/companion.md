@@ -27,7 +27,8 @@ gets the same pages for their own stream.
 - **The QR code works once, for ten minutes, and while it is on the screen.** Somebody who photographed it, or saw it in a
   stream, gets nothing with it afterwards: the code in it is used up.
 - **Nobody gets in without a word at the app**, not even with a right code.
-- **Each device has a token of its own**, kept in that browser. *Forget* ends it at once.
+- **Each device has a token of its own**, kept in that browser; the app keeps only a fingerprint of it, so its settings
+  file lets nobody in. *Forget* ends it at once.
 - **The app decides, not the page.** Every press goes through the device's rights in the app; a page that was changed can
   do no more than its device may.
 
@@ -51,5 +52,49 @@ After `ok` everything is JSON, one object a message.
 | `{"t": "do", "id": 7, "what": "scene", "with": {"id": "brb"}}` | A press, and what belongs to it |
 | `{"t": "see", "parts": ["room", "live"]}` | What the page shows now: the app sends pictures only for these |
 
+### The parts
+
+| Part | What it says |
+| --- | --- |
+| `app` | The app's name, version and device, and `can`: every action that is possible now *and* allowed to this device |
+| `session` | Host, guest or alone; title, game, one's own microphone and webcam |
+| `live` | On air or not, since when, viewers, the scenes and which one is up, the places and their state |
+| `room` | Who is here, whose turn it is, who waits at the door, how everybody plays, the invite (only with all rights) |
+| `roomchat`, `chat` | The room's chat; the viewers' chat (its messages come as `chat` messages) |
+| `queue` | The viewer queue, for whoever runs it |
+| `alerts`, `overlays`, `display`, `looks` | What is shown, for viewers and on one's own game picture |
+| `clips`, `sound`, `music`, `device`, `emotes` | Kept clips; how loud; the room's music; the picture and the connection; one's emotes |
+| `shot.wide`, `shot.upright` | What goes out now, a few times a second, while a page shows `shots` |
+| `scene.<id>` | A scene's small picture, while a page shows `scenes` |
+| `emote.<pack>.<index>` | An emote's picture, while a page shows `emotes` |
+
+`test/web/companion-demo.jsonl` has an example of each with all its fields. A part goes out again when something in it is
+another than before; clocks (`seconds`, `leftSeconds`, `roundLeft`) go on by themselves on the page, and are sent only
+when they jump.
+
+### The actions
+
+With *Stream and chat*: `scene`, `countdown`, `place`, `live-start`, `live-stop`, `chat-big`, `chat-hide`, `chat-send`,
+`chat-test`, `alert-skip`, `alert-pause`, `alert-clear`, `alert-test`, `overlay`, `display`, `look`, `clip`, `say`,
+`round-over`, `queue-on`, `queue-set`, `queue-keep`, `queue-remove`. With *Everything* also the room (`lock`,
+`join-policy`, `mode`, `control`, `give`, `next-turn`, `pause-turns`, `extend-turn`, `can-play`, `kick`, `admit`,
+`silence`, `cam-block`), one's own `mic`, `camera`, `hear`, `emote`, `music`, and the device (`volume`, `picture`,
+`fullscreen`, `stats`, `wake`, `clips-on`, `clips-length`, `clip-remove`, `end`, `end-sleep`). An action nobody put on a
+list needs all rights (`CompanionHost::Needs`). The host's words are those of [automation.md](automation.md).
+
 An app that does not know a `what` answers with an error, and a page skips parts and fields it does not know: the page is
 always the newest one, the app may be older. `app.can` lists what the app knows; the page shows nothing else.
+
+
+## In the code
+
+| | |
+| --- | --- |
+| `coplay/include/coplay/companion.h` | The room at the meeting point, who gets in, messages in pieces |
+| `gui/include/companionhost.h` | In the app: the QR code, the devices, what changed since a device heard last |
+| `gui/include/appcompanion.h` | What the app says and does; `gui/src/qml/scenes/CompanionScenes.qml` draws the scenes' small pictures |
+| `gui/src/qml/settings/CompanionPage.qml`, `CompanionAsk.qml` | Settings › Companion, and the question who may do what |
+| `web/companion/`, `web/js/companion/` | The page |
+| `coplay-sim companion` | The app's side without an app, to try the page: `--state test/web/companion-demo.jsonl` |
+
+Tests: `coplay-tests companion`, `gui/companionhost-test` (test/companionhost.cpp) and `test/web/companion.test.mjs`.

@@ -8,6 +8,7 @@
 #include "liveemotes.h"
 #include "livepreview.h"
 #include "livescenes.h"
+#include "presetsettings.h"
 #include "qmlmainwindow.h"
 #include "qmlsettings.h"
 #include "streamchat.h"
@@ -159,7 +160,7 @@ QJsonObject AppCompanion::App() const
 QStringList AppCompanion::Parts() const
 {
 	static const QStringList parts = { QStringLiteral("session"), QStringLiteral("live"), QStringLiteral("room"), QStringLiteral("roomchat"),
-		QStringLiteral("queue"), QStringLiteral("alerts"), QStringLiteral("overlays"), QStringLiteral("looks"), QStringLiteral("clips"),
+		QStringLiteral("queue"), QStringLiteral("alerts"), QStringLiteral("overlays"), QStringLiteral("display"), QStringLiteral("looks"), QStringLiteral("clips"),
 		QStringLiteral("sound"), QStringLiteral("music"), QStringLiteral("device"), QStringLiteral("emotes"), QStringLiteral("chat") };
 	return parts;
 }
@@ -180,6 +181,8 @@ QJsonValue AppCompanion::Part(const QString &name)
 		return AlertsPart();
 	if(name == QLatin1String("overlays"))
 		return OverlaysPart();
+	if(name == QLatin1String("display"))
+		return DisplayPart();
 	if(name == QLatin1String("looks"))
 		return LooksPart();
 	if(name == QLatin1String("clips"))
@@ -388,27 +391,53 @@ QJsonValue AppCompanion::AlertsPart() const
 
 QJsonValue AppCompanion::OverlaysPart() const
 {
-	if(!Streams())
+	if(!session)
 		return QJsonValue::Null;
 	QJsonArray out;
-	const QHash<int, QByteArray> roles = app.sources->roleNames();
-	for(int row = 0; row < app.sources->rowCount(); row++)
+	auto add = [&out](const QString &id, const QString &name, const QString &sub, bool on, const QString &group) {
+		QJsonObject o { { QStringLiteral("id"), id }, { QStringLiteral("name"), name }, { QStringLiteral("on"), on }, { QStringLiteral("group"), group } };
+		if(!sub.isEmpty())
+			o.insert(QStringLiteral("sub"), sub);
+		out.append(o);
+	};
+	if(Streams())
 	{
-		const QModelIndex at = app.sources->index(row);
-		const QString name = app.sources->data(at, WebSources::NameRole).toString();
-		out.append(QJsonObject { { QStringLiteral("id"), QStringLiteral("source:") + app.sources->data(at, WebSources::IdRole).toString() },
-			{ QStringLiteral("name"), name.isEmpty() ? tr("Browser source") : name }, { QStringLiteral("sub"), tr("Browser source") },
-			{ QStringLiteral("on"), app.sources->data(at, WebSources::OnRole).toBool() }, { QStringLiteral("group"), tr("Your browser sources") } });
+		const QString viewers = tr("For your viewers");
+		add(QStringLiteral("live:overlays"), tr("Names and webcams"), tr("The display of your own game picture, on the stream too"),
+			Value(app.live->valuesObject(), QStringLiteral("overlays")).toBool(), viewers);
+		for(const QVariant &v : app.elements->elements())
+		{
+			const QVariantMap e = v.toMap();
+			const QString id = Str(e, "id");
+			add(QStringLiteral("element:") + id, Str(e, "name"), Str(e, "what"), Value(app.elements->valuesObject(), id + QStringLiteral("_show")).toBool(), viewers);
+		}
+		if(app.live->upright())
+			add(QStringLiteral("live:upright_chat"), tr("Chat on the upright stream"), tr("Clear of TikTok’s own buttons and its own chat"),
+				Value(app.live->valuesObject(), QStringLiteral("upright_chat")) != QVariant(false), viewers);
+		for(int row = 0; row < app.sources->rowCount(); row++)
+		{
+			const QModelIndex at = app.sources->index(row);
+			const QString name = app.sources->data(at, WebSources::NameRole).toString();
+			add(QStringLiteral("source:") + app.sources->data(at, WebSources::IdRole).toString(), name.isEmpty() ? tr("Browser source") : name, QString(),
+				app.sources->data(at, WebSources::OnRole).toBool(), tr("Your browser sources"));
+		}
 	}
-	for(const QVariant &v : app.elements->elements())
+	if(Room() && !session->GetPictureOff())
 	{
-		const QVariantMap e = v.toMap();
-		const QString id = Str(e, "id");
-		out.append(QJsonObject { { QStringLiteral("id"), QStringLiteral("element:") + id }, { QStringLiteral("name"), Str(e, "name") },
-			{ QStringLiteral("sub"), Str(e, "what") }, { QStringLiteral("on"), Value(app.elements->valuesObject(), id + QStringLiteral("_show")).toBool() },
-			{ QStringLiteral("group"), tr("On the game picture") } });
+		const std::pair<const char *, QString> shown[] = { { "players_show", tr("Players") }, { "cams_show", tr("Webcams in a corner") },
+			{ "pads_show", tr("Everybody’s controller") }, { "combined_show", tr("The console’s controller") }, { "notices", tr("Joins and leaves") },
+			{ "entrances", tr("Entrances") }, { "chat", tr("New chat messages") } };
+		for(const auto &h : shown)
+			add(QStringLiteral("hud:") + QLatin1String(h.first), h.second, QString(), app.hud->getBool(QLatin1String(h.first)), tr("On your own game picture"));
 	}
-	return out;
+	return out.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(out);
+}
+
+QJsonValue AppCompanion::DisplayPart() const
+{
+	if(!Room() || session->GetPictureOff())
+		return QJsonValue::Null;
+	return QJsonObject { { QStringLiteral("presets"), QJsonArray::fromStringList(app.hud->presets()) }, { QStringLiteral("now"), app.hud->active() } };
 }
 
 QJsonValue AppCompanion::LooksPart()
@@ -699,11 +728,11 @@ QStringList AppCompanion::Can() const
 	add({ "clips-on", "clips-length", "clip-remove", "volume" });
 	if(!session)
 		return can;
-	add({ "clip", "end", "picture", "fullscreen", "stats" });
+	add({ "clip", "end", "picture", "fullscreen", "stats", "overlay", "display" });
 	if(!session->IsCoPlayGuest() && !session->IsPcSource() && !session->IsGameComputer())
 		add({ "end-sleep" });
 	if(Streams())
-		add({ "scene", "countdown", "place", "live-start", "live-stop", "alert-skip", "alert-pause", "alert-clear", "alert-test", "overlay", "look",
+		add({ "scene", "countdown", "place", "live-start", "live-stop", "alert-skip", "alert-pause", "alert-clear", "alert-test", "look",
 			"chat-big", "chat-hide", "chat-test" });
 	for(const QVariant &p : app.chat->platforms())
 	{
@@ -799,8 +828,14 @@ QString AppCompanion::Do(const QString &what, const QJsonObject &with)
 			app.sources->set(id.mid(7), QStringLiteral("on"), on);
 		else if(id.startsWith(QLatin1String("element:")))
 			app.elements->set(id.mid(8) + QStringLiteral("_show"), on);
+		else if(id == QLatin1String("live:overlays") || id == QLatin1String("live:upright_chat"))
+			app.live->set(id.mid(5), on);
+		else if(id.startsWith(QLatin1String("hud:")))
+			app.hud->set(id.mid(4), on);
 		return QString();
 	}
+	if(what == QLatin1String("display"))
+		return app.hud->setActive(with.value(QLatin1String("index")).toInt(-1)), QString();
 	if(what == QLatin1String("look"))
 		return app.scenes->setLook(id), QString();
 	if(what == QLatin1String("chat-big"))

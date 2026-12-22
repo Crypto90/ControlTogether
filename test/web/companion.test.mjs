@@ -4,7 +4,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { CompanionLink, Joiner, hello, parseLink, pieces } from '../../web/js/companion/link.js';
+
+const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 test('a message goes in pieces the channel carries, and comes back whole', () => {
   for (const text of ['', 'x', 'ü'.repeat(4000), 'y'.repeat(1100), 'z'.repeat(1101)]) {
@@ -79,4 +82,40 @@ test('the answers of the app, and what is tried again', (t) => {
   other.start();
   other.take('no\ncode');
   assert.equal(seen.at(-1), 'refused code');
+});
+
+/** What the desktop app offers (gui/src/appcompanion.cpp), and what the page knows. */
+test('every press on the page is one the app knows, and the other way round', () => {
+  const app = read('gui/src/appcompanion.cpp');
+  const can = new Set();
+  for (const [, list] of app.slice(app.indexOf('QStringList AppCompanion::Can()'), app.indexOf('void AppCompanion::Act(')).matchAll(/add\(\{([^}]*)\}\)/g)) {
+    for (const [, name] of list.matchAll(/"([^"]+)"/g)) can.add(name);
+  }
+  assert.ok(can.size > 40);
+  const page = readdirSync(new URL('../../web/js/companion/', import.meta.url)).map((f) => read(`web/js/companion/${f}`)).join('\n');
+  const asked = new Set([...page.matchAll(/\bcan\('([^']+)'\)/g)].map((m) => m[1]));
+  const pressed = new Set([...page.matchAll(/\.do\('([^']+)'/g)].map((m) => m[1]));
+  for (const name of [...asked, ...pressed]) assert.ok(can.has(name), `the app knows no "${name}"`);
+  // The viewers' chat makes its names itself (chat.js: `chat-${press}`), the end button takes them (app.js)
+  for (const name of can) {
+    if (name.startsWith('chat-') || name === 'end' || name === 'end-sleep') continue;
+    assert.ok(pressed.has(name), `nothing on the page does "${name}"`);
+  }
+  // Each of them has its place in one of the app's lists of rights, or needs them all; and does something
+  const does = app.slice(app.indexOf('QString AppCompanion::Do('));
+  const hosts = read('gui/src/sessionautomation.cpp');
+  for (const name of can) assert.ok(does.includes(`"${name}"`) || hosts.includes(`"${name}"`), `"${name}" does nothing`);
+});
+
+test('the example names only parts the app has', () => {
+  const app = read('gui/src/appcompanion.cpp');
+  const parts = [...app.slice(app.indexOf('static const QStringList parts'), app.indexOf('return parts;')).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const example = read('test/web/companion-demo.jsonl').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  const named = example.filter((m) => m.t === 'set').map((m) => m.name);
+  assert.deepEqual(named.filter((n) => n !== 'app' && !parts.includes(n)), []);
+  assert.deepEqual(parts.filter((n) => !named.includes(n)), []);
+});
+
+test('the signs of the platforms are the app\'s', () => {
+  for (const file of readdirSync(new URL('../../web/img/platforms/', import.meta.url))) assert.equal(read(`web/img/platforms/${file}`), read(`gui/res/twitch/${file}`), file);
 });

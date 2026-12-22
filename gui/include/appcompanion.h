@@ -15,6 +15,7 @@ class LiveAlerts;
 class LiveController;
 class LiveEmotes;
 class LiveScenes;
+class PresetSettings;
 class QmlMainWindow;
 class QmlSettings;
 class StreamChat;
@@ -46,6 +47,8 @@ class AppCompanion : public QObject, public CompanionTarget
 			StreamChat *chat = nullptr;
 			Clips *clips = nullptr;
 			LiveEmotes *emotes = nullptr;
+			/** The display on one's own game picture (Settings, Overlays & OBS). */
+			PresetSettings *hud = nullptr;
 			/** Ends the session, or leaves it; `sleep`: and the console sleeps. */
 			std::function<void(bool sleep)> stop;
 		};
@@ -87,6 +90,7 @@ class AppCompanion : public QObject, public CompanionTarget
 		QJsonValue QueuePart() const;
 		QJsonValue AlertsPart() const;
 		QJsonValue OverlaysPart() const;
+		QJsonValue DisplayPart() const;
 		QJsonValue LooksPart();
 		QJsonValue ClipsPart() const;
 		QJsonValue SoundPart() const;
