@@ -116,7 +116,8 @@ The look is the overlay's: on the game picture the display's, in OBS the overlay
 anew with each stream. They show while the player is live (on Twitch, or with the app's own
 stream). While arranging, an element without data shows made-up data, a "latest" one without
 data an empty dashed place. Chat messages a moderator deletes, and those of a banned viewer,
-go from the chat element too.
+go from the chat element too. Since 1.4.5 the chat element shows the chat of every platform
+([one chat for every platform](live-streaming.md#one-chat-for-every-platform)).
 
 ## OBS layout
 
