@@ -127,7 +127,9 @@ bytes   card_sig (64)       Sign(IKs, "psrpt card" || everything above)
 **Profile**: `pk = HKDF(-, LK, "psrpt profile", 32)`, `nonce = Rand(12)`,
 `profile = nonce || Seal(pk, nonce, FP, json)` with `json` = `{"name": "...", "avatar": "<base64 JPEG,
 at most 4 KB>"}`. Whoever has the link (or is a friend, who got `LK`) can read it; the server cannot.
-The picture is small on purpose: a card has to fit in an inbox note (8 KB) with room to spare.
+The picture is small on purpose: a card has to fit in an inbox note (8 KB) with room to spare. An app
+shows it only if its first bytes say JPEG, PNG or WebP and at most 1024 pixels a side (read before
+it is decoded); otherwise the friend has no picture.
 
 `kind` is 1 or 2; a card with any other device kind is refused, as is one with a wrong signature.
 
