@@ -14,8 +14,10 @@ Item {
     property bool wide: false
     property bool upright: false
     property bool screen: false
-    /** The session's own: they are heard and say how they go. */
+    /** The session's own, as opposed to the settings page's: heard in the stream. */
     property bool real: true
+    /** The settings page's are silent, except while something is tried out: then they are heard on this computer. */
+    property bool aloud: false
     /** By their ids: what ShaderEffect takes as its source. */
     property var textures: ({})
     property var running: []
@@ -27,7 +29,8 @@ Item {
 
     function start(one) {
         const page = made.createObject(pages, { sourceId: one.sourceId, address: one.address, pageWidth: one.pageWidth,
-                                                pageHeight: one.pageHeight, real: pages.real });
+                                                pageHeight: one.pageHeight, real: pages.real,
+                                                aloud: Qt.binding(() => pages.aloud) });
         running.push(page);
         const all = Object.assign({}, textures);
         all[one.sourceId] = page.texture;

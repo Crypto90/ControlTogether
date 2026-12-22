@@ -4,7 +4,7 @@ import org.streetpea.chiaking
 
 // One browser source as it runs (Chiaki.sources, gui/include/websources.h): the web page at its own size, with
 // whatever draws web pages on this system. Shown through `texture`, on as many pictures as it likes; the page itself
-// never shows. The one of the session (`real`) says how it goes and brings its sound; those of the settings page only show.
+// never shows. The one of the session (`real`) brings its sound to the stream; those of the settings page are silent.
 Item {
     id: page
 
@@ -13,6 +13,7 @@ Item {
     property int pageWidth: 1920
     property int pageHeight: 1080
     property bool real: true
+    property bool aloud: false
     readonly property alias texture: texture
     property int tries: 0
     property bool leaving: false
@@ -30,18 +31,16 @@ Item {
             tries = 0;
         else if (state === "failed")
             later.restart();
-        if (real)
-            Chiaki.sources.tell(sourceId, state, note);
+        Chiaki.sources.tell(sourceId, state, note);
     }
 
     function titled(title) {
-        if (real)
-            Chiaki.sources.titled(sourceId, title);
+        Chiaki.sources.titled(sourceId, title);
     }
 
     function heard(message) {
-        if (real && !leaving)
-            Chiaki.sources.heard(sourceId, message);
+        if ((real || aloud) && !leaving)
+            Chiaki.sources.heard(sourceId, message, !real);
     }
 
     /** Before it goes: WebSources::drop() says why the web view is deleted at once. */
@@ -60,7 +59,7 @@ Item {
         if (made.status === Component.Ready)
             web = made.createObject(page, { page: page });
         else
-            page.tell("failed", made.errorString());
+            console.warn("Browser sources:", made.errorString());
     }
 
     onAddressChanged: {

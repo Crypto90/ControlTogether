@@ -605,6 +605,10 @@ Item {
                 menuController.close();
                 settingsWindow.page = "live";
             }
+            onStreamPageRequested: (page) => {
+                menuController.close();
+                settingsWindow.page = page;
+            }
             onArrangeRequested: {
                 menuController.close();
                 view.hud.editing = true;
@@ -1481,6 +1485,10 @@ Item {
         onLiveSettingsRequested: {
             menuController.close();
             settingsWindow.page = "live";
+        }
+        onStreamPageRequested: (page) => {
+            menuController.close();
+            settingsWindow.page = page;
         }
         onMusicRequested: {
             menuController.close();

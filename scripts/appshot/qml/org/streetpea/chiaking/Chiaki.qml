@@ -371,6 +371,7 @@ BackendBase {
     // the stream-gc pictures: Alex plays their Steam Machine from afar (in Game Mode) with Nova, Leo and Mia,
     // with Control the game computer and Friends may control the game computer on
     readonly property bool gcEvening: page.startsWith("stream-gc")
+    sources: appshotSources
     live: LiveBase {
         state: chiaki.onAir ? "live" : "off"
         live: chiaki.onAir

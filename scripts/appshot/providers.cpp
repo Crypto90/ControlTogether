@@ -7,12 +7,15 @@
 // skins, drawn by the app's own code from skin files: every .psrptskin in APPSHOT_SKINS, checked
 // with APPSHOT_SKIN_PUBKEY (a design's mockup files are signed with a key of their own, never the
 // project's content key), as `appshotSkins` ({skin id: its id in the store}) and `appshotSkinInfo`
-// ({id in the store: what LiveSkins::describe() says}) for Chiaki.qml.
+// ({id in the store: what LiveSkins::describe() says}) for Chiaki.qml. And the browser sources, the app's own list
+// (gui/src/websources.cpp) with those of data/sources.json, as `appshotSources`: the pages are drawings
+// (qml/QtWebEngine), and TikNova is answered for by data/tiknova.json (or the file APPSHOT_TIKNOVA; "none": it does not run).
 
 #include "qmlsvgprovider.h"
 #include "qrcodegen.hpp"
 #include "skinprovider.h"
 #include "skins.h"
+#include "websources.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -21,6 +24,8 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
+#include <QTcpServer>
+#include <QTcpSocket>
 
 namespace {
 
@@ -68,10 +73,45 @@ QStringList QrRows(const QString &url)
 	return rows;
 }
 
+QByteArray DataFile(const QString &path)
+{
+	QFile file(path);
+	return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+/** TikNova as the browser sources find it: a server on this computer that has a list of overlays. */
+void PlayTiknova(QObject *parent)
+{
+	const QString other = qEnvironmentVariable("APPSHOT_TIKNOVA");
+	if(other == QLatin1String("none"))
+		return;
+	const QByteArray list = DataFile(other.isEmpty() ? QDir(DataDir()).filePath("tiknova.json") : other);
+	auto *server = new QTcpServer(parent);
+	for(int port = 5001; port < 5037 && !server->listen(QHostAddress::LocalHost, static_cast<quint16>(port)); port++)
+		;
+	QObject::connect(server, &QTcpServer::newConnection, server, [server, list]() {
+		while(QTcpSocket *socket = server->nextPendingConnection())
+		{
+			QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+			QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, list]() {
+				if(!socket->peek(65536).contains("\r\n\r\n"))
+					return;
+				socket->readAll();
+				socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+					+ QByteArray::number(list.size()) + "\r\n\r\n" + list);
+				socket->disconnectFromHost();
+			});
+		}
+	});
+}
+
 } // namespace
 
 void FilmshotHook(QQmlEngine &engine)
 {
+	PlayTiknova(&engine);
+	engine.rootContext()->setContextProperty(QStringLiteral("appshotSources"), new WebSources(
+		{ []() { return DataFile(QDir(DataDir()).filePath("sources.json")); }, nullptr }, &engine));
 	// The join page of a public room that browsers may join (PSRPT_PAGE_URL)
 	engine.rootContext()->setContextProperty(QStringLiteral("appshotQrRows"), QrRows(QStringLiteral("https://play.controltogether.com/")));
 	// "Version 0.9.1" at the start page's foot: the app's version, which render.sh passes on

@@ -7,7 +7,7 @@ import "../../gui/src/qml" as App
 // start:new and start:found, host:new and host:found, regist:new, :signed and :known,
 // stream-first and stream-unreached (the card over the game),
 // settings:<page>, friends, stream, stream-menu, stream-turns, stream-chat, stream-friends, stream-music,
-// stream-overlays, stream-arrange, stream-golive, stream-live, stream-twitch) and FILMSHOT_SETTLE, so that the
+// stream-overlays, stream-sources, stream-arrange, stream-golive, stream-live, stream-twitch) and FILMSHOT_SETTLE, so that the
 // page has slid in.
 Item {
     id: stage
@@ -46,7 +46,12 @@ Item {
         case "regist": main.showRegistDialog("192.168.1.20", true); break;
         case "rooms": main.showJoinDialog(1); break;
         case "join": main.showJoinDialog(0); break;
-        case "settings": main.showSettingsDialog(parts[1] || "general", parts[2] || ""); break;
+        case "settings":
+            main.showSettingsDialog(parts[1] || "general", parts[1] === "sources" ? "" : parts[2] || "");
+            // settings:sources:<id in data/sources.json>, :all (TikNova's whole list) or :add
+            if (parts[1] === "sources" && parts[2])
+                sourcesOpen.start();
+            break;
         case "friends": main.showFriends(parts[1] || ""); break;
         case "stream-menu":
         case "stream-turns":
@@ -55,6 +60,7 @@ Item {
         case "stream-friends":
         case "stream-music":
         case "stream-overlays":
+        case "stream-sources":
         case "stream-arrange":
         case "stream-first":
         case "stream-unreached":
@@ -100,10 +106,26 @@ Item {
             case "stream-friends": stage.liftWindow("StreamFriendsWindow", (w) => w.open = true); break;
             case "stream-music": stage.liftWindow("StreamMusicWindow", (w) => w.open = true); break;
             case "stream-overlays": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "overlays"); break;
+            case "stream-sources": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "sources"); break;
             case "stream-arrange": view.hud.editing = true; break;
             case "stream-first":
             case "stream-unreached": stage.placeFirst(); break;
             }
+        }
+    }
+
+    Timer {
+        id: sourcesOpen
+        interval: 400
+        onTriggered: {
+            const what = stage.page.split(":")[2];
+            const settings = stage.named("BrowserSourcesPage");
+            if (what === "all")
+                settings.allOverlays = true;
+            else if (what === "add")
+                settings.adding = true;
+            else
+                settings.chosen = what;
         }
     }
 

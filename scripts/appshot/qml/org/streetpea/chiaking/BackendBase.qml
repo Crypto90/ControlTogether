@@ -18,6 +18,7 @@ QtObject {
     property var clips: null
     property var twitch: null
     property var alerts: null
+    property var sources: null
     property var twitchElements: null
     property var viewerActions: null
     property var deviceCheck: null
@@ -132,6 +133,7 @@ QtObject {
     function createSteamShortcut() { return undefined; }
     function setWebEngineHints() { return undefined; }
     function clearCookies() { return undefined; }
+    function webSourcesProfile() { return null; }
     signal sessionEnded()
     signal psnConnect(var a0, var a1, var a2)
     signal showPsnView()
