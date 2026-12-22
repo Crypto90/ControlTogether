@@ -7,7 +7,7 @@ import "../../gui/src/qml" as App
 // start:new and start:found, host:new and host:found, regist:new, :signed and :known,
 // stream-first and stream-unreached (the card over the game),
 // settings:<page>, friends, stream, stream-menu, stream-turns, stream-chat, stream-friends, stream-music,
-// stream-overlays, stream-sources, stream-arrange, stream-golive, stream-live, stream-twitch) and FILMSHOT_SETTLE, so that the
+// stream-overlays, stream-settings:<page>, stream-arrange, stream-golive, stream-live, stream-twitch) and FILMSHOT_SETTLE, so that the
 // page has slid in.
 Item {
     id: stage
@@ -60,7 +60,7 @@ Item {
         case "stream-friends":
         case "stream-music":
         case "stream-overlays":
-        case "stream-sources":
+        case "stream-settings":
         case "stream-arrange":
         case "stream-first":
         case "stream-unreached":
@@ -96,7 +96,7 @@ Item {
         interval: 300
         onTriggered: {
             const view = stage.named("StreamView");
-            switch (stage.page) {
+            switch (stage.page.split(":")[0]) {
             case "stream-menu":
             case "stream-gc": Chiaki.window.menuRequested(); break;
             case "stream-golive":
@@ -106,7 +106,7 @@ Item {
             case "stream-friends": stage.liftWindow("StreamFriendsWindow", (w) => w.open = true); break;
             case "stream-music": stage.liftWindow("StreamMusicWindow", (w) => w.open = true); break;
             case "stream-overlays": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "overlays"); break;
-            case "stream-sources": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "sources"); break;
+            case "stream-settings": stage.liftWindow("StreamSettingsWindow", (w) => w.page = stage.page.split(":")[1] || "live"); break;
             case "stream-arrange": view.hud.editing = true; break;
             case "stream-first":
             case "stream-unreached": stage.placeFirst(); break;

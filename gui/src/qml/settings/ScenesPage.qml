@@ -18,6 +18,9 @@ C.SettingsPage {
     title: qsTr("Stream scenes")
     description: qsTr("Pictures for your stream that are not the game: starting soon, a lobby with everybody's webcams, be right back, play with us, technical difficulties and thanks for watching. Pick one in the stream menu under Scenes; the app fills in the players, the game and the room.")
 
+    /** While a game is running (StreamSettingsWindow): codes are redeemed on a page that is not there then. */
+    property bool inSession: false
+
     readonly property var scenes: Chiaki.scenes
     readonly property var values: scenes ? scenes.values : ({})
     readonly property var urls: scenes && Chiaki.overlayUrl ? scenes.obsUrls() : ({})
@@ -1288,6 +1291,7 @@ C.SettingsPage {
         // A look bought on Ko-fi: its code is redeemed in one place for looks, skins and memberships,
         // Settings › Supporter › Bought on Ko-fi; its looks then wait above, under From the project
         C.SettingsRow {
+            visible: !page.inSession
             title: qsTr("Redeem a code")
             subtitle: qsTr("Bought a look on Ko-fi? Enter the code from the e-mail of your order under Settings › Supporter › Bought on Ko-fi: its looks then wait here, under From the project. A lost code is sent again from there too.")
             keywords: qsTr("redeem code ko-fi bought buy purchase order e-mail look voucher lost code remove computer")
