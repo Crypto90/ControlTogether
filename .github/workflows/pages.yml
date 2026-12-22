@@ -39,23 +39,20 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Check the page's scripts
-        # Every module has to parse: a typo would otherwise only show in a guest's browser
-        run: |
-          for f in web/js/*.js; do
-            cp "$f" "$RUNNER_TEMP/check.mjs"
-            node --check "$RUNNER_TEMP/check.mjs" || { echo "::error file=$f::does not parse"; exit 1; }
-          done
-
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Test the page's DualSense code
-        # Reports built byte by byte as the controller sends them (test/web); the page's
+      - name: Test the page
+        # Also that every script of every page parses and finds what it imports, in every folder
+        # (modules.test.mjs): a typo would otherwise only show in a guest's browser. The page's
         # files are modules without a package.json saying so
         run: node --experimental-default-type=module --test test/web/*.test.mjs
+
+      - name: Open the start page
+        # In the runner's own Chrome, from a server on the runner: a page that stays empty is not published
+        run: node test/web/startpage.mjs
 
       - name: Set up Pages
         uses: actions/configure-pages@v5

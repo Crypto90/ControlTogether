@@ -287,7 +287,9 @@ nothing to install.
 | `pad/` | the controller pictures of the display |
 
 It is published to GitHub Pages by `.github/workflows/pages.yml` whenever
-`web/` changes on `main`.
+`web/` changes on `main`, once its tests pass (one of them looks that every page's scripts
+parse and find what they import, `test/web/modules.test.mjs`) and its start page shows in the
+runner's own Chrome (`test/web/startpage.mjs`).
 
 **Versions.** The page speaks one version of the protocol, the newest. A host
 with an older app is told to update; a page left open across an update of the
