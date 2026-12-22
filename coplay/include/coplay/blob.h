@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 #include "protocol.h"
@@ -75,6 +76,8 @@ class BlobStore
 		static constexpr size_t kMaxEntries = 64;
 
 		std::map<BlobHash, BlobData> complete; // without data: refused, see WantPicture()
+		/** The pictures among them: each is read once, when it is complete, since HasPicture() is asked for every player with each state. */
+		std::set<BlobHash> pictures;
 		std::map<BlobHash, Download> downloads;
 };
 

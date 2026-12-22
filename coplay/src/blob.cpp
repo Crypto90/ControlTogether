@@ -69,6 +69,8 @@ BlobRef BlobStore::Put(const std::vector<uint8_t> &data)
 	if(!ref.Valid())
 		return ref;
 	complete[ref.hash] = std::make_shared<const std::vector<uint8_t>>(data);
+	if(IsSaneImage(data.data(), data.size()))
+		pictures.insert(ref.hash);
 	downloads.erase(ref.hash);
 	return ref;
 }
@@ -87,10 +89,7 @@ bool BlobStore::Has(const BlobRef &ref) const
 
 bool BlobStore::HasPicture(const BlobRef &ref) const
 {
-	if(!Has(ref))
-		return false;
-	const BlobData data = Get(ref.hash);
-	return IsSaneImage(data->data(), data->size());
+	return Has(ref) && pictures.count(ref.hash);
 }
 
 void BlobStore::Want(const BlobRef &ref)
@@ -120,6 +119,7 @@ void BlobStore::Forget(const BlobHash &hash)
 {
 	downloads.erase(hash);
 	complete.erase(hash);
+	pictures.erase(hash);
 }
 
 bool BlobStore::OnChunk(const BlobChunkHeader &h, const uint8_t *data, size_t size)
@@ -143,7 +143,10 @@ bool BlobStore::OnChunk(const BlobChunkHeader &h, const uint8_t *data, size_t si
 	// All there. Is it what the reference promised?
 	BlobRef actual = MakeBlobRef(d.data);
 	bool ok = actual == d.ref;
-	if(ok && d.picture && !IsSaneImage(d.data.data(), d.data.size()))
+	const bool picture = ok && IsSaneImage(d.data.data(), d.data.size());
+	if(picture)
+		pictures.insert(d.ref.hash);
+	if(ok && d.picture && !picture)
 	{
 		complete[d.ref.hash] = nullptr;
 		ok = false;

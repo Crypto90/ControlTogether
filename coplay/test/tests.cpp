@@ -5775,6 +5775,28 @@ TEST(blob_store_keeps_a_picture_only_if_it_is_one)
 	BlobStore other;
 	other.Want(huge_ref);
 	CHECK(fetch(other, huge) && other.Has(huge_ref) && !other.HasPicture(huge_ref));
+	// Our own as well, until it is forgotten; and data here before that is no picture stays none
+	CHECK(other.Put(good) == good_ref && other.HasPicture(good_ref));
+	other.Forget(good_ref.hash);
+	CHECK(!other.HasPicture(good_ref));
+	other.WantPicture(huge_ref);
+	CHECK(other.Has(huge_ref) && !other.HasPicture(huge_ref));
+}
+
+TEST(blob_store_reads_a_picture_once_however_often_it_is_asked_for)
+{
+	// Every guest's state asks for every player's picture, many times a second: that must not take longer
+	// for one that is slow to read
+	auto slow = JpegFile(256, 256, false, 1);
+	slow.resize(kMaxAvatarSize, 0xff);
+	BlobStore s;
+	const BlobRef ref = s.Put(slow);
+	const uint64_t start = NowMs();
+	int there = 0;
+	for(int i = 0; i < 10000; i++)
+		there += s.HasPicture(ref);
+	CHECK(there == 10000);
+	CHECK(NowMs() - start < 1000); // read each time, it takes several seconds
 }
 
 TEST(inputs_snapshot_round_trip)
