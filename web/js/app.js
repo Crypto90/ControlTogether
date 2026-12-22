@@ -1456,10 +1456,10 @@ function renderQueue(problem = '') {
   document.title = q.state === 'called' ? 'Your turn! · ControlTogether' : q.state === 'next' ? "You're next · ControlTogether" : PAGE_TITLE;
 
   if (!over) {
-    // The code proves the Twitch name: shown until the streamer's app heard it
+    // The code proves the name in the chat (Twitch, YouTube, TikTok): shown until the streamer's app heard it
     if (!q.twitch && q.code && q.chat !== false) {
       const step = el('div', 'queue-step');
-      step.append(el('p', 'queue-step-title', `Type this in ${host}'s Twitch chat`));
+      step.append(el('p', 'queue-step-title', `Type this in ${host}'s chat`));
       const row = el('div', 'queue-code');
       const code = el('code', '', `!join ${q.code}`);
       const copy = el('button', 'primary', 'Copy');
@@ -1472,11 +1472,11 @@ function renderQueue(problem = '') {
       });
       row.append(code, copy);
       step.append(row, el('p', 'queue-note', q.onlyTwitch
-        ? 'Only viewers with a Twitch name get a turn here. The code shows the queue which name is yours, so nobody can take your place.'
-        : `The code shows the queue which Twitch name is yours, so nobody can take your place. Without it you wait as "${q.name || 'Viewer'}".`));
+        ? 'Only viewers with a name from the chat get a turn here. The code shows the queue which name is yours, so nobody can take your place.'
+        : `The code shows the queue which name in the chat is yours, so nobody can take your place. Without it you wait as "${q.name || 'Viewer'}".`));
       card.append(step);
     } else if (q.twitch) {
-      card.append(el('p', 'queue-note', `In line as ${q.name}, proven by Twitch chat.`));
+      card.append(el('p', 'queue-note', `In line as ${q.name}, proven in the chat.`));
     }
     if ((q.playing || []).length || (q.next || []).length) {
       card.append(el('p', 'queue-line', `Playing: ${(q.playing || []).join(', ') || '–'}   ·   Next: ${(q.next || []).join(', ') || '–'}`));

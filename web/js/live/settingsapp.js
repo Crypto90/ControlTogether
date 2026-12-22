@@ -229,7 +229,7 @@ function twitchPage() {
       pill('primary', 'Open Twitch', '', () => post({ type: 'open', url: twitch.verifyUrl || 'https://www.twitch.tv/activate' })),
       pill('ghost', 'Copy code', '', () => { if (navigator.clipboard) navigator.clipboard.writeText(twitch.userCode).catch(() => {}); }),
       pill('ghost', 'Cancel', '', () => twitch.cancelLogIn())] });
-  const inRow = row({ title: '', subtitle: 'The app may read what happens on your channel and its chat, and make and complete its own channel point rewards. It never writes in the chat.',
+  const inRow = row({ title: '', subtitle: 'The app may read what happens on your channel and its chat, and make and complete its own channel point rewards. In the chat it writes only what you write yourself, in the chat\'s window.',
     controls: [pill('ghost', 'Log out', '', () => twitch.logOut())] });
   bind(() => {
     const s = twitch.state;
@@ -436,8 +436,8 @@ function alertsPage() {
   bind(() => {
     const look = (alerts.style && alerts.style.lookSounds) || [];
     chatRow.setSubtitle(look.includes('chat')
-      ? `A soft sound when somebody writes, in Twitch's chat or the room's – never for your own messages, at most one every 1.5 seconds. The look “${alerts.style.lookName}” brings its own.`
-      : 'A soft sound when somebody writes, in Twitch\'s chat or the room\'s – never for your own messages, at most one every 1.5 seconds.');
+      ? `A soft sound when somebody writes, in your viewers' chat or the room's – never for your own messages, at most one every 1.5 seconds. The look “${alerts.style.lookName}” brings its own.`
+      : 'A soft sound when somebody writes, in your viewers\' chat or the room\'s – never for your own messages, at most one every 1.5 seconds.');
   });
   const sounds = group('Sounds', [
     row({ title: 'Alert sounds', subtitle: 'One level for all of them, on top of each kind\'s own. Off: alerts come without a sound.',

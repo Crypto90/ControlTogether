@@ -82,6 +82,7 @@
     <file>settings/LiveKeyPaste.qml</file>
     <file>settings/UprightPicture.qml</file>
     <file>settings/ScenesPage.qml</file>
+    <file>settings/ChatPage.qml</file>
     <file>settings/TwitchPage.qml</file>
     <file>settings/AlertsPage.qml</file>
     <file>settings/TwitchElementsPage.qml</file>
@@ -118,6 +119,7 @@
     <file>StreamHud.qml</file>
     <file>LivePanel.qml</file>
     <file>LivePreviewWindow.qml</file>
+    <file>StreamChatWindow.qml</file>
     <file>scenes/StreamScene.qml</file>
     <file>scenes/SceneLobby.qml</file>
     <file>scenes/LobbyLayout.js</file>

@@ -400,11 +400,11 @@ struct QueueWaitPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !q.over {
-                // The code proves the Twitch name: shown until the streamer's app heard it (a phone's never reads its chat)
+                // The code proves the name in the chat (Twitch, YouTube, TikTok): shown until the streamer's app heard it
                 if !q.twitch && !q.code.isEmpty && q.chat {
                     codeStep(q, host).padding(.top, 16)
                 } else if q.twitch {
-                    note("In line as \(q.name), proven by Twitch chat.").padding(.top, 14)
+                    note("In line as \(q.name), proven in the chat.").padding(.top, 14)
                 }
                 if !q.playing.isEmpty || !q.next.isEmpty {
                     Text("Playing: \(q.playing.isEmpty ? "–" : q.playing.joined(separator: ", "))   ·   Next: \(q.next.isEmpty ? "–" : q.next.joined(separator: ", "))")
@@ -426,10 +426,10 @@ struct QueueWaitPage: View {
         }
     }
 
-    /// "Type this in Alex's Twitch chat": the code with Copy, and why.
+    /// "Type this in Alex's chat": the code with Copy, and why.
     private func codeStep(_ q: QueueWait.Now, _ host: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Type this in \(host)'s Twitch chat").font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
+            Text("Type this in \(host)'s chat").font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
             HStack(spacing: 10) {
                 Text("!join \(q.code)").font(.system(size: 22, weight: .black, design: .monospaced)).foregroundColor(Ct.text)
                     .lineLimit(1).minimumScaleFactor(0.7)
@@ -449,8 +449,8 @@ struct QueueWaitPage: View {
                 }
             }
             note(q.onlyTwitch
-                 ? "Only viewers with a Twitch name get a turn here. The code shows the queue which name is yours, so nobody can take your place."
-                 : "The code shows the queue which Twitch name is yours, so nobody can take your place. Without it you wait as \"\(q.name.isEmpty ? "Viewer" : q.name)\".")
+                 ? "Only viewers with a name from the chat get a turn here. The code shows the queue which name is yours, so nobody can take your place."
+                 : "The code shows the queue which name in the chat is yours, so nobody can take your place. Without it you wait as \"\(q.name.isEmpty ? "Viewer" : q.name)\".")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

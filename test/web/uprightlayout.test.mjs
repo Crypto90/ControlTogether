@@ -77,6 +77,8 @@ test('faces, alerts and the queue card keep clear of the apps, the game goes on 
             // The viewers' chat ends where the apps' begins, and stands on the queue's card
             assert.equal(l.chat.y, l.card.y);
             assert.ok(l.chat.x + l.chat.w <= UPRIGHT_W - 200, 'clear of the buttons on the right');
+            assert.ok(l.chat.y - l.chat.h >= l.game.y + 24 && l.chat.y - l.chat.h > UPRIGHT_TOP, 'never up into the people');
+            assert.ok(l.chat.h > 120, 'room for a line of it');
             assert.equal(uprightLayout({ layout, people, cameras, webcams, controllers: true, clear: true, card: true }).chat.y, l.card.y - 194);
           }
         }

@@ -274,6 +274,19 @@ export class UprightHud {
     this.buildChat();
   }
 
+  /** An alert shows on this picture: it comes where the chat stands, which steps aside for it, as for the big message. */
+  setAlertUp(up) {
+    if (up === this.alertUp) return;
+    this.alertUp = up;
+    this.chatAside();
+  }
+
+  chatAside() {
+    const big = !!(this.said && this.said.big && this.said.big.key) && this.playing;
+    this.lines.classList.toggle('aside', !!this.alertUp || big);
+    this.big.classList.toggle('aside', !!this.alertUp);
+  }
+
   buildChat() {
     const at = this.lay.chat;
     const said = this.said || { lines: [], big: null };
@@ -299,10 +312,17 @@ export class UprightHud {
       line.append(words);
       return line;
     }));
+    // An older line that would reach into the people above is left out
+    let high = 0;
+    for (const line of [...this.lines.children].reverse()) {
+      high += line.offsetHeight + 10;
+      if (high - 10 > at.h && line !== this.lines.lastElementChild) line.style.opacity = '0';
+    }
     // One message, large, where the alerts come: the streamer chose it
     const m = said.big;
     this.big.hidden = !m || !m.key;
     this.big.style.top = `${this.lay.alert.y}px`;
+    this.chatAside();
     if (this.big.hidden) return;
     const words = el('div', 'uhud-big-words');
     words.append(el('div', 'n', m.name), el('div', 't', m.text || m.what || ''));

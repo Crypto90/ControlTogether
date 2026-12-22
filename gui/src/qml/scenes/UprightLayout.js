@@ -55,8 +55,8 @@ function uprightTiles(n, x, y, w, h, gap) {
  *
  * Gives: game {x, y, w, h}, whole and blurred (how it is drawn there), tiles (one for each of the people, in
  * order), radius (theirs), camera (the tiles show webcams and pictures; else controllers alone), alert {x, y, w}
- * (its middle at the top), card {x, y} (the queue's: its left and bottom edge), chat {x, y, w} (the viewers' chat: its
- * left and bottom edge and how wide it may be; above the queue's card while that shows, o.card).
+ * (its middle at the top), card {x, y} (the queue's: its left and bottom edge), chat {x, y, w, h} (the viewers' chat:
+ * its left and bottom edge, how wide it may be and how high; above the queue's card while that shows, o.card).
  */
 function uprightLayout(o) {
   const top = o.clear ? UPRIGHT_TOP : 0;
@@ -67,7 +67,10 @@ function uprightLayout(o) {
   let high = 0;
   if (people > 0) high = o.webcams && o.cameras ? (whole ? 470 : 590) : people > 4 ? 380 : 250;
   // The queue's card is 178 high; the chat stands on it, or where it would
-  const chat = (foot) => ({ x: 40, y: foot - (o.card ? 194 : 0), w: 780 });
+  const chat = (foot, from) => {
+    const y = foot - (o.card ? 194 : 0);
+    return { x: 40, y: y, w: 780, h: y - Math.max(from, UPRIGHT_TOP) - 24 };
+  };
   if (whole) {
     const inset = 40;
     const gameH = UPRIGHT_W * 9 / 16;
@@ -82,7 +85,7 @@ function uprightLayout(o) {
       camera: !!o.webcams,
       alert: { x: UPRIGHT_W / 2, y: gameY + 24, w: 860 },
       card: { x: 40, y: Math.max(low, gameY + gameH) - 20 },
-      chat: chat(Math.max(low, gameY + gameH) - 20)
+      chat: chat(Math.max(low, gameY + gameH) - 20, gameY)
     };
   }
   const gameY = high > 0 ? top + high + 8 : 0;
@@ -96,7 +99,7 @@ function uprightLayout(o) {
     camera: !!o.webcams,
     alert: { x: UPRIGHT_W / 2, y: Math.max(gameY, UPRIGHT_TOP) + 28, w: 860 },
     card: { x: 40, y: low - 20 },
-    chat: chat(low - 20)
+    chat: chat(low - 20, gameY)
   };
 }
 

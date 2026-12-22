@@ -10,6 +10,7 @@ QtObject {
     property string error: ""
     property var subscriptions: []
     property bool channelLive: false
+    property bool canWrite: false
     property bool showInRooms: false
     function logIn() { return undefined; }
     function cancelLogIn() { return undefined; }

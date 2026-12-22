@@ -137,6 +137,8 @@
   align-items: flex-start;
   gap: 10px;
 }
+.uhud-chat, .uhud-big { transition: opacity 0.22s; }
+.uhud-chat.aside, .uhud-big.aside { opacity: 0; }
 .uhud-chat[hidden],
 .uhud-big[hidden] { display: none; }
 .uhud-line {

@@ -30,6 +30,9 @@ const struct { const char *key; bool unset; } kSwitches[] = {
 	{ "signs", true }, { "events", true }, { "links", false }, { "join", true }, { "tiknova", true },
 };
 
+/** The window's own, as text. */
+const struct { const char *key, *unset; } kTexts[] = { { "size", "0" }, { "window_at", "" } };
+
 } // namespace
 
 StreamChat::StreamChat(Keep keep, QObject *parent)
@@ -41,6 +44,11 @@ StreamChat::StreamChat(Keep keep, QObject *parent)
 	{
 		const QString key = QLatin1String(s.key);
 		map.insert(key, this->keep.read ? this->keep.read(QStringLiteral("chat/") + key, s.unset).toBool() : s.unset);
+	}
+	for(const auto &s : kTexts)
+	{
+		const QString key = QLatin1String(s.key), unset = QLatin1String(s.unset);
+		map.insert(key, this->keep.read ? this->keep.read(QStringLiteral("chat/") + key, unset).toString() : unset);
 	}
 	connect(&map, &QQmlPropertyMap::valueChanged, this, &StreamChat::set);
 
@@ -223,6 +231,16 @@ void StreamChat::test()
 
 void StreamChat::set(const QString &key, const QVariant &value)
 {
+	for(const auto &s : kTexts)
+	{
+		if(key != QLatin1String(s.key))
+			continue;
+		const QString text = value.toString().left(60);
+		map.insert(key, text);
+		if(keep.write)
+			keep.write(QStringLiteral("chat/") + key, text);
+		return;
+	}
 	bool known = false;
 	for(const auto &s : kSwitches)
 		known = known || key == QLatin1String(s.key);
@@ -232,7 +250,7 @@ void StreamChat::set(const QString &key, const QVariant &value)
 	if(keep.write)
 		keep.write(QStringLiteral("chat/") + key, value.toBool());
 	if(key == QLatin1String("tiknova"))
-		SetWanted(wanted);
+		Listen();
 	emit valuesChanged();
 	Changed();
 }
@@ -280,6 +298,12 @@ QVariantList StreamChat::platforms() const
 	return out;
 }
 
+bool StreamChat::ReadsJoins() const
+{
+	// Twitch while it is logged in: its connection comes back by itself, and the pages' code should not come and go with it
+	return twitch_on || twitch_connecting || (tiknova == QLatin1String("on") && map.value(QStringLiteral("join")).toBool());
+}
+
 void StreamChat::send(const QString &text)
 {
 	const QString line = text.simplified().left(500);
@@ -308,8 +332,22 @@ void StreamChat::send(const QString &text)
 void StreamChat::SetWanted(bool on)
 {
 	wanted = on;
-	const bool listen = wanted && map.value(QStringLiteral("tiknova")).toBool();
-	if(listen)
+	Listen();
+}
+
+void StreamChat::setWindow(bool open)
+{
+	if(open == window_open)
+		return;
+	window_open = open;
+	Listen();
+	emit windowChanged();
+}
+
+/** Looks for TikNova and listens to it while there is somebody to read it, and lets go of it otherwise. */
+void StreamChat::Listen()
+{
+	if((wanted || window_open) && map.value(QStringLiteral("tiknova")).toBool())
 	{
 		if(!feed && !look_timer.isActive())
 			look_timer.start(0);
@@ -337,7 +375,7 @@ void StreamChat::SetTiknova(const QString &state)
 /** Asks one port after the other for TikNova's list of overlays: other programs use 5000 too (AirPlay on a Mac). */
 void StreamChat::LookForTiknova(int port)
 {
-	if(feed || !wanted)
+	if(feed || !(wanted || window_open))
 		return;
 	if(port >= first_port + port_count)
 	{

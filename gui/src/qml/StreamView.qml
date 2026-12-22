@@ -1124,7 +1124,7 @@ Item {
 
     /** On the game's own monitor the previews stay in front, of the stream menu's window too. */
     function previewsForward() {
-        for (const it of [widePreview.item, uprightPreview.item]) {
+        for (const it of [widePreview.item, uprightPreview.item, viewersChat.item]) {
             if (it && it.inFront && it.visible)
                 it.raise();
         }
@@ -1149,6 +1149,17 @@ Item {
             LivePreviewWindow {
                 view: uprightPreview.parent
                 upright: true
+            }
+        }
+    }
+
+    // The viewers' chat of every platform (Chiaki.streamChat), from the stream menu's Go live or the settings
+    Loader {
+        id: viewersChat
+        active: Chiaki.streamChat.window
+        sourceComponent: Component {
+            StreamChatWindow {
+                view: viewersChat.parent
             }
         }
     }

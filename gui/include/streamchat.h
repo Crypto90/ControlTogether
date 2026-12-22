@@ -32,7 +32,8 @@ class QNetworkReply;
 class StreamChat : public QObject
 {
 	Q_OBJECT
-	/** The settings, by the names chat.js has them (DEFAULTS), and "tiknova": read along with a running TikNova. */
+	/** The settings, by the names chat.js has them (DEFAULTS), "tiknova": read along with a running TikNova, and the
+	 *  window's "size" of its letters (0 to 2) and "window_at" (x,y,width,height). */
 	Q_PROPERTY(QObject *values READ valuesObject CONSTANT)
 	/** The messages of `from`, oldest first; the hidden ones marked. */
 	Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
@@ -44,6 +45,8 @@ class StreamChat : public QObject
 	Q_PROPERTY(QVariantMap big READ big NOTIFY messagesChanged)
 	/** Each platform: {id, name, state: "on" | "connecting" | "off", line, writes}. */
 	Q_PROPERTY(QVariantList platforms READ platforms NOTIFY platformsChanged)
+	/** The chat's window is open (StreamChatWindow.qml). */
+	Q_PROPERTY(bool window READ window WRITE setWindow NOTIFY windowChanged)
 	/** Why the last own message did not get out; empty when it did. */
 	Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
 
@@ -74,6 +77,8 @@ class StreamChat : public QObject
 		QVariantMap big() const;
 		QVariantList platforms() const;
 		QString problem() const { return last_problem; }
+		bool window() const { return window_open; }
+		void setWindow(bool open);
 
 		Q_INVOKABLE void set(const QString &key, const QVariant &value);
 		/** Hides a message from the stream (the streamer still sees it), or shows it again. */
@@ -96,6 +101,8 @@ class StreamChat : public QObject
 		void SetBlocked(const QString &words);
 		/** The last messages a picture may show, as TwitchElements' data has them: at most `max`. */
 		QVariantList Picture(int max) const;
+		/** "!join CODE" is read somewhere now: Twitch's chat comes in, or another one's that may (the switch "join"). */
+		bool ReadsJoins() const;
 		bool Signs() const { return map.value(QStringLiteral("signs")).toBool(); }
 		/** YouTube's or TikTok's viewers wrote in the last ten minutes: there is a stream, wherever it is made. */
 		bool Elsewhere() const { return elsewhere.isActive(); }
@@ -107,6 +114,7 @@ class StreamChat : public QObject
 		void messagesChanged();
 		void platformsChanged();
 		void problemChanged();
+		void windowChanged();
 		void valuesChanged();
 		void Joined(const StreamChat::Join &join);
 		/** A viewer wrote something (not the streamer): the chat's sound. */
@@ -119,6 +127,7 @@ class StreamChat : public QObject
 		bool Take(const QJSValue &change);
 		void Came(const QJSValue &message);
 		void Changed();
+		void Listen();
 		void LookForTiknova(int port);
 		void ListenTo(int port);
 		void OnFeed();
@@ -140,7 +149,7 @@ class StreamChat : public QObject
 		QString twitch_login;
 		Sender twitch_sender;
 
-		bool wanted = false;
+		bool wanted = false, window_open = false;
 		int first_port = 5000, port_count = 40;
 		QNetworkAccessManager *network;
 		QPointer<QNetworkReply> feed;

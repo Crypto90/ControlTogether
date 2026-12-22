@@ -202,8 +202,8 @@ C.SettingsPage {
         C.SettingsRow {
             title: qsTr("Chat sound")
             subtitle: page.lookSounds.indexOf("chat") >= 0
-                      ? qsTr("A soft sound when somebody writes, in Twitch's chat or the room's – never for your own messages, at most one every 1.5 seconds. The look “%1” brings its own.").arg(page.style.lookName || "")
-                      : qsTr("A soft sound when somebody writes, in Twitch's chat or the room's – never for your own messages, at most one every 1.5 seconds.")
+                      ? qsTr("A soft sound when somebody writes, in your viewers' chat or the room's – never for your own messages, at most one every 1.5 seconds. The look “%1” brings its own.").arg(page.style.lookName || "")
+                      : qsTr("A soft sound when somebody writes, in your viewers' chat or the room's – never for your own messages, at most one every 1.5 seconds.")
             keywords: qsTr("chat message sound ding notification volume")
             textMinimum: 200
             switchItem: chatSound

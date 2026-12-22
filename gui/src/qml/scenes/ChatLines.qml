@@ -12,6 +12,8 @@ Column {
     /** The platform's sign before every name. */
     property bool signs: true
     property int most: 5
+    /** So much height is free: an older line that would reach beyond it is left out. 0 for no end. */
+    property real free: 0
     property real size: 18
     property real room: 480
     property string family: ""
@@ -46,7 +48,7 @@ Column {
             border.width: chat.boxBorder.a > 0 ? 1 : 0
             border.color: chat.boxBorder
             // Older lines fade
-            opacity: fromEnd >= 4 ? 0.55 : fromEnd === 3 ? 0.7 : fromEnd === 2 ? 0.85 : 1
+            opacity: chat.free > 0 && fromEnd > 0 && chat.height - y > chat.free ? 0 : fromEnd >= 4 ? 0.55 : fromEnd === 3 ? 0.7 : fromEnd === 2 ? 0.85 : 1
 
             Rectangle {
                 visible: line.tint.length > 0

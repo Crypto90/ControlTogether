@@ -57,6 +57,8 @@ Item {
 
     // The viewers' chat, as the Twitch elements have it for the wide picture (Chiaki.twitchElements.data)
     readonly property var said: !preview && Chiaki.twitchElements ? Chiaki.twitchElements.data : ({})
+    /** An alert shows on this picture (UprightStage.qml says so). */
+    property bool alertUp: false
     readonly property bool saidNow: !!said.chat_live || (!!Chiaki.twitchElements && Chiaki.twitchElements.active)
 
     // Colours and whose controller looks how, as the display on the wide picture (StreamHud.qml)
@@ -324,9 +326,13 @@ Item {
         }
     }
 
+    // An alert or the big message comes where the chat stands: it steps aside for them
     ChatLines {
         id: chatLines
         visible: up.playing && up.cfg.upright_chat !== false && up.saidNow && shown.length > 0
+        opacity: up.alertUp || bigOne.there ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: 220 } }
+        free: up.lay.chat.h
         x: up.lay.chat.x
         y: up.lay.chat.y - height
         lines: up.said.chat || []
@@ -338,7 +344,8 @@ Item {
     }
 
     ChatBig {
-        visible: there && up.playing
+        id: bigOne
+        visible: there && up.playing && !up.alertUp
         x: (Layout.UPRIGHT_W - width) / 2
         y: up.lay.alert.y
         z: 5

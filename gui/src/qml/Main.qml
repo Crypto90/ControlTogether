@@ -611,6 +611,14 @@ Item {
             sourceComponent: placeboColorMappingDialogComponent
         }
     }
+    // The viewers' chat without a session, opened from the settings; in a session it is StreamView.qml's
+    Loader {
+        active: Chiaki.streamChat.window && !Chiaki.session
+        sourceComponent: Component {
+            StreamChatWindow {}
+        }
+    }
+
     // What went wrong or what happened, at the foot of the window for a few seconds (Chiaki's error())
     Toast {
         id: toast

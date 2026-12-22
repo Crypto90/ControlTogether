@@ -241,8 +241,8 @@ QByteArray ViewerQueueHost::Word() const
 	w[QStringLiteral("ends")] = static_cast<qint64>(queue.RoundEndsMs() > now_ms ? queue.RoundEndsMs() - now_ms : 0);
 	w[QStringLiteral("open")] = s.open;
 	w[QStringLiteral("only_twitch")] = s.twitch_only;
-	// "!join CODE" is read where the streamer is logged in to Twitch: without it the pages show no code
-	w[QStringLiteral("chat")] = !room.twitch.isEmpty();
+	// "!join CODE" is read in the streamer's chats (StreamChat): without one the pages show no code
+	w[QStringLiteral("chat")] = room.chat;
 	QJsonArray playing;
 	for(const coplay::QueueEntry *e : queue.Players())
 		playing.append(QString::fromStdString(e->Shown()));

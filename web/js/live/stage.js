@@ -170,6 +170,8 @@ function layers() {
 function placeAlert() {
   if (!upright || !uhud) return;
   placeAlertCard(alertsPlace, frames.alerts, alertAt(uhud.lay, source.shown() !== 'game'));
+  const now = JSON.parse(source.page('alerts') || '{}');
+  uhud.setAlertUp(!!(now.current && now.current.kind));
   alertsLayer();
 }
 /** The card is there a moment after its data; its font may change its height once more. */

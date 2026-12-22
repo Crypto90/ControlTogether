@@ -285,6 +285,44 @@ Rectangle {
                 }
             }
 
+            // The viewers' chat, in a window as well
+            RowLayout {
+                Layout.fillWidth: true
+                visible: panel.places.length > 0
+                spacing: 8
+
+                Column {
+                    Layout.fillWidth: true
+                    spacing: 1
+
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: qsTr("Chat")
+                        color: C.Theme.text
+                        font.pixelSize: 14
+                        font.weight: Font.ExtraBold
+                    }
+
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: qsTr("What your viewers write, from every platform")
+                        color: C.Theme.textDim
+                        font.pixelSize: 12
+                    }
+                }
+
+                C.PillButton {
+                    small: true
+                    iconName: "chat"
+                    kind: Chiaki.streamChat.window ? "light" : "ghost"
+                    text: Chiaki.streamChat.window ? qsTr("Close") : qsTr("Open")
+                    Accessible.name: Chiaki.streamChat.window ? qsTr("Close the chat's window") : qsTr("Open the chat's window")
+                    onClicked: Chiaki.streamChat.window = !Chiaki.streamChat.window
+                }
+            }
+
             Text {
                 id: problem
                 visible: text.length > 0

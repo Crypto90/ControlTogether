@@ -185,7 +185,7 @@ Window {
                     color: C.Theme.text
                 }
                 Repeater {
-                    model: [row.e.sub ? "SUB" : "", row.e.vip ? "VIP" : "", row.e.mod ? "MOD" : "", !row.e.twitch ? qsTr("typed name") : ""].filter(s => s)
+                    model: [row.e.sub ? "SUB" : "", row.e.vip ? "VIP" : "", row.e.mod ? "MOD" : "", !row.e.twitch ? qsTr("typed name") : row.e.from === "youtube" ? "YouTube" : row.e.from === "tiktok" ? "TikTok" : ""].filter(s => s)
                     Rectangle {
                         required property string modelData
                         implicitWidth: badge.implicitWidth + 12
@@ -399,7 +399,7 @@ Window {
                         color: C.Theme.textDim
                         text: (win.q.roomLink ? qsTr("Your room link leads to the queue while it is on; the stream shows it with a QR code for phones.")
                                               : qsTr("Without a room link of your own (a membership) the link is a long one; the stream shows it with a QR code for phones."))
-                              + " " + qsTr("Viewers type !join and the code their page shows in your Twitch chat: that proves their Twitch name.")
+                              + " " + qsTr("Viewers type !join and the code their page shows in your chat, on Twitch, YouTube or TikTok: that proves their name.")
                     }
 
                     // ------------------------------------------------ for everybody
@@ -633,7 +633,7 @@ Window {
                     }
                     C.ToggleRow {
                         Layout.fillWidth: true
-                        title: qsTr("Only with a Twitch name")
+                        title: qsTr("Only with a name from the chat")
                         subtitle: checked ? qsTr("Only who typed !join and their code in your chat is called")
                                           : qsTr("Off: a name typed on the page gets a turn too")
                         checked: !!win.q.twitchOnly

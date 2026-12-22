@@ -31,6 +31,8 @@ class ViewerQueueHost : public QObject
 			/** The streamer's name, its Twitch login, what it plays. */
 			QString host_name;
 			QString twitch;
+			/** The app reads a chat for "!join CODE" (chat.js: Twitch, YouTube, TikTok): the pages show the code. */
+			bool chat = false;
 			QString title;
 			/** The room link while it leads here ("https://play.controltogether.com/r/nova"), else empty. */
 			QString room_link;

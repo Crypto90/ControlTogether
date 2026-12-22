@@ -123,9 +123,9 @@ fun QueueWaitScreen(q: QueueView, viewerName: String, problem: String, onLeave: 
                 }
             }
             if (!q.over) {
-                // The code proves the Twitch name: shown until the streamer's app heard it (only where it reads its chat)
+                // The code proves the name in the chat (Twitch, YouTube, TikTok): shown until the streamer's app heard it (only where it reads its chat)
                 if (!q.twitch && q.code.isNotEmpty() && q.chat) {
-                    Text("Type this in $host's Twitch chat", color = Ct.textSoft, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("Type this in $host's chat", color = Ct.textSoft, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Ct.field).border(1.5.dp, Color(183, 155, 255, 153), RoundedCornerShape(12.dp))
                             .padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -136,11 +136,11 @@ fun QueueWaitScreen(q: QueueView, viewerName: String, problem: String, onLeave: 
                             copied = true
                         }, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp))
                     }
-                    Text(if (q.onlyTwitch) "Only viewers with a Twitch name get a turn here. The code shows the queue which name is yours, so nobody can take your place."
-                        else "The code shows the queue which Twitch name is yours, so nobody can take your place. Without it you wait as \"${q.name.ifEmpty { viewerName.ifEmpty { "Viewer" } }}\".",
+                    Text(if (q.onlyTwitch) "Only viewers with a name from the chat get a turn here. The code shows the queue which name is yours, so nobody can take your place."
+                        else "The code shows the queue which name in the chat is yours, so nobody can take your place. Without it you wait as \"${q.name.ifEmpty { viewerName.ifEmpty { "Viewer" } }}\".",
                         color = Ct.textDim, fontSize = 12.5.sp)
                 } else if (q.twitch) {
-                    Text("In line as ${q.name}, proven by Twitch chat.", color = Ct.textDim, fontSize = 12.5.sp)
+                    Text("In line as ${q.name}, proven in the chat.", color = Ct.textDim, fontSize = 12.5.sp)
                 }
                 if (q.playing.isNotEmpty() || q.next.isNotEmpty())
                     Text("Playing: ${q.playing.joinToString(", ").ifEmpty { "–" }}   ·   Next: ${q.next.joinToString(", ").ifEmpty { "–" }}",
