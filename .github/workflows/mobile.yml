@@ -108,6 +108,8 @@ jobs:
           build/core/ctnight-test
           # Clips: what a session keeps, with controllers, emotes and arrivals, and the video's sound and file
           build/core/ctclip-test build/core
+          # The companion: who gets in, what each device may do, what changed since it heard last
+          build/core/ctcompanion-test
           # The picture's own colours (and the decoder on the processor where FFmpeg is built in: the iOS app's)
           build/core/ctpicture-test
       # Going live to FFmpeg's own RTMP server with a real H.264 picture and real AAC, as the apps hand
