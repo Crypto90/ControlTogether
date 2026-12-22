@@ -39,7 +39,7 @@ export const ELEMENTS = [
   ['charity', 'live', 'charity', true, 0.5, 0.673, 'Charity', 'Raised so far and the target'],
   ['adbreak', 'live', 'ad', true, 1.0, 0.738, 'Ad break', 'Countdown, and when you are back'],
   ['recent', 'all', 'recent', false, 0.0, 1.0, 'Recent events', 'The last events in one line'],
-  ['chat', 'all', 'chat', true, 0.0, 0.387, 'Chat', 'What your viewers write on Twitch, YouTube and TikTok, on the game picture'],
+  ['chat', 'all', 'chat', true, 0.0, 0.387, 'Chat', 'What your viewers write, on the game picture'],
 ].map(([id, group, icon, show, x, y, name, what]) => ({ id, group, icon, show, x, y, name, what }));
 
 const REMEMBERED = ['follower', 'subscriber', 'gift', 'bits', 'raid', 'redemption', 'top_all'];
@@ -92,7 +92,7 @@ export function sample() {
     chat: [
       { id: 's1', from: 'twitch', name: 'kirobyte', color: '#FF7F50', text: 'that dodge was clean', badges: ['sub'] },
       { id: 's2', from: 'tiktok', name: 'luna_plays', color: '#1E90FF', text: 'first time here, love the co-op setup!', badges: [] },
-      { id: 's3', from: 'youtube', name: 'sunny_k', color: '#DAA520', text: 'do the jump again', badges: ['sub', 'bits'] },
+      { id: 's3', from: 'twitch', name: 'sunny_k', color: '#DAA520', text: 'do the jump again', badges: ['sub', 'bits'] },
       { id: 's4', from: 'twitch', name: 'modbot', color: '#34D399', text: 'Welcome luna_plays! Be nice, have fun.', badges: ['mod'] },
       { id: 's5', from: 'tiktok', name: 'pixelwolf', color: '#FF69B4', text: 'Mia carrying this run', badges: ['sub'] },
     ],

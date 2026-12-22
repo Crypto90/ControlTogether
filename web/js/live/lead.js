@@ -193,7 +193,7 @@ export function leading(o) {
     else if (w.do === 'clear') ['twitch', 'youtube', 'tiktok'].forEach((from) => chat.clear(from));
     else if (w.do === 'send') twitch.sendChat(String(w.text || '')).then((problem) => post({ type: 'chat-sent', problem }));
     else if (w.do === 'test') {
-      samples(Date.now()).forEach((m, i) => setTimeout(() => {
+      samples(Date.now(), ['twitch']).forEach((m, i) => setTimeout(() => {
         const id = `s${chat.number()}`;
         chat.take({ add: Object.assign({}, m, { id, key: `${m.from}:${id}` }) });
         // Not left among the real ones

@@ -229,7 +229,7 @@ void StreamChat::clear()
 
 void StreamChat::test()
 {
-	const QJSValue samples = Call(module, "samples", { Now() });
+	const QJSValue samples = Call(module, "samples", { Now(), engine.toScriptValue(QStringList { "twitch", "tiktok" }) });
 	const int n = samples.property(QStringLiteral("length")).toInt();
 	for(int i = 0; i < n; i++)
 	{

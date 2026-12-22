@@ -472,7 +472,7 @@ BackendBase {
         values: Twitch.values((id, on) => chiaki.onAir && on)
         // chat=big: one message shown big, as the streamer does it in the chat's window
         data: chiaki.onAir ? Object.assign(Twitch.data(chiaki.now), { chat_signs: true, chat_live: true,
-            chat_big: Qt.application.arguments.includes("chat=big") ? { key: "b1", from: "youtube", kind: "say", name: "Mina", text: "greetings from the train, one more round please" } : ({}) }) : ({})
+            chat_big: Qt.application.arguments.includes("chat=big") ? { key: "b1", from: "tiktok", kind: "say", name: "Mina", text: "greetings from the train, one more round please" } : ({}) }) : ({})
     }
     viewerActions: ViewerActionsBase {}
     keyMouse: KeyMouseBase {}

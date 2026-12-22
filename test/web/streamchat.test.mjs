@@ -68,11 +68,14 @@ test('one chat: in order, none twice, and what is taken back is gone', () => {
   for (const m of C.samples(1000)) assert.equal(chat.take({ add: m }), true);
   assert.equal(chat.take({ add: C.samples(1000)[2] }), false);
   assert.equal(chat.take(null), false);
-  assert.equal(changed, 6);
-  assert.equal(came.length, 6);
-  assert.deepEqual(chat.counts(), { all: 6, twitch: 2, youtube: 2, tiktok: 2 });
+  assert.equal(changed, 8);
+  assert.equal(came.length, 8);
+  assert.deepEqual(chat.counts(), { all: 8, twitch: 4, youtube: 2, tiktok: 2 });
+  // The apps try it with the chats they read: YouTube's is not among them yet
+  assert.deepEqual([...new Set(C.samples(1000, ['twitch', 'tiktok']).map((m) => m.from))], ['twitch', 'tiktok']);
+  assert.equal(C.samples(1000, ['twitch']).length, 4);
   assert.deepEqual(chat.list('youtube').map((m) => m.name), ['Theo Brandt', 'Mina']);
-  assert.deepEqual(chat.list('all', 2).map((m) => m.name), ['Ben', 'Mina']);
+  assert.deepEqual(chat.list('all', 2).map((m) => m.name), ['pixelwolf', 'Theo']);
   chat.showBig('youtube:s3');
   assert.equal(chat.big.name, 'Theo Brandt');
   // The same number on another platform is another message
@@ -81,11 +84,11 @@ test('one chat: in order, none twice, and what is taken back is gone', () => {
   assert.equal(chat.big, null);
   // A viewer sent away: everything of them, also what was still under way
   assert.equal(chat.take({ gone: { from: 'twitch', uid: '1' } }), true);
-  const late = C.message({ from: 'twitch', id: 'late', uid: '1', name: 'Luna', text: 'still here', at: 1000 + 5 * 900 + 100 });
+  const late = C.message({ from: 'twitch', id: 'late', uid: '1', name: 'Luna', text: 'still here', at: 1000 + 7 * 900 + 100 });
   assert.equal(chat.take({ add: late }), false);
   assert.equal(chat.take({ add: { ...late, key: 'twitch:x', id: 'x', at: 60000 } }), true);
   assert.equal(chat.take({ gone: { from: 'tiktok' } }), true);
-  assert.deepEqual(chat.counts(), { all: 3, twitch: 2, youtube: 1, tiktok: 0 });
+  assert.deepEqual(chat.counts(), { all: 5, twitch: 4, youtube: 1, tiktok: 0 });
   for (let i = 0; i < 400; i++) chat.take({ add: C.message({ from: 'twitch', id: 'n' + i, uid: '9', name: 'x', text: 'y', at: 99999 + i }) });
   assert.equal(chat.all.length, C.KEEP);
 });
