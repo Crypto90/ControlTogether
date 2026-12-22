@@ -13,8 +13,10 @@ as the invite and is free for everybody.
 - **While you host**, the room panel in the stream menu shows it next to **Invite**: the three
   groups of digits and **Room code**, which copies them.
 - The code comes from the invite. **New invite** (or **End for everyone, new invite**) makes a new
-  code, and the old one stops leading anywhere at once. Your private invites, and with them the
-  code, stay the same from session to session until you make a new one.
+  code, and the old one stops leading anywhere at once. On a computer your private invites, and
+  with them the code, stay the same from session to session until you make a new one (or the app
+  makes one because the project's relay turned your session away, [relay.md](relay.md#good-to-know));
+  phones and tablets make new ones for every session.
 - It **only works while you host**. When the session ends, the code is taken off the list.
 - In **streamer mode** the digits are hidden (`•••• •••• ••••`); **Copy** still copies them.
 - Who gets in is up to you as always, private session or public room: with **Ask to join** under
