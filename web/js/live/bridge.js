@@ -10,7 +10,7 @@
 //                      and the alerts, drawn by the desktop's own OBS pages (gui/res/overlay, copied
 //                      into the app as web/live/obs/ when it is built). The app lays it over the game
 //                      picture and encodes both into the stream. It exists while the player is live.
-//   livesettings.html  the settings of all six desktop pages, opened from the app's Settings and from
+//   livesettings.html  the settings of all seven desktop pages, opened from the app's Settings and from
 //                      the session's menu.
 //
 // Both pages post to the app with post() below (iOS: webkit.messageHandlers.ct, Android: CtNative.post)

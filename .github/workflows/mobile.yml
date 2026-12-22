@@ -650,8 +650,8 @@ jobs:
             sleep 20
             adb exec-out screencap -p > dist/android-playing.png
             # Going live from the session to two places at once, the wide and the upright picture: FFmpeg on this
-            # machine keeps both, and each is checked and decoded
-            bash mobile/android/scripts/live-check.sh
+            # machine keeps both, and each is checked and decoded; with a browser source on both (live-check.sh and it)
+            bash mobile/android/scripts/sources-check.sh
             # A second screen, as on a dual-screen handheld (the AYN Thor): the game on one, its companion on the other
             adb shell settings put global overlay_display_devices 720x480/240
             sleep 10

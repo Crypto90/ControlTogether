@@ -1215,7 +1215,10 @@ class MainActivity : ComponentActivity() {
 
     /** The display steps back while something of the app's is in front of the game. */
     private fun syncAway() {
-        hud?.away(front || settingsOpen || friendsOpen || looks != null || pageUp || teachOpen || (secondOn && gameOnSecond))
+        val away = front || settingsOpen || friendsOpen || looks != null || pageUp || teachOpen || LiveStream.settingsPage != null || (secondOn && gameOnSecond)
+        hud?.away(away)
+        // The browser sources the player sees too, over it
+        LiveWebPages.over(findViewById(android.R.id.content), away)
     }
 
     /** The Controller shape chosen in Controller skins, while a controller is held; else the one held. */
@@ -1832,7 +1835,7 @@ class MainActivity : ComponentActivity() {
                     net.gamernova.controltogether.ui.ConsolePinScreen(c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, own.consolePin(id),
                         onSave = { own.setConsolePin(id, it); pinFor = null }, onClose = { pinFor = null })
                 }
-                androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond, keysWeb, clipsWeb, teachOpen) { syncAway() }
+                androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond, keysWeb, clipsWeb, teachOpen, session, consoleSession) { syncAway() }
                 // The controller on the screen: the display on the game picture keeps inside the middle it leaves free
                 val touchInsets = net.gamernova.controltogether.ui.TouchArea.insets
                 androidx.compose.runtime.LaunchedEffect(touchInsets, hud) { hud?.insets(touchInsets) }
@@ -1851,7 +1854,7 @@ class MainActivity : ComponentActivity() {
                     sendPad = { sendPad() },
                 )
                 val liveSettings = LiveStream.settingsPage
-                androidx.compose.runtime.LaunchedEffect(liveSettings) { if (liveSettings != null) hud?.away(true) else syncAway() }
+                androidx.compose.runtime.LaunchedEffect(liveSettings) { syncAway() }
                 // ---- end of Going live
                 // ---- The stream scenes' looks (LooksNotice.kt, LiveLooks.kt): this week's look's notice over the
                 // start screen only, never during a session, over another question, the intro or another page (nor
@@ -2034,6 +2037,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra("friends_check", false) == true) FriendsNotify.testCheck(this) // the tests' way in
         // The tests' way in: live to this address, and to this one with the upright picture
         if (intent != null) LiveStream.test(intent.getStringExtra("live_test"), intent.getStringExtra("live_test_upright"), intent.getIntExtra("live_seconds", 12))
+        intent?.getStringExtra("live_source")?.let { LiveStream.init(this); LiveWebPages.test(it) } // and a browser source in it
         // A friends' notification (FriendsNotify): Friends open at its chat, once
         intent?.getStringExtra(FriendsNotify.EXTRA_CHAT)?.let { chat ->
             intent.removeExtra(FriendsNotify.EXTRA_CHAT)
@@ -2263,6 +2267,7 @@ class MainActivity : ComponentActivity() {
         session?.close()
         displays.unregisterDisplayListener(displayListener)
         second?.dismiss()
+        LiveWebPages.left(findViewById(android.R.id.content))
         window.decorView.removeCallbacks(padAgain)
         if (padFx != 0L) {
             GuestNative.padfxFree(padFx)

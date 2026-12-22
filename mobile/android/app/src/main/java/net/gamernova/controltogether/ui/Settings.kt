@@ -159,6 +159,8 @@ internal val SettingsPageList = listOf(
         "Stream what you see and hear, straight from this device and without OBS, to one place or several at once. Host and guests each go live on their own; everybody in the session sees who is live."),
     SettingsPageDef("scenes", "Play Together", "Stream scenes", "monitor",
         "Pictures for your stream that are not the game: starting soon, a lobby with everybody's webcams, be right back, play with us, technical difficulties and thanks for watching. Pick one in the stream menu under Scenes; the app fills in the players, the game and the room."),
+    SettingsPageDef("sources", "Play Together", "Browser sources", "browser",
+        "Put web pages into your stream, as in OBS but without it: alerts, goals, chat, games. On the wide picture, the upright one or both, with their sound."),
     SettingsPageDef("skins", "Play Together", "Controller skins", "gamepad",
         "How your controller looks to everybody in your sessions: on their game picture, in their stream and in OBS. A free colour, or one of the project's skins."),
     SettingsPageDef("twitch", "Play Together", "Twitch", "people",

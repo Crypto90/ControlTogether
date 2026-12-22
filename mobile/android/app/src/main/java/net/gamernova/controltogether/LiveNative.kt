@@ -80,6 +80,16 @@ object LiveNative {
     /** `slot`: the player of a voice; the pictures that hear an effect, 1 the wide one, 2 the upright one, 3 both. */
     external fun pcm(part: Int, slot: Int, pcm: ShortArray, frames: Int, channels: Int, rate: Int)
     external fun musicQueued(): Int
+
+    // ctlive.h's CT_LIVE_PAGE_*
+    const val PAGE_SOUND = 1
+    /**
+     * A browser source's page and its sound (LiveWebPages.kt), one message of web/js/live/pagesound.js: `gain` its level,
+     * `shapes` the pictures whose places hear it (as for pcm, or 0), `here` whether this device plays it too. A PAGE_*.
+     */
+    external fun page(source: String, message: String, gain: Float, shapes: Int, here: Boolean): Int
+    /** What they play on this device now, 48 kHz stereo; false once none has played for a few seconds. */
+    external fun pagesHere(pcm: ShortArray, frames: Int): Boolean
     external fun levels(game: Int, voices: Int, mic: Int)
     external fun parts(voices: Boolean, mic: Boolean)
     external fun leftOut(slots: Long)

@@ -23,9 +23,10 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 /**
- * The two live pages in web views (web/js/live/bridge.js says how they and the app talk):
+ * The live pages in web views (web/js/live/bridge.js says how they and the app talk):
  * live.html, the stream's picture over the game, while the player is live (on the stream's own
- * screen, LivePicture), one for the wide picture and one for the upright one; livesettings.html, the settings of the desktop's six pages. Both come from
+ * screen, LivePicture), one for the wide picture and one for the upright one (and livealertslayer.html, its alerts alone); livesettings.html,
+ * the settings of the desktop's seven pages. All come from
  * the APK's assets at https://appassets.androidplatform.net, the same address as the display on the
  * game picture (hud.html), so that the stream's display is laid out as the one on screen. Requests
  * to Twitch go through here without a page's Origin, only to Twitch's own servers; secrets go to
@@ -82,6 +83,8 @@ class LivePage(
     /** The upright picture's page; `follows`: the second picture of a stream, drawn as the first one's page says. */
     val upright: Boolean = false,
     follows: Boolean = false,
+    /** Not the whole of it, only its alerts, over the web pages in the stream (LiveWebPages.kt). */
+    alerts: Boolean = false,
 ) {
     /** A message the app itself handles (LiveStream), after the bridge's own ones. */
     var onMessage: ((JSONObject) -> Unit)? = null
@@ -134,7 +137,7 @@ class LivePage(
             }
         }
         addJavascriptInterface(Bridge(), "CtNative")
-        loadUrl("https://appassets.androidplatform.net/assets/web/${if (stage) "live.html" else "livesettings.html"}$query${if (hash.isNotEmpty()) "#$hash" else ""}")
+        loadUrl("https://appassets.androidplatform.net/assets/web/${if (alerts) "livealertslayer.html" else if (stage) "live.html" else "livesettings.html"}$query${if (hash.isNotEmpty()) "#$hash" else ""}")
     }
 
     init {

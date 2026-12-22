@@ -95,7 +95,7 @@ internal fun SettingsPageBody(key: String) {
         "voice" -> VoiceGroups()
         "friends" -> FriendsGroup()
         "overlays" -> OverlaysGroup()
-        "live", "scenes", "twitch", "alerts", "actions", "elements" -> LivePageGroup(key)
+        "live", "scenes", "sources", "twitch", "alerts", "actions", "elements" -> LivePageGroup(key)
         "skins" -> SkinsGroup()
         "style" -> StyleGroup()
         "network" -> { NetworkGroup(); HostingGroup(); YourConnectionGroup(); AutomationGroup() }
@@ -438,13 +438,15 @@ private fun OverlaysGroup() {
     }
 }
 
-/** The live pages (Live streaming, Stream scenes, Twitch, Alerts, Viewer actions, Twitch elements): their page of livesettings.html. */
+/** The live pages (Live streaming, Stream scenes, Browser sources, Twitch, Alerts, Viewer actions, Twitch elements): their page of livesettings.html. */
 @Composable
 private fun LivePageGroup(key: String) {
     val context = LocalContext.current
     val (title, text, hash, words) = when (key) {
         "scenes" -> listOf("Stream scenes", "Starting soon, the lobby, be right back, play with us, technical difficulties and thanks for watching: their look, music and what they say.", "scenes",
             "scenes starting soon lobby brb be right back countdown music look")
+        "sources" -> listOf("Browser sources", "Web pages in your stream: alerts, goals, chat, games. Where they lie, on which picture, and their sound.", "sources",
+            "browser source web page overlay alerts goal chat widget obs url address sound streamelements streamlabs")
         "twitch" -> listOf("Twitch", "Log in with your channel, what the app may do there, and your stream in the room list.", "twitch",
             "twitch login channel account events room list")
         "alerts" -> listOf("Alerts", "Which events show a card, its look and sound, how long each stays, and a test of each.", "alerts",

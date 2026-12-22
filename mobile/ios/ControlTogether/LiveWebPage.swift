@@ -54,6 +54,9 @@ final class LiveWebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         // Its own words about a phone's screen are taken as pagephone.js puts them
         config.defaultWebpagePreferences.preferredContentMode = .mobile
         view = WKWebView(frame: .zero, configuration: config)
+        // Pages for a stream are made for a computer: the browser an iPad says it is
+        let system = UIDevice.current.systemVersion.split(separator: ".").prefix(2).joined(separator: ".")
+        view.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(system) Safari/605.1.15"
         super.init()
         config.userContentController.add(self, name: "ctpage")
         view.isOpaque = false
