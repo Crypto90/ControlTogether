@@ -37,6 +37,8 @@ constexpr size_t kMaxPages = 32;                    // sounds of web pages at on
 constexpr int64_t kPageQuietUs = 10000000;          // a page's sound that has not come for so long is over
 constexpr int64_t kHereQuietUs = 5000000;           // then this device's output of them is closed
 constexpr int kMaxPageFrames = 16384;               // in one piece of a page's sound
+constexpr size_t kPageReserve = kRate * 100 / 1000;    // a page's sound waits for this much at first, ...
+constexpr size_t kMaxPageReserve = kRate * 400 / 1000; // ... and for at most this much where its pieces come late
 constexpr int64_t kMaxBacklogMs = 2500;
 /** Asked to stop: what is queued may still go out for this long (as the desktop app, gui/src/livestream.cpp). */
 constexpr int64_t kRestMs = 5000;
@@ -60,6 +62,8 @@ struct Fifo
 	bool primed = false;
 	/** Sounds that come whole (alerts, the music player): no waiting for a reserve, no catching up. */
 	bool whole = false;
+	/** So much is there before it starts, and this much is left when it has to catch up. */
+	size_t reserve = kPrimeSamples;
 	double phase = 0.0;
 	float last[2] = {0.0f, 0.0f};
 
@@ -128,15 +132,15 @@ struct Fifo
 		if(!whole)
 		{
 			// Its clock runs a little faster than ours, or it came in a burst: catch up
-			if(fill > kMaxSamples)
+			if(fill > reserve + kMaxSamples - kPrimeSamples)
 			{
-				const size_t drop = fill - kPrimeSamples;
+				const size_t drop = fill - reserve;
 				read_pos = (read_pos + drop) % capacity;
 				fill -= drop;
 			}
 			if(!primed)
 			{
-				if(fill < kPrimeSamples)
+				if(fill < reserve)
 					return;
 				primed = true;
 			}
@@ -155,15 +159,20 @@ struct Fifo
 	}
 };
 
-/** The sounds of web pages by their names, each a part of its own at its own rate. */
+/**
+ * The sounds of web pages by their names, each a part of its own at its own rate. Their pieces come through the web
+ * view and the app's main thread, on a busy device unevenly: how much waits in reserve is learned from how late they were.
+ */
 struct Pages
 {
 	struct Page
 	{
 		Fifo fifo;
 		int64_t at_us = 0;
+		int64_t dry_us = 0; // it ran dry then, and nothing has come since
 	};
 	std::map<std::string, Page> all;
+	size_t reserve = kPageReserve;
 
 	void Write(const std::string &tap, const int16_t *pcm, size_t frames, int rate, float gain)
 	{
@@ -178,14 +187,32 @@ struct Pages
 			it = all.emplace(tap, Page()).first;
 			it->second.fifo.Reset(kFifoSamples);
 		}
-		it->second.at_us = now;
-		it->second.fifo.Write(pcm, frames, 2, rate, gain);
+		Page &page = it->second;
+		// Late, not the next sound after a pause: from now on this much more is kept
+		const int64_t late = page.dry_us ? now - page.dry_us : 0;
+		if(late > 0 && late < static_cast<int64_t>(kMaxPageReserve) * 1000000 / kRate)
+			reserve = std::min(kMaxPageReserve, reserve + static_cast<size_t>(late * kRate / 1000000) + kBlock);
+		page.dry_us = 0;
+		page.at_us = now;
+		page.fifo.reserve = reserve;
+		page.fifo.Write(pcm, frames, 2, rate, gain);
 	}
 
 	void MixInto(float *out, size_t count)
 	{
+		const int64_t now = NowUs();
 		for(auto &p : all)
-			p.second.fifo.MixInto(out, count, 1.0f);
+		{
+			Page &page = p.second;
+			Fifo &f = page.fifo;
+			// A sound shorter than the reserve: no more of it comes, so it plays as it is
+			if(!f.primed && f.fill && now - page.at_us > static_cast<int64_t>(f.reserve) * 1000000 / kRate)
+				f.primed = true;
+			const bool played = f.primed;
+			f.MixInto(out, count, 1.0f);
+			if(played && !f.primed)
+				page.dry_us = now;
+		}
 	}
 
 	void Clear()

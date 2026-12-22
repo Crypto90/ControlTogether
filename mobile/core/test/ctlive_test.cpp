@@ -2006,14 +2006,60 @@ static void TestPages()
 		good += is ? 1 : 0;
 	}
 	CHECK(good > 115 && good_here > 115);
-	// A page that makes ever new sounds does no harm
-	for(int i = 0; i < 200; i++)
-		Say("many", Piece(std::to_string(i), 48000, std::vector<int16_t>(4096, 0)), 1, 3, true);
 	quit = true;
 	one.join();
 	two.join();
 	CHECK(WaitFor([&] { return Tone(last(true), 440) < 0.001 && Tone(last(false), 1000) < 0.001; }, 3000));
 	std::printf("web pages in the mix, %d and here %d of 125 blocks as they should be: done\n", good, good_here);
+
+	// A busy device hands the pieces on in bunches, 300 ms apart: at first the sound has gaps, then it waits for as long
+	std::this_thread::sleep_for(std::chrono::milliseconds(700)); // (an own pause, not lateness)
+	quit = false;
+	std::thread bunches([&] {
+		double at = 0;
+		const auto from = Clock::now();
+		for(size_t sent = 0; !quit;)
+		{
+			const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - from).count();
+			for(; sent * 2048 * 1000 / 48000 < static_cast<size_t>(now); sent++)
+			{
+				std::vector<int16_t> pcm(2048 * 2);
+				for(size_t i = 0; i < 2048; i++, at += 1000.0 / 48000)
+					pcm[i * 2] = pcm[i * 2 + 1] = static_cast<int16_t>(8000 * std::sin(2 * M_PI * at));
+				Say("late", Piece("b", 48000, pcm), 1, 3, true);
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		}
+	});
+	good = good_here = 0;
+	const auto start = Clock::now();
+	for(int i = 0; i < 200; i++)
+	{
+		std::this_thread::sleep_until(start + std::chrono::milliseconds(20 * (i + 1)));
+		std::vector<int16_t> out(960 * 2);
+		ct_live_pages_here(out.data(), 960);
+		if(i < 100)
+			continue;
+		good_here += std::abs(Tone(out, 1000) - plain) < 0.05 ? 1 : 0;
+		good += std::abs(Tone(last(false), 1000) - plain) < 0.05 && std::abs(Tone(last(true), 1000) - plain) < 0.05 ? 1 : 0;
+	}
+	quit = true;
+	bunches.join();
+	CHECK(good > 92 && good_here > 92);
+	std::printf("a page whose sound comes in bunches, %d and here %d of 100 blocks without a gap: done\n", good, good_here);
+	// A sound shorter than what is kept by now is not swallowed
+	CHECK(WaitFor([&] { return Tone(last(false), 1000) < 0.001; }, 3000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	{
+		std::vector<int16_t> pcm(2048 * 2);
+		for(size_t i = 0; i < 2048; i++)
+			pcm[i * 2] = pcm[i * 2 + 1] = static_cast<int16_t>(8000 * std::sin(2 * M_PI * i / 48.0));
+		Say("late", Piece("b", 48000, pcm), 1, 3, false);
+	}
+	CHECK(WaitFor([&] { return Tone(last(false), 1000) > 0.1; }, 1000));
+	// A page that makes ever new sounds does no harm (the last here: they take every place)
+	for(int i = 0; i < 200; i++)
+		Say("many", Piece(std::to_string(i), 48000, std::vector<int16_t>(4096, 0)), 1, 3, true);
 }
 
 static void TestPlaces()

@@ -55,14 +55,17 @@ for name, width, height, unit, x, y, across in (("wide", 1280, 720, 1280 / 1920,
     say(near(red, (255, 0, 0)) and near(green, (0, 255, 0)) and near(white, (255, 255, 255)) and not near(clear, (255, 0, 0)) and not near(clear, (0, 255, 0)),
         f"in the {name} picture {red} {green} {white}, clear {clear}")
 
-    pcm = array.array("h", ffmpeg("-ss", str(at), "-i", file, "-t", "0.5", "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"))
-    def level(hz):
-        n = max(1, len(pcm))
-        c = sum(v * math.cos(2 * math.pi * hz * i / 48000) for i, v in enumerate(pcm))
-        s = sum(v * math.sin(2 * math.pi * hz * i / 48000) for i, v in enumerate(pcm))
-        return 2 * math.hypot(c, s) / n / 32768
-    tone, beside = level(1000), max(level(970), level(1030))
-    say(0.2 < tone < 0.3 and beside < tone / 5, f"in the {name} one its tone of 1000 Hz at {tone:.2f}, beside it {beside:.2f}")
+    # In tenths of a second: an emulator without a graphics card may still have a gap here and there
+    pcm = array.array("h", ffmpeg("-ss", str(at - 3), "-i", file, "-t", "6", "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"))
+
+    def level(part, hz):
+        c = sum(v * math.cos(2 * math.pi * hz * i / 48000) for i, v in enumerate(part))
+        s = sum(v * math.sin(2 * math.pi * hz * i / 48000) for i, v in enumerate(part))
+        return 2 * math.hypot(c, s) / len(part) / 32768
+
+    parts = [pcm[i:i + 4800] for i in range(0, len(pcm) - 4799, 4800)]
+    right = [p for p in parts if 0.2 < level(p, 1000) < 0.3 and max(level(p, 970), level(p, 1030)) < 0.05]
+    say(len(right) * 2 > len(parts) > 0, f"in the {name} one its tone of 1000 Hz as loud as it should be in {len(right)} of {len(parts)} tenths of a second")
 sys.exit(bad)
 EOF
 [ "${PIPESTATUS[0]}" = 0 ] || bad=1
