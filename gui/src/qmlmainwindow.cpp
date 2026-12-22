@@ -7309,7 +7309,9 @@ void QmlMainWindow::resizeSwapchain()
     quick_tex = new_quick_tex;
     quick_vk_image = new_quick_vk_image;
     quick_vk_format = vk_format;
-    quick_sem_value = 0;
+    // quick_sem_value goes on: the semaphore is still the same one, and its counter only ever goes up. Counting from 0
+    // again (until 1.4.2) made each signal one it had already passed: an AMD driver refused those pictures
+    // (VK_ERROR_UNKNOWN), and no wait for the graphics card waited, until the count had caught up
     swapchain_size = new_swapchain_size;
     quick_window->setRenderTarget(QQuickRenderTarget());
 }
