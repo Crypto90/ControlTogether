@@ -7,7 +7,7 @@
 import { base64UrlEncode } from '../bytes.js';
 import * as meet from '../meet.js';
 import { STUN_SERVERS } from '../reach.js';
-import { COMPANION_VERSION, Joiner, pieces } from './link.js';
+import { COMPANION_VERSION, Joiner, appProof, pieces, randomText, tokenMark } from './link.js';
 
 export const CODE_MS = 10 * 60 * 1000;
 /** Connected at once; one more is told "full". */
@@ -28,20 +28,6 @@ const POLL_PAIRING_MS = 3000;
 const RETRY_MS = 5000;
 const RETRY_MOST_MS = 60000;
 const RIGHTS = ['', 'look', 'stream', 'everything'];
-
-const encoder = new TextEncoder();
-
-export function randomText(bytes) {
-  return base64UrlEncode(crypto.getRandomValues(new Uint8Array(bytes)));
-}
-
-/** What is kept of a device's token: the token itself is only in its browser (CompanionTokenMark()). */
-export async function tokenMark(token) {
-  if (!token) return '';
-  const key = await crypto.subtle.importKey('raw', encoder.encode(token), 'HKDF', false, ['deriveBits']);
-  return base64UrlEncode(new Uint8Array(await crypto.subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: encoder.encode('companion token') }, key, 256)));
-}
 
 /** Takes as long for a wrong text as for a right one. */
 function sameText(a, b) {
@@ -66,7 +52,7 @@ export class CompanionRoom {
     this.now = o.now || (() => performance.now());
     this.visit = o.visit || meet.visit;
     this.devices = o.devices.map((d) => ({ ...d }));
-    /** Of the browsers, by the id of their note: {stage: 'coming', 'new', 'asking', 'in' or 'refused', …} */
+    /** Of the browsers, by the id of their note: {stage: 'coming', 'new', 'named', 'asking', 'in' or 'refused', …} */
     this.peers = new Map();
     this.seen = [];
     this.code = '';
@@ -145,8 +131,9 @@ export class CompanionRoom {
 
   sweep() {
     for (const [id, p] of this.peers) {
-      const longest = p.stage === 'coming' ? CONNECT_MS : p.stage === 'new' || p.stage === 'refused' ? IDLE_MS : Infinity;
-      if (this.now() > p.since + longest) this.drop(id);
+      // Who waits for a word does so as long as a code lives, not for ever in the way of others
+      const longest = { coming: CONNECT_MS, asking: CODE_MS, in: Infinity }[p.stage] || IDLE_MS;
+      if (this.now() > p.since + longest) this.gone(id);
     }
   }
 
@@ -185,7 +172,7 @@ export class CompanionRoom {
     const make = this.o.peer || ((config) => new RTCPeerConnection(config));
     const pc = make({ iceServers, certificates: [this.certificate] });
     const p = { stage: 'coming', since: this.now(), pc, dc: null, side: null, active: true, ways: new Set(),
-      joiner: new Joiner(MOST_FIRST), name: '', kind: '', device: '' };
+      joiner: new Joiner(MOST_FIRST), certificate: offer.fingerprint, by: '', name: '', kind: '', device: '' };
     this.peers.set(id, p);
     const early = [];
     pc.onicecandidate = (e) => {
@@ -261,30 +248,53 @@ export class CompanionRoom {
       return;
     }
     if (text === null) return;
-    if (p.stage === 'new') this.hello(id, p, text).catch(() => this.gone(id));
+    const failed = () => this.gone(id);
+    if (p.stage === 'new') this.hello(id, p, text).catch(failed);
+    else if (p.stage === 'named') this.secret(id, p, text).catch(failed);
     else if (p.stage === 'in') this.h.message(id, text);
   }
 
+  /** Who it is. It hears first that this is the app it means (coplay/include/coplay/companion.h), then tells its secret. */
   async hello(id, p, text) {
-    const [word, version, by, secret, name, kind] = text.split('\n');
-    if (word !== 'hello' || version !== String(COMPANION_VERSION) || kind === undefined) return this.refuse(id, 'version');
-    if (by === 'token') {
-      const mark = await tokenMark(secret);
-      if (this.peers.get(id) !== p || p.stage !== 'new') return undefined;
-      let device = null;
-      for (const d of this.devices) if (sameText(d.mark, mark)) device = d;
-      if (!device) return this.refuse(id, 'token');
-      if ([...this.peers.values()].filter((q) => q.stage === 'in').length >= MOST) return this.refuse(id, 'full');
-      return this.letIn(id, p, device, secret);
-    }
-    if (!this.code || this.now() >= this.codeUntil || !sameText(this.code, secret)) return this.refuse(id, 'code');
-    this.code = ''; // once
-    p.stage = 'asking';
+    const [word, version, by, device, random, name, kind] = text.split('\n');
+    if (word !== 'hello' || version !== String(COMPANION_VERSION) || kind === undefined || random.length < 16) return this.refuse(id, 'version');
+    p.by = by === 'token' ? 'token' : 'code';
+    const d = this.devices.find((k) => k.id === device);
+    const known = p.by === 'token' ? (d ? d.mark : '') : this.now() < this.codeUntil ? this.code : '';
+    if (!known) return this.refuse(id, p.by);
+    p.stage = 'busy'; // one hello, and one secret: nothing else counts meanwhile
+    p.device = p.by === 'token' ? device : '';
     p.name = meet.cleanName(name) || 'Companion';
     p.kind = kind === 'phone' || kind === 'tablet' ? kind : 'computer';
+    const proof = await appProof(known, random, this.fingerprint, p.certificate);
+    if (this.peers.get(id) !== p) return undefined;
+    p.stage = 'named';
+    this.say(p, `app\n${proof}`);
+    return undefined;
+  }
+
+  async secret(id, p, text) {
+    const [word, secret = ''] = text.split('\n');
+    p.stage = 'busy';
+    if (word !== 'secret') return this.refuse(id, p.by);
+    if (p.by === 'token') {
+      const mark = await tokenMark(secret);
+      if (this.peers.get(id) !== p) return undefined;
+      const device = this.devices.find((d) => d.id === p.device);
+      if (!device || !sameText(device.mark, mark)) return this.refuse(id, 'token');
+      return this.letIn(id, p, device, secret);
+    }
+    if (this.now() >= this.codeUntil || !sameText(this.code, secret)) return this.refuse(id, 'code');
+    this.code = ''; // once
+    p.stage = 'asking';
+    p.since = this.now();
     this.say(p, 'wait');
     this.h.ask(id, p.name, p.kind);
     return undefined;
+  }
+
+  full() {
+    return [...this.peers.values()].filter((p) => p.stage === 'in').length >= MOST;
   }
 
   refuse(id, why) {
@@ -296,6 +306,10 @@ export class CompanionRoom {
   }
 
   letIn(id, p, device, token) {
+    if (this.full()) {
+      this.refuse(id, 'full');
+      return;
+    }
     p.stage = 'in';
     p.device = device.id;
     p.joiner = new Joiner(MOST_IN);
@@ -308,6 +322,10 @@ export class CompanionRoom {
     const mark = await tokenMark(token);
     const p = this.peers.get(id);
     if (!p || p.stage !== 'asking') return;
+    if (this.full()) {
+      this.refuse(id, 'full'); // and nothing is kept of it: it may ask again
+      return;
+    }
     const device = { id: randomText(6), mark, name: p.name, kind: p.kind, rights };
     this.devices.push(device);
     this.h.devices(this.devices);

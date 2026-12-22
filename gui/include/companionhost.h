@@ -103,9 +103,9 @@ class CompanionHost : public QObject
 
 		/** The QR code is on the screen (a fresh code, renewed while it stays), or no longer. */
 		Q_INVOKABLE void pairing(bool on);
-		/** The one who waits may come in, with these rights; or not. */
-		Q_INVOKABLE void allow(int rights);
-		Q_INVOKABLE void deny();
+		/** `peer`, who waits (asking.peer), may come in, with these rights; or not. Only the one the question is about. */
+		Q_INVOKABLE void allow(const QString &peer, int rights);
+		Q_INVOKABLE void deny(const QString &peer);
 		Q_INVOKABLE void setRights(const QString &id, int rights);
 		Q_INVOKABLE void rename(const QString &id, const QString &name);
 		Q_INVOKABLE void forget(const QString &id);
@@ -144,6 +144,8 @@ class CompanionHost : public QObject
 		{
 			uint64_t peer = 0;
 			QString name, kind;
+			/** The question before was about another device, a moment ago. */
+			bool another = false;
 		};
 
 		/** Starts it, stops it or starts it anew, as the switch, the devices and the way want it. */
@@ -154,7 +156,10 @@ class CompanionHost : public QObject
 		void NewLink();
 		void KeepDevices();
 		void OnAsk(quint64 peer, const QString &name, const QString &kind);
-		void OnOpen(quint64 peer, const QString &id, int rights);
+		/** Takes the first one's question away; false if this is no answer to it. */
+		bool Answered(const QString &peer);
+		void NextQuestion();
+		void OnOpen(quint64 peer);
 		void OnMessage(quint64 peer, const QByteArray &text);
 		void OnClosed(quint64 peer);
 		void Look();
@@ -174,6 +179,8 @@ class CompanionHost : public QObject
 		bool is_pairing = false;
 		QString pair_link;
 		QList<Asking> waiting;
+		/** When the last question ended, by its answer or by itself; -1 none yet. */
+		qint64 asked_at = -1;
 		QHash<quint64, Peer> peers;
 		std::vector<coplay::CompanionDevice> known;
 		coplay::Secret secret{};

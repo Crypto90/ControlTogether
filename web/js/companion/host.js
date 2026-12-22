@@ -24,6 +24,10 @@ const CLOCKS = { seconds: 1, leftSeconds: -1, roundLeft: -1000 };
 const RENEW_MS = CODE_MS - 30000;
 /** So long the room stays open after a last "no", for it to arrive. */
 const LAST_WORD_MS = 1500;
+/** The next question comes where the one before stood: a second click meant for that one is no answer to this one. */
+const NEXT_MS = 700;
+/** So long after an answer the next question says that it is about another device. */
+const ANOTHER_MS = 120000;
 
 /** What "Stream and chat" may do; an action nobody put here needs all rights (CompanionHost::Needs). */
 const STREAMS = ['scene', 'countdown', 'place', 'live-start', 'live-stop', 'chat-big', 'chat-hide', 'chat-send',
@@ -94,7 +98,8 @@ export class CompanionHost {
     this.pairs = false;
     this.link = '';
     this.renew = 0;
-    this.asking = []; // {peer, name, kind}
+    this.asking = []; // {peer, name, kind, another}
+    this.asked = -Infinity; // when the last question ended
     this.letting = 0; // said yes to, and not in yet
     this.peers = new Map(); // peer -> {id, rights, see, sent: Map(name -> {value, at}), chatSent}
     this.presses = new Map(); // press -> {peer, id}
@@ -125,10 +130,18 @@ export class CompanionHost {
     this.apply();
   }
 
-  /** The one who waits may come in with these rights, or not (0). */
-  allow(rights) {
-    const a = this.asking.shift();
-    if (!a) return;
+  /** A question ended, by its answer or by itself: the next one is about another device. */
+  nextQuestion() {
+    this.asked = this.now();
+    if (this.asking.length) this.asking[0].another = true;
+  }
+
+  /** `peer`, who waits, may come in with these rights, or not (0); only the one the question is about. */
+  allow(peer, rights) {
+    const a = this.asking[0];
+    if (!a || a.peer !== peer || this.now() < this.asked + NEXT_MS) return;
+    this.asking.shift();
+    this.nextQuestion();
     if (rights) {
       // Its token takes a moment: the room stays open for it
       this.letting++;
@@ -180,7 +193,7 @@ export class CompanionHost {
   /** What settings.js says (ct_companion_page()); "on" is the page's. */
   say(m) {
     if (m.do === 'pairing') this.pairing(!!m.on);
-    else if (m.do === 'allow') this.allow(m.rights | 0);
+    else if (m.do === 'allow') this.allow(m.peer, m.rights | 0);
     else if (m.do === 'rights') this.setRights(m.id, m.rights);
     else if (m.do === 'rename') this.rename(m.id, m.name);
     else if (m.do === 'forget') this.forget(m.id);
@@ -215,7 +228,7 @@ export class CompanionHost {
     const make = this.o.room || ((o, h) => new CompanionRoom(o, h));
     const room = make({ secret: this.secret, meetUrl: this.o.meetUrl, devices: this.known }, {
       ask: (peer, name, kind) => {
-        this.asking.push({ peer, name, kind });
+        this.asking.push({ peer, name, kind, another: this.now() < this.asked + ANOTHER_MS });
         // The code was used: a fresh one for the next device
         if (this.pairs) this.newLink();
         this.tell();
@@ -228,7 +241,10 @@ export class CompanionHost {
       },
       message: (peer, text) => this.message(peer, text),
       closed: (peer) => {
-        this.asking = this.asking.filter((a) => a.peer !== peer);
+        if (this.asking.length && this.asking[0].peer === peer) {
+          this.asking.shift();
+          this.nextQuestion();
+        } else this.asking = this.asking.filter((a) => a.peer !== peer);
         this.peers.delete(peer);
         this.tellSeen();
         this.apply();
@@ -277,7 +293,7 @@ export class CompanionHost {
       problem: '',
       link: this.link,
       qr: this.link ? qrSvg(this.link) : '',
-      asking: this.asking.length ? { name: this.asking[0].name, kind: this.asking[0].kind } : null,
+      asking: this.asking.length ? { ...this.asking[0] } : null,
       here: this.peers.size,
       devices: this.known.map((d) => ({ id: d.id, name: d.name, kind: d.kind, rights: d.rights, here: inNow.has(d.id) })),
     };

@@ -10,9 +10,9 @@ import { readFileSync } from 'node:fs';
 import * as meet from '../../web/js/meet.js';
 import * as P from '../../web/js/proto.js';
 import { CompanionHost, EVERYTHING, LOOK, STREAM, needs, partNew } from '../../web/js/companion/host.js';
-import { CompanionRoom, companionLink, tokenMark } from '../../web/js/companion/hostroom.js';
+import { CompanionRoom, companionLink } from '../../web/js/companion/hostroom.js';
 import { guestCan, guestLook } from '../../web/js/companion/guestparts.js';
-import { Joiner, hello, parseLink, pieces } from '../../web/js/companion/link.js';
+import { Joiner, appProof, hello, parseLink, pieces, tokenMark } from '../../web/js/companion/link.js';
 import { qrModules, qrSvg } from '../../web/js/companion/qr.js';
 import { HUD_KEYS, HUD_PRESETS, PresetSettings } from '../../web/js/presets.js';
 
@@ -119,7 +119,7 @@ class Phone {
     } };
   }
 
-  /** Its note is there, then its channel, and it says hello. */
+  /** Its note is there, then its channel, and it says hello; what it knows it says to an app that shows it is the one. */
   async come(point, noteKey, first) {
     const peerId = crypto.getRandomValues(new Uint8Array(8));
     const before = point.pcs.length;
@@ -136,7 +136,13 @@ class Phone {
       await wait(5);
     }
     this.pc.ondatachannel({ channel: this.dc });
-    this.say(hello(first));
+    const random = '0123456789abcdef';
+    this.say(hello({ ...first, random }));
+    await until(() => this.got.length || this.pc.closed);
+    if (!this.got.length || !this.got[0].startsWith('app\n')) return;
+    // Both certificates are the same here (sdp())
+    this.proved = this.got.shift() === `app\n${await appProof(first.token ? await tokenMark(first.token) : first.code, random, FINGERPRINT, FINGERPRINT)}`;
+    this.say(`secret\n${first.token || first.code}`);
   }
 
   say(text) {
@@ -165,6 +171,7 @@ test('the room: one code lets one device in, its token again and again', async (
   await until(() => seen.length === 1);
   assert.deepEqual(seen[0].slice(2), ['Mika’s phone', 'phone']);
   assert.deepEqual(phone.got, ['wait']);
+  assert.ok(phone.proved);
   assert.ok(phone.pc.candidates[0].includes(NAME));
 
   await room.allow(seen[0][1], STREAM);
@@ -192,19 +199,34 @@ test('the room: one code lets one device in, its token again and again', async (
   room.start();
   point.room = room;
   const again = new Phone();
-  await again.come(point, noteKey, { token, name: 'x', kind: 'phone' });
+  await again.come(point, noteKey, { token, id, name: 'x', kind: 'phone' });
   await until(() => again.got.length);
-  assert.ok(again.got[0].startsWith('ok\n'));
+  assert.ok(again.got[0].startsWith('ok\n') && again.proved);
   const wrong = new Phone();
-  await wrong.come(point, noteKey, { token: 'wrong', name: 'x', kind: 'phone' });
+  await wrong.come(point, noteKey, { token: 'wrong', id, name: 'x', kind: 'phone' });
   await until(() => wrong.got.length);
   assert.deepEqual(wrong.got, ['no\ntoken']);
+  assert.ok(!wrong.proved);
+  // Six at once, also of those somebody says yes to; nothing is kept of the seventh
+  for (let i = 0; i < 5; i++) {
+    const more = new Phone();
+    await more.come(point, noteKey, { token, id, name: 'x', kind: 'phone' });
+    await until(() => more.got.length);
+  }
+  const seventh = new Phone();
+  seen.length = 0;
+  await seventh.come(point, noteKey, { code: room.newCode(), name: '', kind: 'phone' });
+  await until(() => seen.length);
+  assert.equal(seen[0][2], 'Companion');
+  await room.allow(seen[0][1], EVERYTHING);
+  assert.deepEqual(seventh.got, ['wait', 'no\nfull']);
+  assert.equal(room.devices.length, 1);
   // Forgotten it is out, and told so
   room.forget(id);
   assert.equal(again.got.at(-1), 'no\ntoken');
   // Too much before it is known who it is
   const loud = new Phone();
-  await loud.come(point, noteKey, { code: 'x'.repeat(4000), name: 'x', kind: 'phone' });
+  await loud.come(point, noteKey, { code: 'x', name: 'x'.repeat(4000), kind: 'phone' });
   await until(() => loud.pc.closed);
   assert.deepEqual(loud.got, []);
   room.stop();
@@ -256,13 +278,13 @@ test('the room is open only while somebody can come in, and long enough for the 
   b.host.pairing(true);
   assert.ok(b.state.link.includes('p=CODE1') && b.state.qr.startsWith('<svg'));
   b.room().h.ask('p1', 'Phone', 'phone');
-  assert.deepEqual(b.state.asking, { name: 'Phone', kind: 'phone' });
+  assert.deepEqual(b.state.asking, { peer: 'p1', name: 'Phone', kind: 'phone', another: false });
   assert.ok(b.state.link.includes('p=CODE2'), 'a fresh code for the next one');
   // The window is closed before the answer: the question stays, and so does the room until the phone is in
   b.host.pairing(false);
   assert.equal(b.state.link, '');
   assert.ok(b.state.asking && b.room().open);
-  b.host.allow(EVERYTHING);
+  b.host.allow('p1', EVERYTHING);
   assert.ok(b.room().open);
   await until(() => b.state.here === 1);
   assert.equal(b.rooms.length, 1);
@@ -278,11 +300,43 @@ test('the room is open only while somebody can come in, and long enough for the 
   b.host.pairing(true);
   b.room().h.ask('p2', 'Phone', 'phone');
   b.host.pairing(false);
-  b.host.allow(0);
+  b.clock += 1000;
+  b.host.allow('p2', 0);
   assert.deepEqual(b.got('p2'), ['no']);
   assert.ok(b.room().open, 'the no still has to arrive');
   t.mock.timers.tick(2000);
   assert.ok(!b.room().open);
+});
+
+test('an answer is for the one the question was about, and a second click for nobody', async () => {
+  const b = bench();
+  b.host.setOn(true);
+  b.host.pairing(true);
+  b.room().h.ask('mine', 'iPhone', 'phone');
+  b.room().h.ask('theirs', 'iPhone', 'phone'); // somebody else who saw the code
+  const say = (peer, rights) => b.host.say({ do: 'allow', peer, rights });
+  say('theirs', EVERYTHING);
+  say(undefined, EVERYTHING);
+  assert.equal(b.state.asking.peer, 'mine');
+  say('mine', EVERYTHING);
+  assert.deepEqual(b.state.asking, { peer: 'theirs', name: 'iPhone', kind: 'phone', another: true });
+  say('mine', EVERYTHING);
+  say('theirs', EVERYTHING);
+  assert.equal(b.state.asking.peer, 'theirs');
+  await until(() => b.state.here === 1);
+  assert.equal(b.state.devices.length, 1);
+  b.clock += 1000;
+  say('theirs', 0);
+  assert.equal(b.state.asking, null);
+  assert.deepEqual(b.got('theirs'), ['no']);
+  // One that goes by itself, under the finger: the next one's question is another
+  b.clock += 1000;
+  b.room().h.ask('a', 'A', 'phone');
+  b.room().h.ask('b', 'B', 'phone');
+  b.room().h.closed('a');
+  say('b', EVERYTHING);
+  assert.equal(b.state.asking.peer, 'b');
+  b.host.setOn(false);
 });
 
 test('what was kept is read again, and nonsense is a new start', () => {
@@ -310,7 +364,8 @@ test('each device hears what is new and may press what its rights are for', asyn
   look({ session: { title: 'Mika’s session' }, live: null });
   for (const [peer, rights] of [['all', EVERYTHING], ['some', STREAM], ['none', LOOK]]) {
     b.room().h.ask(peer, peer, 'phone');
-    b.host.allow(rights);
+    b.clock += 1000;
+    b.host.allow(peer, rights);
     await until(() => b.state.devices.length && b.state.devices.at(-1).name === peer);
   }
   const app = (peer) => b.got(peer).find((m) => m.name === 'app').value;

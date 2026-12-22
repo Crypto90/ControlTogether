@@ -42,7 +42,8 @@ typedef struct ct_companion_callbacks
 	 * For the settings page and the question, whenever it changes:
 	 * {"on","problem" ("" none, "build", "meet" the meeting point is off, "page" no address of the web page),
 	 *  "link" (the QR code's, "" while there is none), "qr" (that code, drawn: SVG text),
-	 *  "asking":{"name","kind"} or null (who waits for ct_companion_allow()),
+	 *  "asking":{"peer","name","kind","another" (the question before was about another device, a moment ago)}
+	 *  or null (who waits for ct_companion_allow()),
 	 *  "here" (how many are connected),
 	 *  "devices":[{"id","name","kind" ("phone", "tablet", "computer"),"rights","here"}]}
 	 */
@@ -79,15 +80,19 @@ void ct_companion_set_on(ct_companion *companion, int on);
  * the companion on: whoever shows the code wants it (the state's "on" says so, for the app to keep).
  */
 void ct_companion_pairing(ct_companion *companion, int on);
-/* The one who waits may come in with these rights (a CT_COMPANION_*), or not (0). */
-void ct_companion_allow(ct_companion *companion, int rights);
+/*
+ * `peer`, who waits (the state's asking.peer), may come in with these rights (a CT_COMPANION_*), or not (0).
+ * Nothing happens for another one than the question is about, nor right after the question before it ended:
+ * that was a second press meant for that one.
+ */
+void ct_companion_allow(ct_companion *companion, const char *peer, int rights);
 void ct_companion_set_rights(ct_companion *companion, const char *id, int rights);
 void ct_companion_rename(ct_companion *companion, const char *id, const char *name);
 void ct_companion_forget(ct_companion *companion, const char *id);
 
 /*
  * A message of the settings page (web/companionsettings.html, web/js/companion/settings.js), which shows the
- * state as it is: {"do":"on","on"}, {"do":"pairing","on"}, {"do":"allow","rights"}, {"do":"rights","id","rights"},
+ * state as it is: {"do":"on","on"}, {"do":"pairing","on"}, {"do":"allow","peer","rights"}, {"do":"rights","id","rights"},
  * {"do":"rename","id","name"}, {"do":"forget","id"}; the same as the calls above.
  */
 void ct_companion_page(ct_companion *companion, const char *json);

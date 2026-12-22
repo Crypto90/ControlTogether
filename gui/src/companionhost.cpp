@@ -24,6 +24,10 @@ constexpr int kLookMs = 250;
 constexpr int kSoonMs = 30;
 /** So long the room stays open after a last "no", for it to arrive. */
 constexpr int kLastWordMs = 1500;
+/** The next question comes where the one before stood: a second click meant for that one is no answer to this one. */
+constexpr qint64 kNextMs = 700;
+/** So long after an answer the next question says that it is about another device. */
+constexpr qint64 kAnotherMs = 120000;
 /** Pictures wait while this much is still on its way to a device, so that a press's answer never waits behind them. */
 constexpr size_t kPicturesWaitAt = 96 * 1024;
 constexpr size_t kPartsWaitAt = 1024 * 1024;
@@ -170,7 +174,8 @@ QVariantMap CompanionHost::asking() const
 	if(waiting.isEmpty())
 		return QVariantMap();
 	const Asking &a = waiting.first();
-	return { { QStringLiteral("name"), a.name }, { QStringLiteral("kind"), a.kind } };
+	return { { QStringLiteral("peer"), QString::number(a.peer) }, { QStringLiteral("name"), a.name }, { QStringLiteral("kind"), a.kind },
+		{ QStringLiteral("another"), a.another } };
 }
 
 QVariantList CompanionHost::devices() const
@@ -250,9 +255,7 @@ void CompanionHost::Apply()
 		callbacks.on_ask = [this, here](uint64_t peer, const std::string &name, const std::string &kind) {
 			here([this, peer, n = QString::fromStdString(name), k = QString::fromStdString(kind)] { OnAsk(peer, n, k); });
 		};
-		callbacks.on_open = [this, here](uint64_t peer, const coplay::CompanionDevice &d) {
-			here([this, peer, id = QString::fromStdString(d.id), rights = static_cast<int>(d.rights)] { OnOpen(peer, id, rights); });
-		};
+		callbacks.on_open = [this, here](uint64_t peer, const coplay::CompanionDevice &) { here([this, peer] { OnOpen(peer); }); };
 		callbacks.on_message = [this, here](uint64_t peer, const std::string &text) {
 			here([this, peer, t = QByteArray::fromStdString(text)] { OnMessage(peer, t); });
 		};
@@ -324,7 +327,7 @@ void CompanionHost::NewLink()
 
 void CompanionHost::OnAsk(quint64 peer, const QString &name, const QString &kind)
 {
-	waiting.append({ peer, name, kind });
+	waiting.append({ peer, name, kind, asked_at >= 0 && Now() < asked_at + kAnotherMs });
 	// The code was used: a fresh one for the next device
 	if(is_pairing)
 		NewLink();
@@ -332,22 +335,36 @@ void CompanionHost::OnAsk(quint64 peer, const QString &name, const QString &kind
 	emit asked(name);
 }
 
-void CompanionHost::allow(int rights)
+void CompanionHost::NextQuestion()
 {
-	if(waiting.isEmpty() || !companion)
-		return;
-	const Asking a = waiting.takeFirst();
-	companion->Allow(a.peer, static_cast<CompanionRights>(std::clamp(rights, 1, 3)));
+	asked_at = Now();
+	if(!waiting.isEmpty())
+		waiting.first().another = true;
 	emit askingChanged();
 }
 
-void CompanionHost::deny()
+bool CompanionHost::Answered(const QString &peer)
 {
-	if(waiting.isEmpty() || !companion)
+	if(waiting.isEmpty() || !companion || QString::number(waiting.first().peer) != peer || (asked_at >= 0 && Now() < asked_at + kNextMs))
+		return false;
+	waiting.removeFirst();
+	return true;
+}
+
+void CompanionHost::allow(const QString &peer, int rights)
+{
+	if(!Answered(peer))
 		return;
-	const Asking a = waiting.takeFirst();
-	companion->Deny(a.peer);
-	emit askingChanged();
+	companion->Allow(peer.toULongLong(), static_cast<CompanionRights>(std::clamp(rights, 1, 3)));
+	NextQuestion();
+}
+
+void CompanionHost::deny(const QString &peer)
+{
+	if(!Answered(peer))
+		return;
+	companion->Deny(peer.toULongLong());
+	NextQuestion();
 	ApplySoon();
 }
 
@@ -413,11 +430,15 @@ void CompanionHost::KeepDevices()
 	emit changed();
 }
 
-void CompanionHost::OnOpen(quint64 peer, const QString &id, int rights)
+void CompanionHost::OnOpen(quint64 peer)
 {
+	// As it is by now: it may have gone, been forgotten or got other rights on the way here
+	coplay::CompanionDevice d;
+	if(!companion->Who(peer, d))
+		return;
 	Peer p;
-	p.id = id;
-	p.rights = static_cast<CompanionRights>(rights);
+	p.id = QString::fromStdString(d.id);
+	p.rights = d.rights;
 	peers.insert(peer, p);
 	look_timer.start();
 	Look();
@@ -429,8 +450,10 @@ void CompanionHost::OnClosed(quint64 peer)
 	const auto asks = std::find_if(waiting.begin(), waiting.end(), [&](const Asking &a) { return a.peer == peer; });
 	if(asks != waiting.end())
 	{
+		const bool first = asks == waiting.begin();
 		waiting.erase(asks);
-		emit askingChanged();
+		if(first)
+			NextQuestion();
 		if(!is_pairing)
 			Apply();
 		return;

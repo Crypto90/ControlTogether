@@ -76,6 +76,18 @@ std::string CompanionTokenMark(const std::string &token)
 	return Base64UrlEncode(mark.data(), mark.size());
 }
 
+std::string CompanionProof(const std::string &known, const std::string &random, const std::array<uint8_t, kWebFingerprintSize> &app,
+	const std::array<uint8_t, kWebFingerprintSize> &device)
+{
+	if(known.empty())
+		return std::string();
+	std::string about = "companion app\n" + random + "\n";
+	about.append(app.begin(), app.end());
+	about.append(device.begin(), device.end());
+	const Key proof = HkdfSha256(reinterpret_cast<const uint8_t *>(known.data()), known.size(), nullptr, 0, about);
+	return Base64UrlEncode(proof.data(), proof.size());
+}
+
 Companion::Companion(const CompanionConfig &config, const CompanionCallbacks &callbacks)
 	: config(config), callbacks(callbacks), devices(config.devices)
 {
@@ -113,7 +125,9 @@ Companion::~Companion()
 {
 	if(worker)
 		worker->Stop();
-	web.reset(); // its thread has ended: nobody calls OnAnswers() any more
+	if(web)
+		web->Stop(); // until here its thread may call us, and we it
+	web.reset();
 	worker.reset();
 }
 
@@ -176,23 +190,35 @@ void Companion::OnNotes(const std::vector<std::string> &texts)
 
 void Companion::Sweep()
 {
-	std::vector<uint64_t> out;
+	std::vector<uint64_t> out, asked;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		for(auto it = peers.begin(); it != peers.end();)
 		{
-			const bool idle = it->second.stage == Peer::Stage::New || it->second.stage == Peer::Stage::Refused;
-			if(!idle || Now() < it->second.since + kIdleMs)
+			const bool asks = it->second.stage == Peer::Stage::Asking;
+			if(it->second.stage == Peer::Stage::In || Now() < it->second.since + (asks ? kCompanionCodeMs : kIdleMs))
 			{
 				++it;
 				continue;
 			}
 			out.push_back(it->first);
+			if(asks)
+				asked.push_back(it->first);
 			it = peers.erase(it);
 		}
 	}
 	for(uint64_t peer : out)
 		web->Close(peer);
+	for(uint64_t peer : asked)
+	{
+		if(callbacks.on_closed)
+			callbacks.on_closed(peer);
+	}
+}
+
+size_t Companion::In() const
+{
+	return static_cast<size_t>(std::count_if(peers.begin(), peers.end(), [](const auto &p) { return p.second.stage == Peer::Stage::In; }));
 }
 
 void Companion::OnAnswers()
@@ -259,6 +285,8 @@ void Companion::OnText(uint64_t peer, const std::string &text)
 	}
 	if(stage == Peer::Stage::New)
 		OnHello(peer, text);
+	else if(stage == Peer::Stage::Named)
+		OnSecret(peer, text);
 	else if(stage == Peer::Stage::In && callbacks.on_message)
 		callbacks.on_message(peer, text);
 }
@@ -266,46 +294,74 @@ void Companion::OnText(uint64_t peer, const std::string &text)
 void Companion::OnHello(uint64_t peer, const std::string &text)
 {
 	const std::vector<std::string> lines = Lines(text);
-	if(lines.size() < 6 || lines[0] != "hello" || lines[1] != std::to_string(kCompanionVersion))
+	if(lines.size() < 7 || lines[0] != "hello" || lines[1] != std::to_string(kCompanionVersion) || lines[4].size() < 16)
 		return Refuse(peer, "version");
-	const std::string name = TruncateUtf8(CleanInviteName(lines[4]), kCompanionMaxName);
-	const std::string kind = lines[5] == "phone" || lines[5] == "tablet" ? lines[5] : "computer";
-	if(lines[2] == "token")
-	{
-		CompanionDevice device;
-		const std::string mark = CompanionTokenMark(lines[3]);
-		size_t in = 0;
-		{
-			std::lock_guard<std::mutex> lock(mutex);
-			for(const CompanionDevice &d : devices)
-			{
-				if(SameText(d.mark, mark))
-					device = d;
-			}
-			for(const auto &entry : peers)
-				in += entry.second.stage == Peer::Stage::In ? 1 : 0;
-		}
-		if(device.id.empty())
-			return Refuse(peer, "token");
-		if(in >= kCompanionMaxConnected)
-			return Refuse(peer, "full");
-		return LetIn(peer, device, lines[3]);
-	}
-	bool right;
+	const bool by_token = lines[2] == "token";
+	std::string known;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
-		right = !code.empty() && Now() < code_until && SameText(code, lines[3]);
-		if(right)
+		if(by_token)
 		{
+			for(const CompanionDevice &d : devices)
+			{
+				if(d.id == lines[3])
+					known = d.mark;
+			}
+		}
+		else if(Now() < code_until)
+			known = code;
+	}
+	if(known.empty())
+		return Refuse(peer, by_token ? "token" : "code");
+	const std::string proof = CompanionProof(known, lines[4], web->Answers().fingerprint, web->PeerFingerprint(peer));
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = peers.find(peer);
+		if(it == peers.end())
+			return; // gone in the meantime
+		Peer &p = it->second;
+		p.stage = Peer::Stage::Named;
+		p.by_token = by_token;
+		p.id = by_token ? lines[3] : std::string();
+		p.name = TruncateUtf8(CleanInviteName(lines[5]), kCompanionMaxName);
+		if(p.name.empty())
+			p.name = "Companion"; // somebody has to be asked about
+		p.kind = lines[6] == "phone" || lines[6] == "tablet" ? lines[6] : "computer";
+	}
+	SendPieces(peer, "app\n" + proof);
+}
+
+void Companion::OnSecret(uint64_t peer, const std::string &text)
+{
+	const std::vector<std::string> lines = Lines(text);
+	const std::string secret = lines.size() == 2 && lines[0] == "secret" ? lines[1] : std::string();
+	const std::string mark = CompanionTokenMark(secret);
+	std::string id, name, kind;
+	bool by_token = false, right = false;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = peers.find(peer);
+		if(it == peers.end())
+			return;
+		Peer &p = it->second;
+		by_token = p.by_token;
+		id = p.id;
+		name = p.name;
+		kind = p.kind;
+		if(by_token)
+			right = std::any_of(devices.begin(), devices.end(), [&](const CompanionDevice &d) { return d.id == id && SameText(d.mark, mark); });
+		else if(Now() < code_until && SameText(code, secret))
+		{
+			right = true;
 			code.clear(); // once
-			Peer &p = peers[peer];
 			p.stage = Peer::Stage::Asking;
-			p.name = name;
-			p.kind = kind;
+			p.since = Now();
 		}
 	}
 	if(!right)
-		return Refuse(peer, "code");
+		return Refuse(peer, by_token ? "token" : "code");
+	if(by_token)
+		return LetIn(peer, id, secret);
 	SendPieces(peer, "wait");
 	if(callbacks.on_ask)
 		callbacks.on_ask(peer, name, kind);
@@ -321,16 +377,30 @@ void Companion::Refuse(uint64_t peer, const char *why)
 	p.since = Now();
 }
 
-void Companion::LetIn(uint64_t peer, const CompanionDevice &device, const std::string &token)
+void Companion::LetIn(uint64_t peer, const std::string &id, const std::string &token)
 {
+	CompanionDevice device;
+	const char *no = nullptr;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		auto it = peers.find(peer);
 		if(it == peers.end())
 			return; // gone in the meantime
-		it->second.stage = Peer::Stage::In;
-		it->second.id = device.id;
+		// As it is now: it may have been forgotten since it was looked at
+		const auto d = std::find_if(devices.begin(), devices.end(), [&](const CompanionDevice &known) { return known.id == id; });
+		if(d == devices.end())
+			no = "token";
+		else if(In() >= kCompanionMaxConnected)
+			no = "full";
+		else
+		{
+			device = *d;
+			it->second.stage = Peer::Stage::In;
+			it->second.id = id;
+		}
 	}
+	if(no)
+		return Refuse(peer, no);
 	SendPieces(peer, "ok\n" + device.id + "\n" + token + "\n" + RightsText(device.rights));
 	if(callbacks.on_open)
 		callbacks.on_open(peer, device);
@@ -345,6 +415,7 @@ void Companion::Allow(uint64_t peer, CompanionRights rights)
 	device.rights = rights;
 	if(device.id.empty() || device.mark.empty())
 		return Deny(peer);
+	bool full = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		auto it = peers.find(peer);
@@ -352,11 +423,15 @@ void Companion::Allow(uint64_t peer, CompanionRights rights)
 			return;
 		device.name = it->second.name;
 		device.kind = it->second.kind;
-		devices.push_back(device);
+		full = In() >= kCompanionMaxConnected;
+		if(!full)
+			devices.push_back(device);
 	}
+	if(full)
+		return Refuse(peer, "full"); // and nothing is kept of it: it may ask again
 	if(callbacks.on_devices)
 		callbacks.on_devices();
-	LetIn(peer, device, token);
+	LetIn(peer, device.id, token);
 }
 
 void Companion::Deny(uint64_t peer)
@@ -402,6 +477,19 @@ bool Companion::SendPieces(uint64_t peer, const std::string &text)
 size_t Companion::Waiting(uint64_t peer)
 {
 	return web ? web->Buffered(peer) : 0;
+}
+
+bool Companion::Who(uint64_t peer, CompanionDevice &device)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	const auto it = peers.find(peer);
+	if(it == peers.end() || it->second.stage != Peer::Stage::In)
+		return false;
+	const auto d = std::find_if(devices.begin(), devices.end(), [&](const CompanionDevice &known) { return known.id == it->second.id; });
+	if(d == devices.end())
+		return false;
+	device = *d;
+	return true;
 }
 
 void Companion::OnClosed(uint64_t peer)

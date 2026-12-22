@@ -5,9 +5,9 @@
 // Settings (companionsettings.html, settingsapp.js) and in the page's own settings (host.js there). It shows the state
 // it is given and says what is pressed:
 //
-//   state     {on, problem, link, qr, asking: {name, kind} | null, here, devices: [{id, name, kind, rights, here}]}
+//   state     {on, problem, link, qr, asking: {peer, name, kind, another} | null, here, devices: [{id, name, kind, rights, here}]}
 //             (mobile/core/include/ctcompanion.h)
-//   say(m)    {do: 'on', on} {do: 'pairing', on} {do: 'allow', rights} {do: 'rights', id, rights}
+//   say(m)    {do: 'on', on} {do: 'pairing', on} {do: 'allow', peer, rights} {do: 'rights', id, rights}
 //             {do: 'rename', id, name} {do: 'forget', id}
 
 import { button, el, select } from '../dom.js';
@@ -39,17 +39,19 @@ export function hereWords(state, me = 'the app') {
   return inWords('Devices you let in once connect by themselves while the app is open.', me);
 }
 
-/** Somebody opened the companion with the code from this screen: may they, and what. */
+/** Somebody opened the companion with the code from this screen: may they, and what. The answer names whom it is for. */
 export function askCard(asking, say, me = 'the app') {
+  const answer = (rights) => say({ do: 'allow', peer: asking.peer, rights });
   const card = el('section', 'ask-card');
   const head = el('div', 'ask-head');
   const words = el('div', 'ask-words');
-  words.append(el('b', '', `“${asking.name}” wants to be a companion`),
-    el('small', '', `${kindWords(asking.kind)} opened the code from this screen. What may it do?`));
-  head.append(icon(kindIcon(asking.kind), 30), words, pill('danger', 'Not at all', '', () => say({ do: 'allow', rights: 0 })));
+  words.append(el('b', '', `“${asking.name}” wants to be a companion${asking.another ? ' too' : ''}`),
+    el('small', '', `${asking.another ? 'Another device. ' : ''}${kindWords(asking.kind)} opened the code from this screen. What may it do?`));
+  head.append(icon(kindIcon(asking.kind), 30), words, pill('danger', 'Not at all', '', () => answer(0)));
   const answers = el('div', 'ask-answers');
-  for (const [rights, title, line] of MAY) {
-    const b = button(`ask-answer${rights === 3 ? ' most' : ''}`, '', () => say({ do: 'allow', rights }));
+  // The fourth is the button on top; on a phone it stands here, with the others
+  for (const [rights, title, line] of [...MAY, [0, 'Not at all', 'It stays out']]) {
+    const b = button(`ask-answer${rights === 3 ? ' most' : rights ? '' : ' no'}`, '', () => answer(rights));
     // Joined in a browser, there is no stream of one's own (guestparts.js)
     b.append(el('b', '', title), el('small', '', rights === 2 && me !== 'the app' ? 'Chat, clips, overlays' : line));
     answers.append(b);

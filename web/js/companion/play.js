@@ -6,7 +6,7 @@
 import { button, el } from '../dom.js';
 import { icon } from '../menu.js';
 import { big, group, groups, reicon, rows, say } from './parts.js';
-import { doors } from './live.js';
+import { doors, streams } from './live.js';
 import { pressable } from './more.js';
 import { people } from './room.js';
 
@@ -16,7 +16,7 @@ export const play = {
   icon: 'gamepad',
   parts: ['room', 'session', 'emotes', 'emote.', 'clips', 'app'],
   sees: ['emotes'],
-  shown: (app) => !!app.get('session') && !app.get('live'),
+  shown: (app) => !!app.get('session') && !streams(app),
 
   make(app) {
     const root = el('div', 'c-page c-columns');

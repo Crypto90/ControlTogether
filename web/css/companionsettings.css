@@ -240,6 +240,31 @@ input.device-name {
   color: #ddd0ff;
 }
 
+.ask-answer.no {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .ask-head .pill.danger {
+    display: none;
+  }
+
+  .ask-answers {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ask-answer.no {
+    display: block;
+    border-color: rgba(240, 70, 110, 0.4);
+    background: rgba(240, 70, 110, 0.16);
+    color: #ff9db1;
+  }
+
+  .ask-answer.no small {
+    color: #d9a3b1;
+  }
+}
+
 /* Over the game in a browser, while the window under Settings is closed (js/companion/pagehost.js) */
 .dialog.companion-ask {
   padding: 0;

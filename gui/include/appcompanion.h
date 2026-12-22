@@ -79,6 +79,8 @@ class AppCompanion : public QObject, public CompanionTarget
 
 	private:
 		bool Streams() const;
+		/** Streams() is for whoever could; this one does, or has all it takes: the page begins with it. */
+		bool StreamReady() const;
 		bool Room() const;
 		bool Hosts() const;
 		/** Runs the viewer queue: the host, or the guest it gave it to. */

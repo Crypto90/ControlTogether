@@ -141,6 +141,16 @@ bool AppCompanion::Streams() const
 	return session && (!app.live->places().isEmpty() || app.scenes->current() != QLatin1String("game"));
 }
 
+bool AppCompanion::StreamReady() const
+{
+	if(app.live->live() || app.scenes->current() != QLatin1String("game"))
+		return true;
+	// A place without its key is there from the start, for everybody; whoever streams with OBS signed in to Twitch
+	const QVariantList places = app.live->places(), chats = app.chat->platforms();
+	return std::any_of(places.begin(), places.end(), [](const QVariant &p) { return Str(p.toMap(), "missing").isEmpty(); })
+		|| std::any_of(chats.begin(), chats.end(), [](const QVariant &p) { return Str(p.toMap(), "id") == QLatin1String("twitch") && !Str(p.toMap(), "line").isEmpty(); });
+}
+
 bool AppCompanion::Room() const { return session && session->IsCoPlayActive(); }
 bool AppCompanion::Hosts() const { return session && session->IsCoPlayHosting(); }
 
@@ -229,6 +239,7 @@ QJsonValue AppCompanion::LivePart() const
 		return QJsonValue::Null;
 	QJsonObject l;
 	l.insert(QStringLiteral("on"), app.live->live());
+	l.insert(QStringLiteral("ready"), StreamReady());
 	l.insert(QStringLiteral("seconds"), app.live->live() ? app.live->stats().value(QStringLiteral("seconds")).toLongLong() : 0);
 	const int viewers = app.elements->data().value(QStringLiteral("viewers"), -1).toInt();
 	if(viewers >= 0)
@@ -828,7 +839,12 @@ QString AppCompanion::Do(const QString &what, const QJsonObject &with)
 		if(id.startsWith(QLatin1String("source:")))
 			app.sources->set(id.mid(7), QStringLiteral("on"), on);
 		else if(id.startsWith(QLatin1String("element:")))
-			app.elements->set(id.mid(8) + QStringLiteral("_show"), on);
+		{
+			// Its name becomes one in the settings file: only those there are
+			const QVariantList all = app.elements->elements();
+			if(std::any_of(all.begin(), all.end(), [&](const QVariant &e) { return Str(e.toMap(), "id") == id.mid(8); }))
+				app.elements->set(id.mid(8) + QStringLiteral("_show"), on);
+		}
 		else if(id == QLatin1String("live:overlays") || id == QLatin1String("live:upright_chat"))
 			app.live->set(id.mid(5), on);
 		else if(id.startsWith(QLatin1String("hud:")))

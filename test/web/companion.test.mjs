@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CompanionLink, Joiner, hello, parseLink, pieces } from '../../web/js/companion/link.js';
+import { CompanionLink, Joiner, appProof, hello, parseLink, pieces } from '../../web/js/companion/link.js';
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -22,11 +22,74 @@ test('a message goes in pieces the channel carries, and comes back whole', () =>
     assert.ok(got.every((g) => g === null));
   }
   assert.equal(new Joiner().take(new Uint8Array([2, 65])), null);
+  // Pieces of nothing fill no memory, however many
+  const joiner = new Joiner(10);
+  joiner.take(new Uint8Array([1, 65]));
+  for (let i = 0; i < 1000; i++) assert.equal(joiner.take(new Uint8Array([0])), null);
+  assert.equal(joiner.parts.length, 1);
+  assert.equal(joiner.take(new Uint8Array([2, 66])), 'AB');
 });
 
-test('the first message says who it is, a line each', () => {
-  assert.equal(hello({ code: 'abc', name: 'Mika\'s\ntablet', kind: 'tablet' }), 'hello\n1\ncode\nabc\nMika\'s tablet\ntablet');
-  assert.equal(hello({ token: 't', code: 'abc', name: '', kind: 'phone' }), 'hello\n1\ntoken\nt\nCompanion\nphone');
+test('the first message says who it is, a line each, and nothing secret', () => {
+  assert.equal(hello({ random: 'r', name: 'Mika\'s\ntablet', kind: 'tablet' }), 'hello\n1\ncode\n\nr\nMika\'s tablet\ntablet');
+  assert.equal(hello({ token: 'secret', id: 'id1', random: 'r', name: '', kind: 'phone' }), 'hello\n1\ntoken\nid1\nr\nCompanion\nphone');
+});
+
+test('the app shows that it is the one, as the core makes it', async () => {
+  const app = new Uint8Array(32);
+  const device = new Uint8Array(32);
+  app[0] = 1;
+  device[0] = 2;
+  const proof = await appProof('the code', '0123456789abcdef', app, device);
+  assert.ok(read('coplay/test/tests.cpp').includes(`proof == "${proof}"`), proof);
+  assert.notEqual(proof, await appProof('the code', '0123456789abcdef', device, app));
+  assert.equal(await appProof('', '0123456789abcdef', app, device), '');
+});
+
+test('nobody but the app that showed it is the one gets the code or the token', () => {
+  const make = (options) => {
+    const b = { seen: [], said: [], connects: 0 };
+    b.link = new CompanionLink(options, { state: (name, why) => b.seen.push(why ? `${name} ${why}` : name), welcome: (w) => b.seen.push(w.token), message() {} });
+    b.link.connect = () => { b.connects++; };
+    b.link.start();
+    b.take = (text) => b.link.take(text, 'the proof', (t) => b.said.push(t));
+    return b;
+  };
+  // With a code: whatever a stranger says, it hears nothing, and "come in" counts for nothing
+  let b = make({ code: 'the code' });
+  b.take('wait');
+  b.take('ok\nid\ntoken\neverything');
+  assert.deepEqual([b.seen, b.said, b.link.open], [[], [], false]);
+  b.take('app\nanother proof');
+  assert.deepEqual([b.seen, b.said], [['refused code'], []]);
+  b = make({ code: 'the code' });
+  b.take('app\nthe proof');
+  assert.deepEqual(b.said, ['secret\nthe code']);
+  b.take('app\nthe proof'); // said once
+  assert.equal(b.said.length, 1);
+  b.take('ok\nid\ntok\nlook');
+  assert.deepEqual(b.seen, ['tok', 'open']);
+
+  // Known: a stranger gets no token, and the device goes on looking for its app; a "no" of anybody forgets nothing
+  b = make({ token: 'tok', id: 'id' });
+  b.take('app\nanother proof');
+  assert.deepEqual([b.seen, b.said], [['lost'], []]);
+  b.link.end();
+  b = make({ token: 'tok', id: 'id' });
+  b.take('no\ntoken');
+  assert.deepEqual(b.seen, ['refused token']);
+  b = make({ token: 'tok', id: 'id' });
+  b.take('app\nthe proof');
+  assert.deepEqual(b.said, ['secret\ntok']);
+  b.take('no\ntoken');
+  assert.deepEqual(b.seen, ['refused forgotten']);
+
+  // Scanned again it comes in as the device it is; not known any more, it asks with the new code
+  b = make({ token: 'tok', id: 'id', code: 'the code' });
+  b.take('no\ntoken');
+  assert.deepEqual([b.seen, b.connects], [[], 2]);
+  b.take('app\nthe proof');
+  assert.deepEqual(b.said, ['secret\nthe code']);
 });
 
 test('the link of the QR code', () => {
@@ -52,6 +115,11 @@ test('the answers of the app, and what is tried again', (t) => {
   let connects = 0;
   link.connect = () => { connects++; };
   link.start();
+  const comes = (rights) => {
+    link.take('app\nx', 'x', () => {});
+    link.take(`ok\nid1\ntok\n${rights}`);
+  };
+  link.take('app\nx', 'x', () => {});
   link.take('wait');
   link.take('ok\nid1\ntok\nstream');
   link.take('{"a":1}');
@@ -70,10 +138,10 @@ test('the answers of the app, and what is tried again', (t) => {
   t.mock.timers.tick(60000);
   assert.equal(connects, 3);
   // Forgotten at the app: the end
-  link.take('ok\nid1\ntok\nlook');
+  comes('look');
   seen.length = 0;
   link.take('no\ntoken');
-  assert.deepEqual(seen, ['refused token']);
+  assert.deepEqual(seen, ['refused forgotten']);
   t.mock.timers.tick(60000);
   assert.equal(connects, 3);
   // A new device whose code does not count has nothing to try again with

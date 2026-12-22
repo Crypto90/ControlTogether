@@ -21,12 +21,20 @@
  *     0     1 = the message begins here, 2 = it ends here (3 = both)
  *     1..   the text's bytes
  *
- * The first one from the page has lines: "hello", kCompanionVersion, "token" or "code", that token
- * or code, the device's name, its kind ("phone", "tablet", "computer"). The answers: "wait" (somebody
- * has to allow it here), "no" and why ("version", "code", "token", "denied", "full"), or "ok", its
- * id, its token, its rights. After "ok" the text is the app's (JSON, docs/companion.md).
+ * The texts have lines. Whoever ever saw a QR code has the room's key and could answer a device in the
+ * app's place, so the app shows first that it is the one, and only then gets the code or the token:
+ *
+ *   page  "hello", kCompanionVersion, "token" or "code", the device's id ("" with a code), a random text,
+ *         the device's name, its kind ("phone", "tablet", "computer")
+ *   app   "app", CompanionProof(): it knows this code, or this device, and nobody sits in between
+ *   page  "secret", the token or the code
+ *   app   "wait" (somebody has to allow it here), or "ok", its id, its token, its rights
+ *
+ * Instead of any of the app's: "no" and why ("version", "code", "token", "denied", "full"). After "ok" the
+ * text is the app's (JSON, docs/companion.md).
  */
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -69,6 +77,13 @@ struct CompanionDevice
 
 std::string CompanionTokenMark(const std::string &token);
 
+/**
+ * What only the app behind this very connection can say. `known` is the code, or the mark of the device's
+ * token; the two certificates are the connection's: somebody in between has others on each side.
+ */
+std::string CompanionProof(const std::string &known, const std::string &random, const std::array<uint8_t, kWebFingerprintSize> &app,
+	const std::array<uint8_t, kWebFingerprintSize> &device);
+
 struct CompanionConfig
 {
 	Secret secret{};
@@ -87,7 +102,7 @@ struct CompanionCallbacks
 {
 	/** A device with a right code waits for Allow() or Deny(). */
 	std::function<void(uint64_t peer, const std::string &name, const std::string &kind)> on_ask;
-	/** It is in. */
+	/** It is in. Whoever handles this later asks Who() again: by then it may be forgotten, or gone. */
 	std::function<void(uint64_t peer, const CompanionDevice &device)> on_open;
 	std::function<void(uint64_t peer, const std::string &text)> on_message;
 	/** It is gone, also one that only waited. */
@@ -119,6 +134,8 @@ class Companion
 		bool Send(uint64_t peer, const std::string &text);
 		/** Bytes on their way to it: the next state can wait while there are many. */
 		size_t Waiting(uint64_t peer);
+		/** The device of this connection as it is now; false if none is in there (any more). */
+		bool Who(uint64_t peer, CompanionDevice &device);
 
 		std::vector<CompanionDevice> Devices();
 		void SetRights(const std::string &id, CompanionRights rights);
@@ -131,27 +148,31 @@ class Companion
 	private:
 		struct Peer
 		{
-			enum class Stage { New, Asking, In, Refused };
+			enum class Stage { New, Named, Asking, In, Refused };
 			Stage stage = Stage::New;
 			uint64_t since = 0;
 			std::string in;
 			bool in_message = false;
+			bool by_token = false;
 			std::string name;
 			std::string kind;
-			std::string id; // of the device, once it is in
+			std::string id; // of the device: what it said, and what it is once it is in
 		};
 
 		void OnNotes(const std::vector<std::string> &texts);
 		void OnAnswers();
-		/** Connections that never said who they are, or were told no, and stay. */
+		/** Connections that never said who they are, or were told no, and stay; and who waits longer for a word than a code lives. */
 		void Sweep();
 		void OnMessage(uint64_t peer, const uint8_t *data, size_t size);
 		void OnText(uint64_t peer, const std::string &text);
 		void OnHello(uint64_t peer, const std::string &text);
+		void OnSecret(uint64_t peer, const std::string &text);
 		void OnClosed(uint64_t peer);
 		void Refuse(uint64_t peer, const char *why);
 		bool SendPieces(uint64_t peer, const std::string &text);
-		void LetIn(uint64_t peer, const CompanionDevice &device, const std::string &token);
+		void LetIn(uint64_t peer, const std::string &id, const std::string &token);
+		/** How many are in, with the mutex. */
+		size_t In() const;
 		uint64_t Now() const;
 
 		const CompanionConfig config;

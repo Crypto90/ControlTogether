@@ -28,16 +28,21 @@ whoever joined in a web browser: then the page of the session is "the app" for i
 - **It has a room and a key of its own there.** No invite carries it, and no guest can find it. It counts as no session.
 - **The QR code works once, for ten minutes, and while it is on the screen.** Somebody who photographed it, or saw it in a
   stream, gets nothing with it afterwards: the code in it is used up.
-- **Nobody gets in without a word at the app**, not even with a right code.
+- **Nobody gets in without a word at the app**, not even with a right code. The answer counts only for the device the
+  question was about, and a second click right after it for nobody.
 - **Each device has a token of its own**, kept in that browser; the app keeps only a fingerprint of it, so its settings
   file lets nobody in. *Forget* ends it at once.
+- **The app shows first that it is the app.** An old picture of a QR code still has the room's key, and with it somebody
+  could answer a device in the app's place. So the device tells its code or its token only to an app that has shown that
+  it knows it, over this very connection (`CompanionProof`): whoever sits in between has other certificates, and hears
+  nothing. All the key is good for is to be in the way.
 - **The app decides, not the page.** Every press goes through the device's rights in the app; a page that was changed can
   do no more than its device may.
 
 ## The messages
 
-`coplay/include/coplay/companion.h` has the first words (`hello`, `wait`, `ok`, `no`) and how a message goes in pieces.
-After `ok` everything is JSON, one object a message.
+`coplay/include/coplay/companion.h` has the first words (`hello`, `app`, `secret`, `wait`, `ok`, `no`) and how a message
+goes in pieces. After `ok` everything is JSON, one object a message.
 
 **From the app**
 
@@ -60,7 +65,7 @@ After `ok` everything is JSON, one object a message.
 | --- | --- |
 | `app` | The app's name, version and device, `can`: every action that is possible now *and* allowed to this device, and its `rights` (1 to 3) |
 | `session` | Host, guest or alone; title, game, one's own microphone and webcam |
-| `live` | On air or not, since when, viewers, the scenes and which one is up, the places and their state |
+| `live` | On air or not, since when, viewers, the scenes and which one is up, the places and their state. `ready` false: somebody who does not stream (yet), for whom the page puts it last |
 | `room` | Who is here, whose turn it is, who waits at the door, how everybody plays, the invite (only with all rights) |
 | `roomchat`, `chat` | The room's chat; the viewers' chat (its messages come as `chat` messages) |
 | `queue` | The viewer queue, for whoever runs it |

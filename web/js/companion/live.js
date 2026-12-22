@@ -19,6 +19,12 @@ export function sign(platform, size = 26) {
   return i;
 }
 
+/** This player streams, or has all it takes: the desktop app lists its places also without a key, for the scenes in OBS. */
+export function streams(app) {
+  const l = app.get('live');
+  return !!l && l.ready !== false;
+}
+
 /** One picture of the stream: what is on it now, and which one it is. */
 function shot(words, cls) {
   const root = el('div', `c-shot ${cls}`);
@@ -177,8 +183,11 @@ export const live = {
         wide.root.classList.toggle('on', !!l.on);
         wide.set(app.get('shot.wide'));
         upright.set(app.get('shot.upright'));
-        upright.root.hidden = !l.upright;
-        wide.root.hidden = l.wide === false;
+        // On a phone there is no preview before it goes out: no empty box then
+        upright.root.hidden = !l.upright || (!l.on && !app.get('shot.upright'));
+        wide.root.hidden = l.wide === false || (!l.on && !app.get('shot.wide'));
+        shots.hidden = upright.root.hidden && wide.root.hidden;
+        all.root.hidden = !l.on && !app.can('scene');
         shots.classList.toggle('both', !upright.root.hidden && !wide.root.hidden);
         say(all.sub, l.upright && l.wide !== false ? 'Wide and upright switch together' : '');
         tiles.draw();

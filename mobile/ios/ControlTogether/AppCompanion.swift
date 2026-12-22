@@ -38,9 +38,12 @@ final class AppCompanion: ObservableObject {
 
     /// Settings › Companion while it is on the screen: it asks the question itself.
     private weak var page: CompanionWeb?
-    /// Who opened the code and waits for a word: name and kind.
-    private var asking: (name: String, kind: String)?
-    private var askShown = ""
+    /// Who opened the code and waits for a word; `another`: the question before was about another device, a moment ago.
+    private struct Asking: Equatable {
+        var peer = "", name = "", kind = "", another = false
+    }
+    private var asking: Asking?
+    private var askShown: Asking?
 
     private var seen = Set<String>()
     private var live: [String: Any] = [:]
@@ -164,7 +167,9 @@ final class AppCompanion: ObservableObject {
         guard let o = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return }
         stateJson = text
         page?.state(text)
-        asking = (o["asking"] as? [String: Any]).map { ($0["name"] as? String ?? "", $0["kind"] as? String ?? "") }
+        asking = (o["asking"] as? [String: Any]).map {
+            Asking(peer: $0["peer"] as? String ?? "", name: $0["name"] as? String ?? "", kind: $0["kind"] as? String ?? "", another: $0["another"] as? Bool ?? false)
+        }
         ask()
         let now = (o["here"] as? NSNumber)?.intValue ?? 0
         if (now > 0) != (here > 0) { watch(now > 0) }
@@ -177,16 +182,16 @@ final class AppCompanion: ObservableObject {
      */
     private func ask() {
         guard let a = asking, page == nil else {
-            if !askShown.isEmpty { DialogCenter.shared.hide("companion.ask") }
-            askShown = ""
+            if askShown != nil { DialogCenter.shared.hide("companion.ask") }
+            askShown = nil
             return
         }
-        let key = a.name + "\n" + a.kind
-        if askShown == key { return }
-        askShown = key
+        if askShown == a { return }
+        askShown = a
         let who = a.kind == "phone" ? "A phone" : a.kind == "tablet" ? "A tablet" : "A computer"
-        let allow: (Int) -> Void = { [weak self] rights in self?.say(["do": "allow", "rights": rights]) }
-        var spec = DialogSpec(title: "“\(a.name)” wants to be a companion", text: "\(who) opened the code from this screen. What may it do?")
+        let allow: (Int) -> Void = { [weak self] rights in self?.say(["do": "allow", "peer": a.peer, "rights": rights]) }
+        var spec = DialogSpec(title: "“\(a.name)” wants to be a companion\(a.another ? " too" : "")",
+                              text: "\(a.another ? "Another device. " : "")\(who) opened the code from this screen. What may it do?")
         spec.icon = a.kind == "phone" || a.kind == "tablet" ? a.kind : "monitor"
         spec.kicker = "Companion"
         spec.secondary = "Not at all"
@@ -337,7 +342,8 @@ final class AppCompanion: ObservableObject {
 
     private func deviceName() -> String {
         let name = (model?.name ?? "").trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? UIDevice.current.model : "\(name)’s \(kind)"
+        // Until somebody chose one, a player has the device's own name (AppModel.name)
+        return name.isEmpty || name == UIDevice.current.name ? UIDevice.current.name : "\(name)’s \(kind)"
     }
 
     private func playsOn(_ host: HostShare?, _ console: ConsoleSession?) -> String {
@@ -366,9 +372,15 @@ final class AppCompanion: ObservableObject {
         return s
     }
 
+    /// On air, or with all it takes: a place without its key is there from the start, for everybody.
+    private var streams: Bool {
+        let stream = LiveStream.shared
+        return stream.canGoLive && (stream.live || stream.places.contains { stream.missing($0).isEmpty })
+    }
+
     private func livePart() -> [String: Any]? {
         let stream = LiveStream.shared
-        guard stream.canGoLive, !stream.places.isEmpty else { return nil }
+        guard streams else { return nil }
         let scenes = live["scenes"] as? [String: Any]
         let viewers = (scenes?["viewers"] as? NSNumber)?.intValue ?? -1
         let upright = stream.places.contains { $0.on && $0.shape == .upright }
@@ -425,7 +437,8 @@ final class AppCompanion: ObservableObject {
         func level(_ id: String, _ name: String, _ value: Int) -> [String: Any] { ["id": id, "name": name, "value": value] }
         var out = [level("game", "Game", s.gameVolume)]
         if room { out += [level("voices", "Friends’ voices", s.voiceVolume), level("music", "Music in the room", s.musicVolume)] }
-        if LiveStream.shared.canGoLive { out.append(level("alerts", "Alerts", (LiveSettings.get("alerts/sound_volume") as? NSNumber)?.intValue ?? 100)) }
+        // As the page has it until somebody chose (web/js/live/alerts.js)
+        if streams { out.append(level("alerts", "Alerts", (LiveSettings.get("alerts/sound_volume") as? NSNumber)?.intValue ?? 80)) }
         return out
     }
 
@@ -478,8 +491,7 @@ final class AppCompanion: ObservableObject {
         if guest != nil || console != nil { can.append("stats") }
         // A guest's is the host's console, where the host lets them
         if guest?.room?.me?.maySleep == true { can.append("end-sleep") } else if let console, console.console, !model.roomAsleep { can.append("end-sleep") }
-        let stream = LiveStream.shared
-        if stream.canGoLive && !stream.places.isEmpty { can += ["place", "live-start", "live-stop"] }
+        if streams { can += ["place", "live-start", "live-stop"] }
         can += liveCan.filter { !can.contains($0) }
         if let r = guest?.room { if r.asleep && r.me?.mayWake == true { can.append("wake") } } else if host != nil && model.roomAsleep { can.append("wake") }
         guard guest != nil || host != nil else { return can }
@@ -563,10 +575,15 @@ final class AppCompanion: ObservableObject {
         }
     }
 
+    /// A number a device said, in the range the core's calls take: Int32(_:) ends the app with a larger one.
+    private static func number(_ value: Any?) -> Int? {
+        (value as? NSNumber).map { max(-1_000_000_000, min(1_000_000_000, $0.intValue)) }
+    }
+
     /// What went wrong, "" for nothing.
     private func act(_ what: String, _ with: [String: Any]) -> String {
         guard let model else { return Self.noSession }
-        func number(_ key: String, _ or: Int = 0) -> Int { (with[key] as? NSNumber)?.intValue ?? or }
+        func number(_ key: String, _ or: Int = 0) -> Int { Self.number(with[key]) ?? or }
         let id = with["id"] as? String ?? ""
         let on = with["on"] as? Bool ?? false
         let settings = model.settings
@@ -683,7 +700,7 @@ final class AppCompanion: ObservableObject {
     private func room(_ host: HostShare, _ what: String, _ with: [String: Any], _ slot: Int, _ on: Bool) -> String {
         let friend = host.players.contains { $0.slot == slot && !$0.host }
         func flag(_ key: String) -> Bool { with[key] as? Bool ?? false }
-        func number(_ key: String) -> Int { (with[key] as? NSNumber)?.intValue ?? 0 }
+        func number(_ key: String) -> Int { Self.number(with[key]) ?? 0 }
         switch what {
         case "lock": host.lock(flag("locked"))
         case "join-policy":
@@ -745,11 +762,30 @@ private struct CompanionAskChoices: View {
     let allow: (Int) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SmEntry(text: "Everything", detail: "As if you sat here", id: "companion.3") { allow(3) }
-            SmEntry(text: "Stream and chat", detail: "Scenes, chat, alerts, queue", id: "companion.2") { allow(2) }
-            SmEntry(text: "Only look", detail: "Chat and numbers", id: "companion.1") { allow(1) }
+        VStack(spacing: 8) {
+            answer("Everything", "As if you sat here", 3)
+            answer("Stream and chat", "Scenes, chat, alerts, queue", 2)
+            answer("Only look", "Chat and numbers", 1)
         }
+    }
+
+    /// A card one can see is there to be pressed.
+    private func answer(_ title: String, _ line: String, _ rights: Int) -> some View {
+        let most = rights == 3
+        let shape = RoundedRectangle(cornerRadius: 14)
+        return Button { allow(rights) } label: {
+            VStack(spacing: 1) {
+                Text(title).font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
+                Text(line).font(Ct.font(12)).foregroundColor(most ? Color(hex: 0xDDD0FF) : Ct.textSoft).multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(shape.fill(most ? Ct.buttonFrom : Color.white.opacity(0.07)))
+            .overlay(shape.stroke(Ct.lineStrong, lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(SmPress())
+        .padFocus("companion.\(rights)", layer: 8, radius: 14) { allow(rights) } // DialogHost's
     }
 }
 

@@ -67,7 +67,7 @@ export class Store {
 const KEPT = 'ct-companion';
 
 /**
- * The apps this browser is let in at: {key, meet, stun, token, app}, the last used first. The token is as good as the
+ * The apps this browser is let in at: {key, meet, stun, id, token, app}, the last used first. The token is as good as the
  * app's "yes": it stays here, in this browser's own storage, and "Forget" at the app ends it.
  */
 export class KnownApps {
@@ -75,7 +75,7 @@ export class KnownApps {
     this.storage = storage;
     try {
       const list = JSON.parse(storage.getItem(KEPT) || '[]');
-      this.list = Array.isArray(list) ? list.filter((a) => a && typeof a.key === 'string' && typeof a.token === 'string') : [];
+      this.list = Array.isArray(list) ? list.filter((a) => a && [a.key, a.id, a.token].every((v) => v && typeof v === 'string')) : [];
     } catch {
       this.list = [];
     }
@@ -93,10 +93,10 @@ export class KnownApps {
   }
 
   /** Was let in: remembered, and the first from now on. */
-  keep({ secret, meetUrl, stun, token, app }) {
+  keep({ secret, meetUrl, stun, id, token, app }) {
     const key = base64UrlEncode(secret);
     const before = this.list.find((a) => a.key === key);
-    this.list = [{ key, meet: meetUrl, stun, token, app: app || (before && before.app) || '' }, ...this.list.filter((a) => a.key !== key)];
+    this.list = [{ key, meet: meetUrl, stun, id, token, app: app || (before && before.app) || '' }, ...this.list.filter((a) => a.key !== key)];
     this.save();
   }
 
@@ -107,7 +107,7 @@ export class KnownApps {
 
   /** What CompanionLink wants of a kept one. */
   static options(kept) {
-    return { secret: base64UrlDecode(kept.key), meetUrl: kept.meet, stun: kept.stun, token: kept.token, code: '' };
+    return { secret: base64UrlDecode(kept.key), meetUrl: kept.meet, stun: kept.stun, id: kept.id, token: kept.token, code: '' };
   }
 }
 

@@ -41,7 +41,8 @@ export class ReachError extends Error {
  * @param {function} way.lost the connection ended after it had been there
  * @param {function} [way.status] (text) how far it is
  * @param {AbortSignal} way.signal
- * @returns {Promise<{pc: RTCPeerConnection, dc: RTCDataChannel}>} with the channel open
+ * @returns {Promise<{pc: RTCPeerConnection, dc: RTCDataChannel, own: Uint8Array, other: Uint8Array}>} with the channel
+ *   open; own and other: the fingerprints of the two certificates it was made with, this browser's and the app's
  * @throws {ReachError}
  */
 export async function reach(way) {
@@ -103,6 +104,7 @@ export async function reach(way) {
   let answeredMs = 0;
   let hostProtocol = 0;
   let remoteSet = false;
+  let other = null;
   const added = new Set();
   let meetProblem = '';
   let meetFailures = 0;
@@ -138,6 +140,7 @@ export async function reach(way) {
         if (!answer) continue;
         if (!remoteSet) {
           remoteSet = true;
+          other = answers.fingerprint;
           answered = true;
           answeredMs = nowMs();
           status('Host found, connecting…');
@@ -163,5 +166,5 @@ export async function reach(way) {
 
   // The note has done its work
   meet.visit(way.meetUrl, room, peerId, '', way.signal).catch(() => {});
-  return { pc, dc };
+  return { pc, dc, own: mine.fingerprint, other };
 }

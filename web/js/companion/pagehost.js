@@ -56,7 +56,13 @@ export class PageCompanion {
     // The question while its window is closed: over the game, until it is answered
     this.question = el('dialog', 'dialog companion-ask');
     // Left without an answer (Escape): that is a no
-    this.question.addEventListener('close', () => { if (this.asked) this.say({ do: 'allow', rights: 0 }); });
+    this.question.addEventListener('close', () => {
+      if (!this.asked) return;
+      const { peer } = JSON.parse(this.asked);
+      this.asked = '';
+      this.say({ do: 'allow', peer, rights: 0 });
+      this.draw(); // it was no answer yet: a second press meant for the question before
+    });
     document.body.append(this.question);
     document.addEventListener('visibilitychange', () => this.seenOrNot());
     window.addEventListener('pagehide', () => this.letGo());

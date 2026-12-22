@@ -381,15 +381,15 @@ BackendBase {
         property bool supported: true
         property string problem: ""
         property string link: "https://play.controltogether.com/companion/#an-example"
-        property var asking: Qt.application.arguments.includes("companion=ask") ? ({ peer: 1, name: "Nova’s phone", kind: "phone" }) : ({})
+        property var asking: Qt.application.arguments.includes("companion=ask") ? ({ peer: "1", name: "Nova’s phone", kind: "phone", another: false }) : ({})
         property int here: 1
         property var devices: [
             { id: "a", name: "Alex’s tablet", kind: "tablet", rights: 3, here: true },
             { id: "b", name: "Old phone", kind: "phone", rights: 2, here: false }
         ]
         function pairing(on) { }
-        function allow(rights) { asking = ({}); }
-        function deny() { asking = ({}); }
+        function allow(peer, rights) { asking = ({}); }
+        function deny(peer) { asking = ({}); }
         function setRights(id, rights) { }
         function rename(id, name) { }
         function forget(id) { }

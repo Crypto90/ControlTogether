@@ -8,6 +8,8 @@
 #include "ctcompanion_internal.h"
 #include "ctjson.h"
 
+#include <coplay/companion.h>
+
 #include <chrono>
 #include <cstdio>
 #include <map>
@@ -55,6 +57,8 @@ class Gateway : public coplay::WebGateway
 {
 	public:
 		explicit Gateway(std::shared_ptr<Air> air) : air(std::move(air)) {}
+		void Stop() override {}
+		std::array<uint8_t, coplay::kWebFingerprintSize> PeerFingerprint(uint64_t) override { return {}; }
 		void Offer(const coplay::WebOffer &) override {}
 		coplay::WebAnswers Answers() override { return {}; }
 		bool Send(uint64_t peer, const uint8_t *data, size_t size) override
@@ -169,11 +173,45 @@ struct App
 		const std::string piece = "\x03" + text;
 		Way().on_message(peer, reinterpret_cast<const uint8_t *>(piece.data()), piece.size());
 	}
+	/** The way in, with the first known device's id for a token; the app shows that it is the one before it gets the secret. */
 	void Hello(uint64_t peer, const std::string &how, const std::string &with, const std::string &name = "Tablet")
 	{
+		const bool token = how == "token";
 		Way().on_open(peer);
-		Say(peer, "hello\n1\n" + how + "\n" + with + "\n" + name + "\ntablet");
+		Say(peer, "hello\n1\n" + how + "\n" + (token ? Id(0) : "") + "\n0123456789abcdef\n" + name + "\ntablet");
+		const std::vector<std::string> got = Got(peer);
+		if(got == std::vector<std::string> { "app\n" + coplay::CompanionProof(token ? coplay::CompanionTokenMark(with) : with, "0123456789abcdef", {}, {}) })
+			Say(peer, "secret\n" + with);
+		else
+		{
+			std::lock_guard<std::mutex> lock(air->mutex);
+			for(const std::string &text : got)
+			{
+				if(text.rfind("app\n", 0) != 0) // it knows another secret: a page says no more then
+					air->got[peer].push_back(text);
+			}
+		}
 		Wait();
+	}
+	std::string Asks()
+	{
+		const Json s = State();
+		const Json *a = s.Get("asking"), *peer = a ? a->Get("peer") : nullptr;
+		return peer ? peer->s : "";
+	}
+	/** The answer to the question there is: once it is not taken for a second press on the one before. */
+	void Answer(int rights, bool page = false)
+	{
+		const std::string peer = Asks();
+		CHECK(!peer.empty());
+		for(int i = 0; i < 100 && Asks() == peer; i++)
+		{
+			if(page)
+				ct_companion_page(c, (R"({"do":"allow","peer":")" + peer + R"(","rights":)" + std::to_string(rights) + "}").c_str());
+			else
+				ct_companion_allow(c, peer.c_str(), rights);
+			Wait();
+		}
 	}
 	std::vector<std::string> Got(uint64_t peer)
 	{
@@ -201,8 +239,7 @@ struct App
 		ct_companion_pairing(c, 1);
 		Wait();
 		Hello(peer, "code", Code());
-		ct_companion_allow(c, rights);
-		Wait();
+		Answer(rights);
 		const std::vector<std::string> got = Got(peer);
 		CHECK(got.size() >= 2 && got[0] == "wait" && got[1].rfind("ok\n", 0) == 0);
 		ct_companion_pairing(c, 0);
@@ -227,14 +264,13 @@ static void Pairs()
 	CHECK(a.Of("qr").rfind("\"<svg ", 0) == 0 && a.Of("qr").find("</svg>\"") != std::string::npos);
 	const std::string first = a.Code();
 	a.Hello(1, "code", first, "Mika's tablet");
-	CHECK(a.Of("asking") == R"({"name":"Mika's tablet","kind":"tablet"})");
+	CHECK(a.Of("asking") == R"({"peer":"1","name":"Mika's tablet","kind":"tablet","another":false})");
 	// The picture on the screen has a fresh code at once: the first one is used up
 	CHECK(!a.Code().empty() && a.Code() != first);
-	ct_companion_allow(a.c, 0);
-	Wait();
+	a.Answer(0);
 	CHECK(a.Of("asking") == "null" && a.Got(1) == (std::vector<std::string> { "wait", "no\ndenied" }));
 	a.Hello(2, "code", first);
-	CHECK(a.Got(2) == std::vector<std::string> { "no\ncode" });
+	CHECK(a.Got(2).empty() && a.Of("asking") == "null"); // the app has another code by now: it cannot show that it knows this one
 
 	const std::string token = a.Pair(3, CT_COMPANION_STREAM);
 	CHECK(a.Of("here") == "1" && Text(a.Device(0).Get("rights")) == "2" && Text(a.Device(0).Get("here")) == "true");
@@ -276,7 +312,7 @@ static void Pairs()
 	page(R"({"do":"pairing","on":true})");
 	CHECK(a.Of("on") == "true" && a.Of("link") != "\"\"");
 	a.Hello(7, "code", a.Code());
-	page(R"({"do":"allow","rights":1})");
+	a.Answer(1, true);
 	CHECK(a.Of("here") == "1" && Text(a.Device(0).Get("rights")) == "1");
 	page(R"({"do":"rights","id":")" + a.Id(0) + R"(","rights":3})");
 	page(R"({"do":"rename","id":")" + a.Id(0) + R"(","name":"Couch"})");
@@ -292,7 +328,7 @@ static void Pairs()
 	a.Hello(8, "code", a.Code());
 	page(R"({"do":"pairing","on":false})");
 	CHECK(a.Of("asking") != "null");
-	page(R"({"do":"allow","rights":2})");
+	a.Answer(2, true);
 	CHECK(a.Of("here") == "1" && a.Started() == run && a.Got(8)[1].rfind("ok\n", 0) == 0);
 	page(R"({"do":"forget","id":")" + a.Id(0) + R"("})");
 	CHECK(a.Got(8).back() == "no\ntoken");
@@ -300,7 +336,7 @@ static void Pairs()
 	CHECK(a.Started() == run); // it was still open
 	a.Hello(9, "code", a.Code());
 	page(R"({"do":"pairing","on":false})");
-	page(R"({"do":"allow","rights":0})");
+	a.Answer(0, true);
 	CHECK(a.Got(9) == (std::vector<std::string> { "wait", "no\ndenied" }));
 	std::this_thread::sleep_for(std::chrono::milliseconds(1700));
 	page(R"({"do":"pairing","on":true})");
@@ -312,6 +348,34 @@ static void Pairs()
 	ct_companion_pairing(a.c, 1);
 	Wait();
 	CHECK(a.Of("problem") == "\"meet\"" && a.Of("link") == "\"\"");
+}
+
+static void Questions()
+{
+	App a;
+	a.Start();
+	ct_companion_pairing(a.c, 1);
+	Wait();
+	a.Hello(1, "code", a.Code(), "iPhone");
+	a.Hello(2, "code", a.Code(), "iPhone"); // somebody else who saw the code
+	CHECK(a.Asks() == "1");
+	ct_companion_allow(a.c, "2", 3); // not the one who is asked about
+	Wait();
+	CHECK(a.Asks() == "1" && a.Of("here") == "0");
+	// A double press: the second one stands on the button that is about the next one by then
+	ct_companion_allow(a.c, "1", 3);
+	ct_companion_allow(a.c, "1", 3);
+	ct_companion_allow(a.c, "2", 3);
+	Wait();
+	CHECK(a.Of("here") == "1" && a.Of("asking") == R"({"peer":"2","name":"iPhone","kind":"tablet","another":true})");
+	a.Answer(0);
+	CHECK(a.Of("here") == "1" && a.Of("asking") == "null");
+	// It goes away while it is asked about
+	a.Hello(3, "code", a.Code());
+	CHECK(a.Asks() == "3");
+	a.Way().on_closed(3);
+	Wait();
+	CHECK(a.Of("asking") == "null");
 }
 
 static void Tells()
@@ -474,6 +538,7 @@ static void States()
 int main()
 {
 	Pairs();
+	Questions();
 	Tells();
 	Presses();
 	States();

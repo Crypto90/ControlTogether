@@ -30,6 +30,8 @@ class Gateway : public coplay::WebGateway
 {
 	public:
 		explicit Gateway(std::shared_ptr<Air> air) : air(std::move(air)) {}
+		void Stop() override {}
+		std::array<uint8_t, coplay::kWebFingerprintSize> PeerFingerprint(uint64_t) override { return {}; }
 		void Offer(const coplay::WebOffer &) override {}
 		coplay::WebAnswers Answers() override { return {}; }
 		bool Send(uint64_t peer, const uint8_t *data, size_t size) override
@@ -131,11 +133,42 @@ struct Bench
 		piece += text;
 		air->callbacks.on_message(peer, reinterpret_cast<const uint8_t *>(piece.constData()), static_cast<size_t>(piece.size()));
 	}
+	/** The way in, with the first known device's id for a token; the app shows that it is the one before it gets the secret. */
 	void Hello(uint64_t peer, const QByteArray &how, const QByteArray &with, const QByteArray &name = "Tablet")
 	{
+		const bool token = how == "token" && !host->devices().isEmpty();
 		air->callbacks.on_open(peer);
-		Say(peer, "hello\n1\n" + how + "\n" + with + "\n" + name + "\ntablet");
+		Say(peer, "hello\n1\n" + how + "\n" + (token ? host->devices().first().toMap().value(QStringLiteral("id")).toByteArray() : QByteArray())
+			+ "\n0123456789abcdef\n" + name + "\ntablet");
+		const std::string secret = with.toStdString();
+		std::vector<std::string> got = Got(peer);
+		if(got == std::vector<std::string> { "app\n" + coplay::CompanionProof(token ? coplay::CompanionTokenMark(secret) : secret, "0123456789abcdef", {}, {}) })
+			Say(peer, "secret\n" + with);
+		else
+		{
+			std::lock_guard<std::mutex> lock(air->mutex);
+			for(const std::string &text : got)
+			{
+				if(text.rfind("app\n", 0) != 0) // it knows another secret: a page says no more then
+					air->got[peer].push_back(text);
+			}
+		}
 		Wait(20);
+	}
+	/** The answer to the question there is, 0 is no: once it is not taken for a second click on the one before. */
+	void Answer(int rights)
+	{
+		const QString peer = host->asking().value(QStringLiteral("peer")).toString();
+		CHECK(!peer.isEmpty());
+		for(int i = 0; i < 100 && host->asking().value(QStringLiteral("peer")).toString() == peer; i++)
+		{
+			if(rights)
+				host->allow(peer, rights);
+			else
+				host->deny(peer);
+			if(host->asking().value(QStringLiteral("peer")).toString() == peer)
+				Wait(20);
+		}
 	}
 	QByteArray Code() const
 	{
@@ -166,7 +199,7 @@ struct Bench
 	{
 		host->pairing(true);
 		Hello(peer, "code", Code());
-		host->allow(rights);
+		Answer(rights);
 		const std::vector<std::string> got = Got(peer);
 		CHECK(got.size() == 2 && got[0] == "wait");
 		const QList<QByteArray> lines = QByteArray::fromStdString(got.empty() ? std::string() : got.back()).split('\n');
@@ -192,10 +225,10 @@ static void Pairs()
 	CHECK(b.host->asking().value(QStringLiteral("kind")).toString() == QLatin1String("tablet"));
 	// The picture on the screen has a fresh code at once: the first one is used up
 	CHECK(b.Code() != first && !b.Code().isEmpty());
-	b.host->deny();
+	b.Answer(0);
 	CHECK(b.host->asking().isEmpty() && b.Got(1) == (std::vector<std::string> { "wait", "no\ndenied" }));
 	b.Hello(2, "code", first);
-	CHECK(b.Got(2) == std::vector<std::string> { "no\ncode" });
+	CHECK(b.Got(2).empty() && b.host->asking().isEmpty()); // the app has another code by now: it cannot show that it knows this one
 
 	const QByteArray token = b.Pair(3, 2);
 	CHECK(b.host->here() == 1 && b.host->devices().size() == 1);
@@ -234,7 +267,7 @@ static void Pairs()
 	b.Hello(7, "code", b.Code());
 	b.host->pairing(false);
 	CHECK(!b.host->asking().isEmpty());
-	b.host->allow(2);
+	b.Answer(2);
 	Bench::Wait(20);
 	CHECK(b.host->here() == 1 && b.started == run);
 	b.Got(7);
@@ -244,7 +277,7 @@ static void Pairs()
 	CHECK(b.started == run); // it was still open
 	b.Hello(8, "code", b.Code());
 	b.host->pairing(false);
-	b.host->deny();
+	b.Answer(0);
 	CHECK(b.Got(8) == (std::vector<std::string> { "wait", "no\ndenied" }));
 	Bench::Wait(1700);
 	b.host->pairing(true);
@@ -257,6 +290,48 @@ static void Pairs()
 	CHECK(!b.host->problem().isEmpty());
 	b.host->pairing(true);
 	CHECK(b.host->link().isEmpty());
+}
+
+static void Questions()
+{
+	std::printf("whom an answer is for\n");
+	Bench b;
+	b.Start();
+	b.host->pairing(true);
+	b.Hello(1, "code", b.Code(), "iPhone");
+	b.Hello(2, "code", b.Code(), "iPhone"); // somebody else who saw the code
+	const QString first = b.host->asking().value(QStringLiteral("peer")).toString();
+	CHECK(first == QLatin1String("1") && !b.host->asking().value(QStringLiteral("another")).toBool());
+	b.host->allow(QStringLiteral("2"), 3); // not the one who is asked about
+	CHECK(b.host->asking().value(QStringLiteral("peer")).toString() == first);
+	b.host->allow(first, 3);
+	const QVariantMap second = b.host->asking();
+	CHECK(second.value(QStringLiteral("peer")).toString() == QLatin1String("2") && second.value(QStringLiteral("another")).toBool());
+	// The second click of a double click, on the button that is about the next one now
+	b.host->allow(first, 3);
+	b.host->allow(QStringLiteral("2"), 3);
+	Bench::Wait(30);
+	CHECK(b.host->here() == 1 && !b.host->asking().isEmpty());
+	b.Answer(0);
+	CHECK(b.host->here() == 1 && b.host->devices().size() == 1);
+	// It goes away while it is asked about
+	b.Hello(3, "code", b.Code());
+	CHECK(b.host->asking().value(QStringLiteral("another")).toBool());
+	b.air->callbacks.on_closed(3);
+	Bench::Wait(20);
+	CHECK(b.host->asking().isEmpty());
+
+	// Forgotten in the moment it comes in: it is not here
+	const QString id = b.host->devices().first().toMap().value(QStringLiteral("id")).toString();
+	const QByteArray token = QByteArray::fromStdString(b.Got(1).at(1)).split('\n').value(2);
+	b.air->callbacks.on_closed(1);
+	Bench::Wait(20);
+	b.air->callbacks.on_open(4);
+	b.Say(4, "hello\n1\ntoken\n" + id.toUtf8() + "\n0123456789abcdef\nTablet\ntablet");
+	b.Say(4, "secret\n" + token);
+	b.host->forget(id);
+	Bench::Wait(20);
+	CHECK(b.host->here() == 0 && b.host->devices().isEmpty());
 }
 
 static void Tells()
@@ -396,6 +471,7 @@ int main(int argc, char **argv)
 {
 	QCoreApplication application(argc, argv);
 	Pairs();
+	Questions();
 	Tells();
 	Presses();
 	Clocks();

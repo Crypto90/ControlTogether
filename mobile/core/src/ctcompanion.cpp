@@ -41,6 +41,10 @@ constexpr double kClockOffMs = 1500;
 constexpr auto kLinkRenew = std::chrono::milliseconds(kCompanionCodeMs - 30000);
 /** So long the room stays open after a last "no", for it to arrive. */
 constexpr auto kLastWord = std::chrono::milliseconds(1500);
+/** The next question comes where the one before stood: a second press meant for that one is no answer to this one. */
+constexpr auto kNext = std::chrono::milliseconds(700);
+/** So long after an answer the next question says that it is about another device. */
+constexpr auto kAnother = std::chrono::minutes(2);
 
 /** The clocks in a part: how many of its units pass in a second. */
 double ClockSpeed(const std::string &key)
@@ -121,6 +125,7 @@ struct ct_companion
 	{
 		uint64_t peer = 0;
 		std::string name, kind;
+		bool another = false; // the question before was about another device, a moment ago
 	};
 	struct Press
 	{
@@ -153,6 +158,7 @@ struct ct_companion
 	Clock::time_point link_at;
 	Clock::time_point end_at {}; // kLastWord runs until then
 	std::vector<Asking> waiting;
+	Clock::time_point asked_at {}; // the last question ended, by its answer or by itself
 	std::map<uint64_t, Peer> peers;
 	/** Counts up with every start: words from a companion that was stopped are not for the next one. */
 	uint64_t run = 0;
@@ -240,7 +246,8 @@ struct ct_companion
 				{ "rights", Num(static_cast<int>(d.rights)) }, { "here", Bool(in) } }));
 		}
 		const std::string now = Text(Obj({ { "on", Bool(on) }, { "problem", Str(Problem()) }, { "link", Str(link) }, { "qr", Str(Drawn()) },
-			{ "asking", waiting.empty() ? Json() : Obj({ { "name", Str(waiting.front().name) }, { "kind", Str(waiting.front().kind) } }) },
+			{ "asking", waiting.empty() ? Json() : Obj({ { "peer", Str(std::to_string(waiting.front().peer)) },
+				{ "name", Str(waiting.front().name) }, { "kind", Str(waiting.front().kind) }, { "another", Bool(waiting.front().another) } }) },
 			{ "here", Num(static_cast<double>(peers.size())) }, { "devices", Arr(std::move(devices)) } }));
 		if(now == state_now)
 			return;
@@ -333,17 +340,21 @@ struct ct_companion
 			CompanionCallbacks callbacks;
 			callbacks.on_ask = [this, here](uint64_t peer, const std::string &name, const std::string &kind) {
 				here([this, peer, name, kind] {
-					waiting.push_back({ peer, name, kind });
+					waiting.push_back({ peer, name, kind, asked_at != Clock::time_point {} && Clock::now() < asked_at + kAnother });
 					// The code was used: a fresh one for the next device
 					if(is_pairing)
 						NewLink();
 				});
 			};
-			callbacks.on_open = [this, here](uint64_t peer, const CompanionDevice &d) {
-				here([this, peer, id = d.id, rights = d.rights] {
+			callbacks.on_open = [this, here](uint64_t peer, const CompanionDevice &) {
+				here([this, peer] {
+					// As it is by now: it may have gone, been forgotten or got other rights on the way here
+					CompanionDevice d;
+					if(!companion->Who(peer, d))
+						return;
 					Peer p;
-					p.id = id;
-					p.rights = rights;
+					p.id = d.id;
+					p.rights = d.rights;
 					peers[peer] = std::move(p);
 					Send(peer);
 				});
@@ -402,12 +413,22 @@ struct ct_companion
 		Apply(); // who still waits for a word gets one: it stays open until then
 	}
 
-	void Allow(int rights)
+	/** A question ended: the next one is about another device. */
+	void NextQuestion()
 	{
-		if(waiting.empty() || !companion)
+		asked_at = Clock::now();
+		if(!waiting.empty())
+			waiting.front().another = true;
+	}
+
+	void Allow(const std::string &peer, int rights)
+	{
+		if(waiting.empty() || !companion || std::to_string(waiting.front().peer) != peer
+			|| (asked_at != Clock::time_point {} && Clock::now() < asked_at + kNext))
 			return;
 		const Asking a = waiting.front();
 		waiting.erase(waiting.begin());
+		NextQuestion();
 		if(rights > 0)
 			companion->Allow(a.peer, static_cast<CompanionRights>(std::min(rights, 3)));
 		else
@@ -469,7 +490,10 @@ struct ct_companion
 		const auto asks = std::find_if(waiting.begin(), waiting.end(), [&](const Asking &a) { return a.peer == peer; });
 		if(asks != waiting.end())
 		{
+			const bool first = asks == waiting.begin();
 			waiting.erase(asks);
+			if(first)
+				NextQuestion();
 			if(!is_pairing)
 				Apply();
 			return;
@@ -733,10 +757,10 @@ void ct_companion_pairing(ct_companion *c, int on)
 		c->Do([c, on] { c->Pairing(on != 0); });
 }
 
-void ct_companion_allow(ct_companion *c, int rights)
+void ct_companion_allow(ct_companion *c, const char *peer, int rights)
 {
-	if(c)
-		c->Do([c, rights] { c->Allow(rights); });
+	if(c && peer)
+		c->Do([c, peer = std::string(peer), rights] { c->Allow(peer, rights); });
 }
 
 void ct_companion_set_rights(ct_companion *c, const char *id, int rights)
@@ -771,7 +795,7 @@ void ct_companion_page(ct_companion *c, const char *json)
 	else if(what == "pairing")
 		ct_companion_pairing(c, is_on);
 	else if(what == "allow")
-		ct_companion_allow(c, may);
+		ct_companion_allow(c, TextOf(m, "peer").c_str(), may);
 	else if(what == "rights")
 		ct_companion_set_rights(c, id.c_str(), may);
 	else if(what == "rename")

@@ -83,8 +83,10 @@ object AppCompanion : CompanionNative.Listener {
     /** What the settings page shows (ct_companion_callbacks.state). */
     var stateJson = "{}"
         private set
-    /** Who opened the code and waits for a word: name and kind, or null. */
-    var asking by mutableStateOf<Pair<String, String>?>(null)
+    /** Who opened the code and waits for a word; `another`: the question before was about another device, a moment ago. */
+    data class Asking(val peer: String, val name: String, val kind: String, val another: Boolean)
+
+    var asking by mutableStateOf<Asking?>(null)
         private set
     /** How many are connected. */
     var here by mutableStateOf(0)
@@ -162,7 +164,7 @@ object AppCompanion : CompanionNative.Listener {
         if (handle != 0L) CompanionNative.page(handle, CompanionNative.utf8(m.toString()))
     }
 
-    fun allow(rights: Int) = say(JSONObject().put("do", "allow").put("rights", rights))
+    fun allow(who: Asking, rights: Int) = say(JSONObject().put("do", "allow").put("peer", who.peer).put("rights", rights))
 
     // ------------------------------------------------------------------ the core's calls
 
@@ -171,7 +173,7 @@ object AppCompanion : CompanionNative.Listener {
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return
         main.post {
             stateJson = text
-            asking = o.optJSONObject("asking")?.let { it.optString("name") to it.optString("kind") }
+            asking = o.optJSONObject("asking")?.let { Asking(it.optString("peer"), it.optString("name"), it.optString("kind"), it.optBoolean("another")) }
             page?.state(text)
             val now = o.optInt("here")
             if ((now > 0) != (here > 0)) watch(now > 0)
@@ -317,7 +319,8 @@ object AppCompanion : CompanionNative.Listener {
 
     private fun deviceName(h: Hooks): String {
         val name = h.name().trim()
-        return if (name.isEmpty()) Build.MODEL else "$name’s ${h.kind}"
+        // Until somebody chose one, a player has the device's own name (MainActivity.defaultName())
+        return if (name.isEmpty() || name == Build.MODEL) Build.MODEL else "$name’s ${h.kind}"
     }
 
     private fun session(h: Hooks, guest: GuestSession?, host: HostShare?, console: ConsoleSession?): JSONObject? {
@@ -347,8 +350,11 @@ object AppCompanion : CompanionNative.Listener {
         else -> host?.setup?.console.orEmpty()
     }
 
+    /** On air, or with all it takes: a place without its key is there from the start, for everybody. */
+    private val streams: Boolean get() = LiveStream.canGoLive && (LiveStream.live || LiveStream.places.any { LiveStream.missing(it).isEmpty() })
+
     private fun livePart(): JSONObject? {
-        if (!LiveStream.canGoLive || LiveStream.places.isEmpty()) return null
+        if (!streams) return null
         val scenes = live.optJSONObject("scenes")
         val viewers = scenes?.optInt("viewers", -1) ?: -1
         val upright = LiveStream.places.any { it.on && it.upright }
@@ -408,7 +414,9 @@ object AppCompanion : CompanionNative.Listener {
         fun level(id: String, name: String, value: Int) = JSONObject().put("id", id).put("name", name).put("value", value)
         val out = JSONArray().put(level("game", "Game", keep.gameVolume))
         if (room) out.put(level("voices", "Friends’ voices", keep.voiceVolume)).put(level("music", "Music in the room", keep.musicVolume))
-        if (LiveStream.canGoLive) out.put(level("alerts", "Alerts", LiveSettings.int(app, "alerts/sound_volume")))
+        // As the page has it until somebody chose (web/js/live/alerts.js)
+        val alerts = if (LiveSettings.get(app, "alerts/sound_volume") == null) 80 else LiveSettings.int(app, "alerts/sound_volume")
+        if (streams) out.put(level("alerts", "Alerts", alerts))
         return out
     }
 
@@ -469,7 +477,7 @@ object AppCompanion : CompanionNative.Listener {
         if (guest != null || console != null) can += "stats"
         // A guest's is the host's console, where the host lets them
         if (guest?.room?.value?.me?.maySleep == true || console?.console == true && !h.asleep()) can += "end-sleep"
-        if (LiveStream.canGoLive && LiveStream.places.isNotEmpty()) can += listOf("place", "live-start", "live-stop")
+        if (streams) can += listOf("place", "live-start", "live-stop")
         for (i in 0 until liveCan.length()) if (liveCan.optString(i) !in can) can += liveCan.optString(i)
         if (mayWake(guest, host)) can += "wake"
         if (guest == null && host == null) return can

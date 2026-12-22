@@ -51,7 +51,7 @@ Rectangle {
 
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("“%1” wants to be a companion").arg(card.asking.name || "")
+                    text: (card.asking.another ? qsTr("“%1” wants to be a companion too") : qsTr("“%1” wants to be a companion")).arg(card.asking.name || "")
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.pixelSize: 16
@@ -61,7 +61,8 @@ Rectangle {
 
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("%1 opened the code from this screen. What may it do?").arg(card.kindWords)
+                    text: (card.asking.another ? qsTr("Another device. %1 opened the code from this screen. What may it do?")
+                                               : qsTr("%1 opened the code from this screen. What may it do?")).arg(card.kindWords)
                     wrapMode: Text.WordWrap
                     font.pixelSize: 13
                     color: C.Theme.textSoft
@@ -73,7 +74,7 @@ Rectangle {
                 kind: "danger"
                 text: qsTr("Not at all")
                 focusPolicy: card.keys ? Qt.StrongFocus : Qt.NoFocus
-                onClicked: Chiaki.companion.deny()
+                onClicked: Chiaki.companion.deny(card.asking.peer)
             }
         }
 
@@ -104,7 +105,7 @@ Rectangle {
                     Accessible.name: modelData.title
                     Accessible.description: modelData.line
                     Keys.onPressed: (event) => C.FocusChain.handle(choice, event)
-                    onClicked: Chiaki.companion.allow(modelData.rights)
+                    onClicked: Chiaki.companion.allow(card.asking.peer, modelData.rights)
 
                     background: Rectangle {
                         radius: 14

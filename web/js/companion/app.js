@@ -8,7 +8,7 @@ import { icon } from '../menu.js';
 import { CompanionLink, parseLink } from './link.js';
 import { KnownApps, Store, deviceOf } from './store.js';
 import { big, reicon, rows, say, sure } from './parts.js';
-import { live } from './live.js';
+import { live, streams } from './live.js';
 import { chat, viewersChat } from './chat.js';
 import { room } from './room.js';
 import { clips, device, look, overlays, queue, sound } from './more.js';
@@ -17,6 +17,8 @@ import { buttons, play } from './play.js';
 /** In the order of the rail; a phone's bar has the first few, the rest behind More. */
 const PAGES = [live, play, chat, room, queue, overlays, look, clips, sound, device, buttons];
 const BAR = ['live', 'play', 'chat', 'room', 'buttons'];
+/** Whoever does not stream (yet) has Live last, and on a phone behind More. */
+const inBar = (app, id) => BAR.includes(id) && (id !== 'live' || streams(app));
 /** A press the app says nothing about for this long did not arrive. */
 const ANSWER_MS = 8000;
 const ROLES = ['', 'only look', 'stream and chat', 'everything'];
@@ -24,6 +26,7 @@ const ROLES = ['', 'only look', 'stream and chat', 'everything'];
 const REFUSED = {
   code: ['This code was used already', 'Every code works once, for ten minutes. Show a new one in the app under Settings › Companion and scan it.'],
   token: ['This device is not known any more', 'It was removed at the app. Scan a new code there under Settings › Companion.'],
+  forgotten: ['This device is not known any more', 'It was removed at the app. Scan a new code there under Settings › Companion.'],
   denied: ['The app said no', 'Whoever sits at the app did not let this device in.'],
   full: ['No more devices', 'Six can be connected at once. Close the companion on another one.'],
   version: ['The app is older than this page', 'Update ControlTogether on the computer, then scan a new code.'],
@@ -86,8 +89,9 @@ export class CompanionApp {
     // The code is good for one device: out of the address, so that neither a bookmark nor a shared link has it
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
     if (link) {
+      // Scanned again it comes in as the device it is; the code is for the case that the app does not know it any more
       const kept = this.known.find(link.secret);
-      this.connect(Object.assign({}, link, { token: link.code ? '' : kept ? kept.token : '', app: kept ? kept.app : '' }));
+      this.connect(Object.assign({}, link, kept ? { id: kept.id, token: kept.token, app: kept.app } : {}));
     } else if (this.known.list.length) {
       this.connect(Object.assign(KnownApps.options(this.known.list[0]), { app: this.known.list[0].app }));
     } else {
@@ -104,20 +108,26 @@ export class CompanionApp {
       state: (name, why) => {
         if (this.link !== link) return;
         this.state = [name, why || ''];
-        if (name === 'refused' && why === 'token') this.known.forget(this.known.find(to.secret) ? this.known.find(to.secret).key : '');
+        if (name === 'refused' && why === 'forgotten') this.forget();
         if (name === 'open') this.awake();
         if (name !== 'open') this.fail('The connection was lost');
         this.changed('app');
       },
-      welcome: ({ token }) => {
+      welcome: ({ id, token }) => {
         this.store.clear(); // everything comes anew
-        this.known.keep({ secret: to.secret, meetUrl: to.meetUrl, stun: to.stun, token, app: to.app });
+        Object.assign(to, { id, token, code: '' });
+        this.known.keep(to);
         this.sees = '';
       },
       message: (text) => this.message(text),
     });
     this.link = link;
     link.start();
+  }
+
+  forget() {
+    const kept = this.known.find(this.to.secret);
+    if (kept) this.known.forget(kept.key);
   }
 
   message(text) {
@@ -287,7 +297,8 @@ export class CompanionApp {
     say(this.lost, 'The connection was lost. It comes back by itself.');
     this.drawTop(app);
 
-    const pages = PAGES.filter((p) => p.shown(this));
+    const last = (p) => (p.id === 'live' && !streams(this) ? 1 : 0);
+    const pages = PAGES.filter((p) => p.shown(this)).sort((a, b) => last(a) - last(b));
     // A session began: to its first page, unless somebody went to another one
     const playing = !!this.get('session');
     if (playing !== this.playing) {
@@ -340,9 +351,9 @@ export class CompanionApp {
       b.append(icon(p.icon, 24), name, ...(p.short ? [short] : []), count);
       return { root: b, name, count };
     }, (row, p) => {
-      row.root.classList.toggle('bar', p.bar === true || BAR.includes(p.id));
+      row.root.classList.toggle('bar', p.bar === true || inBar(this, p.id));
       row.root.classList.toggle('only-bar', p.bar === true);
-      const here = this.page === p.id || (p.id === 'more' && !BAR.includes(this.page));
+      const here = this.page === p.id || (p.id === 'more' && !inBar(this, this.page));
       row.root.setAttribute('aria-current', here ? 'page' : 'false');
       const n = p.count ? p.count(this) : 0;
       row.count.hidden = !n;
@@ -370,8 +381,7 @@ export class CompanionApp {
     const words = el('span', '', 'Forget this app');
     away.append(words);
     sure(away, words, 'Forget it now?', () => {
-      const kept = this.known.find(this.to.secret);
-      if (kept) this.known.forget(kept.key);
+      this.forget();
       this.link.end();
       this.store.clear();
       this.state = ['new', ''];
@@ -383,7 +393,7 @@ export class CompanionApp {
     return {
       root,
       draw: (pages) => {
-        rows(list, pages.filter((p) => !BAR.includes(p.id)), (p) => p.id, (p) => {
+        rows(list, pages.filter((p) => !inBar(this, p.id)), (p) => p.id, (p) => {
           const b = button('c-card c-go', '', () => this.show(p.id));
           b.append(icon(p.icon, 24), el('b', '', p.name));
           return { root: b };
@@ -429,6 +439,12 @@ export class CompanionApp {
       const [title, text] = REFUSED[why] || NOT_FOUND;
       words(title, text);
       if (!REFUSED[why] || why === 'full') card.append(button('c-button go', 'Try again', () => this.connect(this.to)));
+      if (why === 'token') {
+        card.append(button('c-button', 'Forget this app', () => {
+          this.forget();
+          this.open(); // to the next one it knows
+        }));
+      }
     } else {
       words(`Connecting to ${name}`, state === 'lost' ? 'It is not reachable right now. This goes on by itself.' : 'A moment.');
       card.append(el('i', 'c-wait'));
