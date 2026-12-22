@@ -62,6 +62,8 @@ struct HostMemory
 	std::set<uint64_t> counted_friends;
 	/** The host's own key at the meeting point (MeetConfig::host_key): the room there stays its own. */
 	Secret meet_host_key{};
+	/** The invites' keys that strangers hold (Host::KeyWentToStrangers()): a room that goes on knows it too. */
+	std::set<Secret> stranger_keys;
 };
 
 /** Who is told the key of a new invite (Host::SetSecret()). */
@@ -168,7 +170,9 @@ struct HostConfig
 	 * When the relay turns the host away (its key, its version, no room) or does not answer at
 	 * the start, the session goes on without it: guests join this computer as without a relay.
 	 * For a relay the user does not run themselves (the project's); with their own, they want
-	 * to see that it does not work instead.
+	 * to see that it does not work instead. Where strangers hold the invite's key
+	 * (Host::KeyWentToStrangers()), nobody learns this computer's address before the app has
+	 * given the room a new one (HostReach::needs_new_key).
 	 */
 	bool relay_fallback = false;
 	/** With relay_fallback: how long a relay that does not answer at the start is waited for. */
@@ -209,6 +213,12 @@ struct HostReach
 	uint8_t relay_refusal = 0;
 	/** The relay could not be used, and guests join this computer instead (HostConfig::relay_fallback). */
 	bool relay_fallback = false;
+	/**
+	 * With relay_fallback: strangers hold the invite's key, so this computer keeps quiet (no note, no
+	 * answer to anybody) until Host::SetSecret() gives it a new one. The app closes what brought the
+	 * strangers first: the viewer queue, the list of public rooms, the room link.
+	 */
+	bool needs_new_key = false;
 	/** The most the relay takes for each guest, in kbit/s (RelayConfig::max_kbps), once connected; 0: no limit. */
 	uint32_t relay_max_kbps = 0;
 
@@ -216,7 +226,8 @@ struct HostReach
 	{
 		return meet == o.meet && meet_error == o.meet_error && meet_taken == o.meet_taken && public_address == o.public_address
 			&& stun_silent == o.stun_silent && mapping == o.mapping && relay == o.relay && relay_error == o.relay_error
-			&& relay_refusal == o.relay_refusal && relay_fallback == o.relay_fallback && relay_max_kbps == o.relay_max_kbps;
+			&& relay_refusal == o.relay_refusal && relay_fallback == o.relay_fallback && needs_new_key == o.needs_new_key
+			&& relay_max_kbps == o.relay_max_kbps;
 	}
 };
 
@@ -523,7 +534,8 @@ class Host
 		 * The viewer queue (docs/viewer-queue.md): a guest whose Hello carries `ticket` gets in at once,
 		 * past "Ask to join" and a locked room, plays, and starts with `rights`. The ticket waits
 		 * `valid_ms` for its guest; once used it stays that guest's (to come back after a lost connection)
-		 * until DropTicket() or EndTurn(). A Hello with a ticket this host does not hold is refused.
+		 * until DropTicket() or EndTurn(). A Hello with a ticket this host does not hold is refused. None is
+		 * taken once the session has gone on without its relay (HostConfig::relay_fallback).
 		 */
 		void AddTicket(const std::string &ticket, const TicketRights &rights, uint32_t valid_ms);
 		/** Forgets a ticket; a guest who came in with it stays until EndTurn(). */
@@ -531,7 +543,7 @@ class Host
 		/**
 		 * While a viewer queue runs: who comes without a ticket and was not in this session knocks, whatever
 		 * the door (JoinPolicy) says; a viewer who got the room's invite with its ticket cannot come back
-		 * on its own later.
+		 * on its own later. On also means KeyWentToStrangers().
 		 */
 		void SetQueueDoor(bool on);
 		/** The tickets nobody has used yet. */
@@ -639,6 +651,13 @@ class Host
 		 * whether those who are in get it (NewKey). Apps before 1.4.6 cannot take it.
 		 */
 		void SetSecret(const Secret &secret, NewKeyFor tell = NewKeyFor::Nobody);
+		/**
+		 * This invite's key goes to people the host does not know: the list of public rooms, a called
+		 * viewer, a room link anybody may have. Said before it does. While a relay stands in front of
+		 * this computer that is no harm; should the session have to go on without it, it waits for a
+		 * new key first (HostReach::needs_new_key). Holds for this key, also in a later Host (Memory()).
+		 */
+		void KeyWentToStrangers(const Secret &key);
 		/**
 		 * Starts over with a new group, while the game goes on: from now on only the new key
 		 * gets in (SetSecret(), and nobody is handed it), every guest is told the session has ended (ByeReason::HostEnded)
@@ -1355,8 +1374,14 @@ class Host
 		// ever switched off after that (FallBackFromRelay()); the rest is with the mutex.
 		std::atomic<bool> relay_on{false};
 		bool relay_fell_back = false;
-		/** The session goes on without the relay: guests join this computer from now on. */
+		/** The keys strangers hold (KeyWentToStrangers()). */
+		std::set<Secret> stranger_keys;
+		/** Without the relay, and strangers hold the key: nothing of this computer's goes out until it has a new one. */
+		std::atomic<bool> holds_back{false};
+		/** The session goes on without the relay: guests join this computer from now on, or once it has a new key. */
 		void FallBackFromRelay(uint64_t now_ms, Deferred &d, const std::string &why);
+		/** What FallBackFromRelay() ends with, at once or after the new key: this computer's own addresses, its own gateway. */
+		void StartDirect(uint64_t now_ms, Deferred &d);
 		struct Trunk
 		{
 			RelayState state = RelayState::Off;

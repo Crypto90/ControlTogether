@@ -638,6 +638,8 @@ final class HostShare: ObservableObject {
         relayFallback = o["relayFallback"] as? Bool ?? false
         meet = o["meet"] as? Int ?? 0
         meetTaken = o["meetTaken"] as? Bool ?? false
+        // The project's relay is gone, and the room is private since: it does not go back on the list by itself
+        if isPublic && (o["madePrivate"] as? Bool ?? false) { isPublic = false }
         mapping = o["mapping"] as? Int ?? 0
         stunSilent = o["stunSilent"] as? Bool ?? false
         unreached = o["unreached"] as? Int ?? 0

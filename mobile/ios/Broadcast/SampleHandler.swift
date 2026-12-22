@@ -337,6 +337,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private func stateCame(_ o: [String: Any]) {
         files.async { [self] in
             state = o
+            // The project's relay is gone, and the room is private since: it does not go back on the list by itself
+            if o["madePrivate"] as? Bool ?? false { isPublic = false }
             writeState(tell: true)
             let ms = o["previewMs"] as? Int ?? 0
             if ms > 0 && previewMs <= 0 { nextPicture = ProcessInfo.processInfo.systemUptime + 1.5 }

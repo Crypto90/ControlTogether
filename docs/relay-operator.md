@@ -171,8 +171,10 @@ sudo -u psrpt-relay controltogether-relay key revoke 3f9a0c51e2b7d406 --data /va
 calendar month (UTC), it gets no relay until the 1st of the next month. A session
 that crosses the share ends there; its host is told and goes on without the relay,
 exactly as with a withdrawn key, and a new session with the key is turned away. The
-app says: *The project's relay: this key used its share for this month. Your friends
-join your computer directly until the 1st.* Development builds from before the share
+app says: *Your key used its share of the project's relay for this month. Friends join
+this computer directly until the 1st and so learn its internet address; your invites and
+room work as before.* Or, where strangers have the invite, what it closed first
+([relay.md](relay.md#good-to-know)). Development builds from before the share
 hear that the key has run out, and go on without the relay as well.
 
 The count is kept in `usage.txt` (written every minute and when the relay stops), so

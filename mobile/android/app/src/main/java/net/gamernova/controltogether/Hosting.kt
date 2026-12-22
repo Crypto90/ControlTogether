@@ -847,6 +847,8 @@ class HostShare(
         }
         val pe = o.optJSONArray("pending")
         val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name"), it.optBoolean("web")) }
+        // The project's relay is gone, and the room is private since: it does not go back on the list by itself
+        if (o.optBoolean("madePrivate") && setup.listed) setup = setup.copy(listed = false)
         val before = _room.value
         val invite = o.optString("invite").takeIf { it.isNotEmpty() }?.let { Rooms.shown(it) } ?: before.invite
         val extras = extrasOf(o)

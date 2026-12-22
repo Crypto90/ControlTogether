@@ -235,6 +235,14 @@ struct CoPlayState
 	QString ports_logged;
 	// A public room (coplayrooms.h): on the list while it is shared, with its own key
 	bool is_public = false;
+	/** It was one until the project's relay turned it away (CoPlayCheckRelayGone()): it stays private, with that key's successor. */
+	bool was_public = false;
+	/** On the list only once guests of this room get to this host: the meeting point has its note, a relay chosen serves it. */
+	bool room_ready = false;
+	/** The project's relay is gone: the room link, which anybody may have, leads here no more this session. */
+	bool room_link_off = false;
+	/** The room link waits for the relay to be there. */
+	bool room_link_waits = false;
 	CoPlayRoomAnnouncer *room = nullptr; // a child of the session
 	CoPlayRoomAnnouncer::Room room_info;
 	/** The list of rooms, which also keeps room codes; empty when it is switched off. */
@@ -758,6 +766,7 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		QMetaObject::invokeMethod(this, [this] {
 			CoPlayRelayLimit();
 			CoPlayCheckRelayGone();
+			CoPlayReachChanged();
 			emit CoPlayChanged();
 		}, Qt::QueuedConnection);
 	};
@@ -914,6 +923,9 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	// Guests may get a smaller picture this computer makes (streamsession_picture.cpp)
 	CoPlayPictureHost(config, callbacks, connect_info);
 	coplay->host = std::make_unique<coplay::Host>(config, callbacks);
+	// Strangers read this key on the list of rooms, or have had it since an earlier session
+	if(coplay->is_public || (connect_info.settings && connect_info.settings->GetCoPlaySecretWithStrangers() == connect_info.coplay_secret))
+		coplay->host->KeyWentToStrangers(config.secret);
 
 	// Each on a controller of their own only works for a game on this computer
 	const int max_mode = static_cast<int>(pc_source ? coplay::MixMode::EachOwn : coplay::MixMode::HostOnly);
@@ -1055,8 +1067,9 @@ void StreamSession::CoPlayStartRoom(const StreamSessionConnectInfo &connect_info
 	room.twitch = CoPlayRoomTwitch();
 	room.max = static_cast<int>(max_guests) + 1;
 	room.proto = coplay::kProtocolVersion;
-	coplay->room->Update(room);
-	CHIAKI_LOGI(GetChiakiLog(), "Play Together: public room \"%s\" is on the list", qPrintable(room.title));
+	// Listed only once the room is this host's at the meeting point
+	CoPlayUpdateRoom();
+	CHIAKI_LOGI(GetChiakiLog(), "Play Together: public room \"%s\" goes on the list once friends find it", qPrintable(room.title));
 	CoPlayFindCover();
 	// A picture of the game now and then, when the list takes pictures; the frame thread
 	// takes the next frame shown (QmlBackend), and CoPlayRoomPicture() sends it
@@ -1123,7 +1136,7 @@ void StreamSession::CoPlayUpdateRoom()
 {
 	if(!coplay || !coplay->room)
 		return;
-	coplay->room->SetListed(!coplay->locked);
+	coplay->room->SetListed(!coplay->locked && coplay->room_ready);
 	coplay->room->Update(coplay->room_info);
 }
 
@@ -1260,6 +1273,11 @@ QVariantMap StreamSession::GetCoPlayInviteCard() const
 bool StreamSession::GetCoPlayPublic() const
 {
 	return coplay && coplay->is_public && coplay->host;
+}
+
+bool StreamSession::CoPlayUsesPublicKey() const
+{
+	return coplay && coplay->host && (coplay->is_public || coplay->was_public);
 }
 
 QString StreamSession::GetCoPlayRoomTitle() const
@@ -1492,8 +1510,13 @@ void StreamSession::CoPlayStopHost()
 
 void StreamSession::CoPlayRememberKey(StreamSessionConnectInfo &next)
 {
+	if(!coplay || !coplay->host)
+		return;
+	// Public until the project's relay turned it away: it does not go back on the list by itself
+	if(coplay->was_public)
+		next.coplay_public = false;
 	// A room of the other kind has a key of its own: the list of rooms never hands out the private one
-	if(coplay && coplay->host && next.coplay_public == coplay->is_public)
+	if(next.coplay_public == coplay->is_public)
 		next.coplay_secret = QString::fromStdString(coplay::SecretToString(coplay->invite_secret));
 }
 
@@ -1811,8 +1834,38 @@ void StreamSession::CoPlayCheckRelayGone()
 	if(!IsCoPlayHosting() || coplay->relay_host.isEmpty() || !coplay->host->Reach().relay_fallback)
 		return;
 	const coplay::HostReach reach = coplay->host->Reach();
+	coplay::RelayGone gone;
+	gone.refusal = reach.relay_refusal;
+	gone.error = reach.relay_error;
+	gone.queue_ended = coplay->queue && coplay->queue->On();
+	gone.made_private = coplay->is_public;
+	gone.new_invite = reach.needs_new_key || gone.queue_ended || gone.made_private;
+	// Who follows the room link would learn this computer's address: it leads here no more this session
+	gone.link_off = !coplay->room_link_name.isEmpty();
+	coplay->room_link_off = true;
+	if(coplay->room_link_live)
+	{
+		coplay->room_link_live = false;
+		coplay->room_link_timer->stop();
+		coplay->room_links->Clear(coplay->room_link_name, coplay->room_link_key, [](const RoomLinks::Answer &) {});
+	}
+	// Strangers hold the invite: the host keeps quiet until there is another one, and nobody gets that
+	// before what brought them is closed. First the queue, whose viewers' turns end
+	if(gone.queue_ended)
+	{
+		coplay->queue->Stop();
+		emit CoPlayQueueChanged();
+	}
+	if(gone.made_private)
+	{
+		delete coplay->room; // takes it off the list
+		coplay->room = nullptr;
+		coplay->room_problem.clear();
+	}
+	const coplay::Secret secret = gone.new_invite ? coplay::GenerateSecret() : coplay->invite_secret;
 	{
 		QMutexLocker locker(&coplay->mutex);
+		coplay->invite_secret = secret;
 		coplay->relay_host.clear();
 		coplay->invite_port = coplay->own_port;
 		coplay->invite_address = coplay->own_address;
@@ -1820,22 +1873,63 @@ void StreamSession::CoPlayCheckRelayGone()
 		coplay->invite_lan = CoPlayInviteFor(local.isEmpty() ? QStringLiteral("127.0.0.1") : local);
 		coplay->invite = coplay->invite_address.isEmpty() ? coplay->invite_lan : CoPlayInviteFor(coplay->invite_address);
 	}
+	if(gone.new_invite)
+	{
+		// To nobody who is in: a viewer the queue called may be among them
+		coplay->host->SetSecret(secret);
+		CoPlayUseSecret(secret);
+		coplay->was_public = coplay->was_public || coplay->is_public;
+		coplay->is_public = false;
+	}
 	// This computer's upload carries no larger room; who is in stays
 	if(coplay->host->MaxGuests() > coplay::kRoomGuestsDirect)
 		SetCoPlayMaxGuests(static_cast<int>(coplay::kRoomGuestsDirect));
 	// Friends elsewhere need this computer's address on the internet now
 	CoPlayOnSharingStarted();
-	const auto refusal = static_cast<coplay::TrunkRefusal>(reach.relay_refusal);
-	const bool key = refusal == coplay::TrunkRefusal::KeyNeeded || refusal == coplay::TrunkRefusal::KeyRefused
-		|| refusal == coplay::TrunkRefusal::KeyExpired;
-	CHIAKI_LOGW(GetChiakiLog(), "Play Together: the relay cannot be used (%s); guests join this computer directly",
-		reach.relay_error.c_str());
-	if(refusal == coplay::TrunkRefusal::KeyOverShare)
-		emit CoPlayNotice(tr("The project's relay: this key used its share for this month. Your friends join your computer directly until the 1st; your invites and room work as before."));
-	else
-		emit CoPlayNotice(key
-			? tr("This key is not valid or has run out, so the project's relay is not used. Your friends join this computer directly; your invites and room work as before.")
-			: tr("The project's relay cannot be used right now (%1). Your friends join this computer directly; your invites and room work as before.").arg(QString::fromStdString(reach.relay_error)));
+	CHIAKI_LOGW(GetChiakiLog(), "Play Together: the relay cannot be used (%s); guests join this computer directly%s",
+		reach.relay_error.c_str(), gone.new_invite ? ", with a new invite" : "");
+	emit CoPlayNotice(QString::fromStdString(coplay::RelayGoneText(gone)));
+}
+
+bool StreamSession::CoPlayRelayUp() const
+{
+	return IsCoPlayHosting() && !coplay->relay_host.isEmpty() && coplay->host->Reach().relay == coplay::RelayState::Ok;
+}
+
+void StreamSession::CoPlayReachChanged()
+{
+	if(!IsCoPlayHosting())
+		return;
+	const coplay::HostReach reach = coplay->host->Reach();
+	if(coplay->room && !coplay->room_ready)
+	{
+		coplay->room_ready = reach.meet == coplay::MeetState::Ok && !reach.meet_taken
+			&& (coplay->relay_host.isEmpty() || reach.relay == coplay::RelayState::Ok);
+		coplay->room_problem = reach.meet == coplay::MeetState::Failed ? tr("The meeting point does not answer, so nobody could join: the room is listed once it does.")
+			: reach.meet_taken ? tr("Another session already uses this room's invite: make a new invite, then the room is listed.")
+			: QString();
+		if(coplay->room_ready)
+			CoPlayUpdateRoom();
+	}
+	if(coplay->room_link_waits && CoPlayRelayUp())
+		CoPlayUpdateRoomLink();
+	// A called viewer gets the way in only while the relay is there
+	if(coplay->queue && coplay->queue->On())
+	{
+		CoPlayQueueRoom();
+		CoPlayQueueShare();
+	}
+	emit CoPlayQueueChanged();
+}
+
+void StreamSession::CoPlayKeyWentToStrangers()
+{
+	if(!coplay || !coplay->host)
+		return;
+	coplay->host->KeyWentToStrangers(coplay->invite_secret);
+	// The private key is the later sessions' too (a public room gets another one each time)
+	if(!coplay->is_public && !coplay->was_public && coplay->settings)
+		coplay->settings->SetCoPlaySecretWithStrangers(QString::fromStdString(coplay::SecretToString(coplay->invite_secret)));
 }
 
 QString StreamSession::GetCoPlayReachText() const
@@ -2466,13 +2560,23 @@ void StreamSession::CoPlayUseSecret(const std::array<uint8_t, 16> &secret)
 			: local.isEmpty() ? QStringLiteral("127.0.0.1") : local);
 		coplay->invite = coplay->invite_address.isEmpty() ? coplay->invite_lan : CoPlayInviteFor(coplay->invite_address);
 	}
+	if(coplay->room || (coplay->queue && coplay->queue->On()))
+	{
+		CoPlayKeyWentToStrangers();
+		// The project's relay went this moment: what brings strangers ends first, and they do not get this one
+		if(!coplay->relay_host.isEmpty() && coplay->host->Reach().relay_fallback)
+		{
+			CoPlayCheckRelayGone();
+			return;
+		}
+	}
 	// A public room: the list hands out the new one
 	if(coplay->room)
 	{
 		coplay->room_info.invite = CoPlayInviteFor(QString());
 		CoPlayUpdateRoom();
 	}
-	emit CoPlayNewKey(QString::fromStdString(coplay::SecretToString(secret)), coplay->is_public);
+	emit CoPlayNewKey(QString::fromStdString(coplay::SecretToString(secret)), coplay->is_public || coplay->was_public);
 	// The room link leads to the new invite at once, and the new invite has a new room code
 	CoPlayUpdateRoomLink();
 	CoPlayUpdateRoomCode();
@@ -3225,7 +3329,11 @@ QString StreamSession::GetCoPlayRoomLink() const
 
 void StreamSession::CoPlayUpdateRoomLink()
 {
-	if(!coplay || coplay->room_link_name.isEmpty() || !IsCoPlayHosting())
+	if(!coplay || coplay->room_link_name.isEmpty() || !IsCoPlayHosting() || coplay->room_link_off)
+		return;
+	// With a relay chosen, only once it is there: should it turn this session away, nobody has the invite yet
+	coplay->room_link_waits = !coplay->relay_host.isEmpty() && !coplay->room_link_live && !CoPlayRelayUp();
+	if(coplay->room_link_waits)
 		return;
 	if(!coplay->room_links)
 	{
@@ -3250,9 +3358,22 @@ void StreamSession::CoPlayUpdateRoomLink()
 		invite.clear();
 		web.clear();
 	}
+	else
+	{
+		CoPlayKeyWentToStrangers();
+		// And once more, now that it is said: the relay may have gone meanwhile (CoPlayCheckRelayGone() is on its way)
+		if(!coplay->relay_host.isEmpty() && coplay->host->Reach().relay_fallback)
+			return;
+	}
 	coplay->room_links->Set(coplay->room_link_name, coplay->room_link_spelling, coplay->room_link_key, invite, web, queue, [this](const RoomLinks::Answer &a) {
 		if(!coplay)
 			return;
+		if(coplay->room_link_off)
+		{
+			// The relay went while this was on its way
+			coplay->room_links->Clear(coplay->room_link_name, coplay->room_link_key, [](const RoomLinks::Answer &) {});
+			return;
+		}
 		const bool was_live = coplay->room_link_live;
 		coplay->room_link_live = a.ok;
 		if(!a.ok && a.error != coplay->room_link_error)
@@ -3295,9 +3416,12 @@ void StreamSession::CoPlayQueueRoom()
 	}
 	r.title = coplay->room_info.game.isEmpty() ? coplay->room_info.title : coplay->room_info.game;
 	r.room_link = GetCoPlayRoomLink();
-	// Called viewers join through the relay: the page's link works in the apps too
-	r.invite = GetCoPlayInviteWeb();
-	if(r.invite.isEmpty())
+	// Called viewers join through the relay: the page's link works in the apps too. Without it nobody
+	// is given a way in, whatever else the queue does
+	const bool relay = CoPlayRelayUp();
+	if(relay)
+		r.invite = GetCoPlayInviteWeb();
+	if(relay && r.invite.isEmpty())
 	{
 		QMutexLocker locker(&coplay->mutex);
 		r.invite = coplay->meet_on ? CoPlayInviteFor(QString()) : coplay->invite;
@@ -3328,9 +3452,10 @@ QVariantMap StreamSession::GetCoPlayQueue() const
 		m[QStringLiteral("chatOf")] = coplay->queue_manager_twitch;
 		m[QStringLiteral("chatRead")] = coplay->queue_manager_chat;
 	}
-	const bool relay = hosting && !coplay->relay_host.isEmpty();
+	const bool relay = CoPlayRelayUp();
 	m[QStringLiteral("allowed")] = relay;
 	m[QStringLiteral("why")] = !hosting ? tr("Share your game first.")
+		: !relay && !coplay->relay_host.isEmpty() ? tr("The relay is not connected right now. The queue needs it, so that nobody in it learns your address: it calls viewers again once it is back.")
 		: !relay ? tr("The queue needs a relay, so that nobody in it learns your address: the project's relay with a membership, or one of your own (Host page, Relay).")
 		: QString();
 	m[QStringLiteral("seatsMost")] = static_cast<int>(coplay && coplay->host ? std::max(1, GetCoPlayMaxGuestsLimit()) : 1);
@@ -3349,7 +3474,7 @@ void StreamSession::coplayQueueOn(bool on)
 	}
 	if(!app_settings || !coplay || !coplay->host || !IsCoPlayHosting())
 		return;
-	if(on && coplay->relay_host.isEmpty())
+	if(on && !CoPlayRelayUp())
 		return;
 	if(!coplay->queue)
 	{
@@ -3362,6 +3487,7 @@ void StreamSession::coplayQueueOn(bool on)
 		return;
 	if(on)
 	{
+		CoPlayKeyWentToStrangers();
 		CoPlayQueueRoom();
 		coplay->queue->Start(coplay->host.get());
 	}
@@ -3632,8 +3758,10 @@ void StreamSession::CoPlayQueueShare()
 	if(!app_settings || !coplay || !coplay->host || !IsCoPlayHosting() || coplay->host->QueueManager() == 0)
 		return;
 	coplay::QueueShared shared;
-	shared.allowed = !coplay->relay_host.isEmpty();
+	shared.allowed = CoPlayRelayUp();
 	shared.why_not = shared.allowed ? std::string()
+		: !coplay->relay_host.isEmpty() ? tr("%1's relay is not connected right now. The queue needs it, so that nobody in it learns their address: it calls viewers again once it is back.")
+			.arg(coplay->own_name.isEmpty() ? coplay->host_name : coplay->own_name).toStdString()
 		: tr("The queue needs a relay in %1's room, so that nobody in it learns their address: the project's relay with a membership, or one of their own.")
 			.arg(coplay->own_name.isEmpty() ? coplay->host_name : coplay->own_name).toStdString();
 	shared.seats_most = std::max(1, GetCoPlayMaxGuestsLimit());

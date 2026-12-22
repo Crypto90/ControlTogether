@@ -665,7 +665,8 @@ void ct_gc_free(ct_gc *gc);
  *    "meetTaken" (another host holds this invite's room at the meeting point: a new invite helps),
  *    "publicAddress","invite","web" (the link for web browsers, "" without),"code" ("1234 5678 9012"
  *    while the list keeps it, else ""),"codeProblem","listed","listProblem","relay" (0 off,
- *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback","source" ("console", "gc",
+ *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback" (friends join this device directly),
+ *    "madePrivate" (the relay went while the room was public: it stays off the list),"source" ("console", "gc",
  *    "device" or ""),"previewMs" (how often the list of public rooms takes a picture, 0 never)};
  *    Each guest also has "look" as a guest's state has it ({"kind","colour","colourDs4","colourXb","skin"}).
  *  - chat ({"seq","slot","name","text","own"}), blob (players' pictures by their "avatar" hash, and

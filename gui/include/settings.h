@@ -406,6 +406,12 @@ class Settings : public QObject
 		void SetCoPlayWebUrl(const QString &s)	{ settings.setValue("coplay/web_url", s); }
 		QString GetCoPlaySecret() const			{ return settings.value("coplay/secret").toString(); }
 		void SetCoPlaySecret(const QString &s)	{ settings.setValue("coplay/secret", s); }
+		/**
+		 * The private invite's key as it was when strangers last had it: a viewer the queue called, or whoever
+		 * follows the room link (StreamSession::CoPlayKeyWentToStrangers()). A new invite is another key.
+		 */
+		QString GetCoPlaySecretWithStrangers() const	{ return settings.value("coplay/secret_with_strangers").toString(); }
+		void SetCoPlaySecretWithStrangers(const QString &s)	{ settings.setValue("coplay/secret_with_strangers", s); }
 		/** This app's own at the meeting point (coplay::MeetConfig::host_key), made the first time it is asked for. */
 		QString GetCoPlayMeetKey();
 		QString GetCoPlayName() const			{ return settings.value("coplay/name").toString(); }

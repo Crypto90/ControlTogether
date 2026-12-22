@@ -1835,7 +1835,7 @@ void QmlBackend::finishSession()
     asleep_console.reset();
     asleep_room_pending = false;
     // Who had the key of a public room cannot come back to the next one
-    if (session && session->GetCoPlayPublic())
+    if (session && session->CoPlayUsesPublicKey())
         settings->SetCoPlayPublicSecret(QString::fromStdString(coplay::SecretToString(coplay::GenerateSecret())));
     pending_recovered_frame.storeRelaxed(0);
     {

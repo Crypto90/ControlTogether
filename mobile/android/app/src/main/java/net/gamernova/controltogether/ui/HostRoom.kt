@@ -113,7 +113,7 @@ fun ColumnScope.HostRoomPanel(
     when (room.relay) {
         1 -> Note("Connecting to the relay…")
         2 -> Note("Friends join through the relay.")
-        3 -> Note(if (room.relayFallback) "The relay did not take your key: friends join this device directly." else "The relay: ${room.relayError}")
+        3 -> Note(if (room.relayFallback) "The relay is not used: friends join this device directly and learn its internet address." else "The relay: ${room.relayError}")
     }
     internetText(room)?.let { Note(it) }
     upnpText(room)?.let { Note(it) }

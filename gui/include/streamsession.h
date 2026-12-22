@@ -1176,6 +1176,12 @@ class StreamSession : public QObject
 		void CoPlayUpdateRoomCode();
 		/** The project's relay was given up: the invites lead to this computer again, and the host is told why. */
 		void CoPlayCheckRelayGone();
+		/** What waited for the meeting point or the relay: the public room's place on the list, the room link, the queue's calls. */
+		void CoPlayReachChanged();
+		/** A relay is chosen and serves this session right now: only then the viewer queue calls anybody. */
+		bool CoPlayRelayUp() const;
+		/** The invite is about to go to people the host does not know (coplay::Host::KeyWentToStrangers()). */
+		void CoPlayKeyWentToStrangers();
 		QString CoPlayInviteFor(const QString &host) const;
 		void CoPlayOnHaptics(uint8_t *buf, size_t buf_size);
 		// A console on a capture card: the guests get the card's picture and sound
@@ -1584,6 +1590,8 @@ class StreamSession : public QObject
 		/** Lets somebody who knocks in, or not (id from coplayPending). */
 		Q_INVOKABLE void coplayAdmit(const QString &id, bool allow);
 		bool GetCoPlayPublic() const;
+		/** It shares with the public rooms' key: public, or made private by itself since (the relay was gone). */
+		bool CoPlayUsesPublicKey() const;
 		QString GetCoPlayRoomTitle() const;
 		QString GetCoPlayRoomGame() const;
 		/** The page for browsers (no invite in it); empty when we do not host. */

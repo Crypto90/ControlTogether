@@ -82,7 +82,9 @@ invite**. Anybody who has the link can join like with an invite: in a private
 session that is **Join and play** until you choose otherwise. With **Ask to join**
 under **Who gets in** on the Host page you let each one in, which is the choice for
 a link that stands on your stream or in a server's channel. One name at a time:
-taking another one frees the first. After your support ends, the link says so, and the name stays
+taking another one frees the first. If you share through the project's relay and it
+turns your session away, the link leads nowhere until you share again: whoever follows
+it would learn your address. After your support ends, the link says so, and the name stays
 yours for 90 days.
 
 **Its preview.** Shared in a chat app that shows previews of links, the room link

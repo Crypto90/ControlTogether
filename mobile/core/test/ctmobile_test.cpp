@@ -13,7 +13,9 @@
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/crypto.h>
+#include <coplay/meet.h>
 #include <coplay/ownership.h>
+#include <coplay/relay.h>
 #include <coplay/roomcode.h>
 
 #include <opus.h>
@@ -1671,6 +1673,16 @@ struct ControlSeen
 	}
 };
 
+/** A meeting point that takes every note: a room is listed only once it has the host's. */
+static int MeetAnswers(void *answer, const std::string &url)
+{
+	if(url.find("psrpt_meet.php") == std::string::npos)
+		return 0;
+	const char *took = "psrpt-meet 1\npoll 3000\n";
+	ct_http_answer(answer, 200, took, std::strlen(took));
+	return 1;
+}
+
 static ct_callbacks ControlCallbacks(ControlSeen &seen)
 {
 	ct_callbacks cb{};
@@ -1686,11 +1698,11 @@ static ct_callbacks ControlCallbacks(ControlSeen &seen)
 		s->events += json;
 		s->events += "\n";
 	};
-	// A list of public rooms of our own (no meeting point here)
+	// A list of public rooms of our own, and a meeting point
 	cb.http_post = [](void *u, void *answer, const char *url, const char *body, uint32_t) -> int {
 		auto *s = static_cast<ControlSeen *>(u);
 		if(std::string(url).find("psrpt_rooms.php") == std::string::npos)
-			return 0;
+			return MeetAnswers(answer, url);
 		{
 			std::lock_guard<std::mutex> lock(s->mutex);
 			s->bodies.push_back(body);
@@ -2708,6 +2720,8 @@ struct QueueRoomSeen
 	std::vector<std::string> bodies;
 	/** The line the queue server answers with (its "entries" array). */
 	std::string entries = "[]";
+	/** There is a meeting point, too, which nobody else asks. */
+	bool meet = false;
 
 	bool Says(const std::string &part)
 	{
@@ -2788,6 +2802,8 @@ static ct_callbacks QueueCallbacks(QueueRoomSeen &seen)
 				reply = "{\"ok\":true,\"name\":\"nova\",\"refresh\":60000}";
 			else if(where.find("psrpt_rooms.php") != std::string::npos)
 				reply = "{\"ok\":true,\"poll\":15000,\"refresh\":60000}";
+			else if(s->meet && where.find("psrpt_meet.php") != std::string::npos)
+				reply = "psrpt-meet 1\npoll 1000\n";
 			else
 				return 0; // no meeting point here
 			s->bodies.push_back(body);
@@ -3450,8 +3466,172 @@ static void ViewerQueueManager()
 	ct_host_free(h);
 }
 
+/** A relay in this process that takes hosts with `key`, until it takes none. */
+struct OwnRelay
+{
+	std::string key = MakeRelayAccessKey();
+	std::unique_ptr<Relay> relay;
+
+	OwnRelay()
+	{
+		RelayConfig config;
+		config.port = 0;
+		Key identity{};
+		CHECK(MakeRelayKeyPair(config.identity, identity));
+		config.open = false;
+		config.version = "test";
+		RelayAccessKey k;
+		k.hash = RelayAccessKeyHash(key);
+		k.name = "Nova";
+		config.access_keys = { k };
+		relay = std::make_unique<Relay>(config, RelayCallbacks());
+		std::string error;
+		CHECK(relay->Start(&error));
+	}
+	~OwnRelay() { relay->Stop(); }
+
+	std::string Link(const std::string &access) const
+	{
+		RelayLink link;
+		link.host = "127.0.0.1";
+		link.port = relay->Port();
+		link.identity = relay->Identity();
+		link.access = access;
+		return EncodeRelayLink(link);
+	}
+};
+
+/** A host behind that relay as behind the project's, which the session may go on without; no STUN server is asked. */
+static ct_host *HostBehind(QueueRoomSeen &hs, const std::string &link, const char *room, char *inv, size_t inv_size)
+{
+	ct_callbacks cb = QueueCallbacks(hs);
+	hs.meet = true;
+	char why[256] = "";
+	ct_host *h = ct_host_new("Nova", nullptr, 0, 15, 0, &cb, why, sizeof(why));
+	CHECK(h != nullptr);
+	CHECK(ct_host_set_network(h, 1, "off") == 1);
+	CHECK(ct_host_set_relay(h, 2, link.c_str(), why, sizeof(why)) == 1);
+	ctinternal::HostRelayAsProjects(h);
+	ct_host_set_supporter(h, "a-supporter-key");
+	ct_host_set_room(h, room);
+	CHECK(ct_host_start(h, "127.0.0.1", inv, inv_size, why, sizeof(why)) == 1);
+	ct_host_set_room_link(h, "nova", "Nova");
+	return h;
+}
+
+/** Whether a note this host left at the meeting point under `secret` names `port` (its own). */
+static bool NoteNames(QueueRoomSeen &hs, const Secret &secret, int port)
+{
+	std::lock_guard<std::mutex> lock(hs.mutex);
+	for(const std::string &b : hs.bodies)
+	{
+		const size_t at = b.find("&note=");
+		if(at == std::string::npos || b.find("role=h") == std::string::npos)
+			continue;
+		const std::string text = b.substr(at + 6, b.find('&', at + 6) - at - 6);
+		MeetNote note;
+		if(!OpenMeetNote(secret, text, note))
+			continue;
+		for(const MeetCandidate &c : note.candidates)
+		{
+			if(c.address.Port() == port)
+				return true;
+		}
+	}
+	return false;
+}
+
+/** The project's relay turns the session away in the middle of a stream (ct_host::RelayGone, the desktop's CoPlayCheckRelayGone). */
+static void RelayTurnsAway()
+{
+	OwnRelay relay;
+	QueueRoomSeen hs;
+	char inv[1024] = "";
+	ct_host *h = HostBehind(hs, relay.Link(relay.key), "{\"public\":true,\"title\":\"Racing night\",\"game\":\"Kart\"}", inv, sizeof(inv));
+	Invite before;
+	CHECK(DecodeInvite(inv, before, nullptr) && before.port == relay.relay->Port());
+	const std::string old_key = SecretToString(before.secret);
+	const int port = static_cast<int>(JsonNumber(hs.State(), "port"));
+	CHECK(port > 0 && port != before.port);
+	// Everything that brings strangers: the list, the room link, a called viewer
+	CHECK(WaitFor([&] { return hs.Says("\"relay\":2"); }, 5000));
+	CHECK(WaitFor([&] { return hs.Field("action=announce", "invite").find(old_key) != std::string::npos; }, 6000));
+	CHECK(WaitFor([&] { return hs.Field("action=set&name=nova", "invite").find(old_key) != std::string::npos; }, 6000));
+	{
+		std::lock_guard<std::mutex> lock(hs.mutex);
+		hs.entries = "[{\"id\":\"e1e1e1e1e1e1e1e1\",\"code\":\"K7P2\",\"name\":\"Bea\",\"kind\":\"phone\",\"ready\":true,\"joined\":1,\"age\":0}]";
+	}
+	ct_host_queue_on(h, 1);
+	CHECK(WaitFor([&] { return hs.Field("action=sync", "state").find("\"s\":\"called\"") != std::string::npos; }, 6000));
+	const std::string bea = ObjectOf(hs.Field("action=sync", "state"), "e1e1e1e1e1e1e1e1");
+	CHECK(bea.find(old_key) != std::string::npos);
+	QueueGuest seen;
+	ct_callbacks bcb = QueueGuestCallbacks(seen);
+	char why[256] = "";
+	ct_session *b = ct_session_new(inv, "Bea", 902, CT_CONTROLLER_DUALSENSE, &bcb, why, sizeof(why));
+	ct_session_set_ticket(b, TextOf(bea, "t").c_str());
+	CHECK(ct_session_connect(b, why, sizeof(why)) == 1);
+	ct_session_start(b);
+	CHECK(WaitFor([&] { return hs.Says("\"playing\":[{\"id\":\"e1e1e1e1e1e1e1e1\""); }, 4000));
+
+	// The relay takes the key no more
+	relay.relay->SetAccess(false, {});
+	CHECK(WaitFor([&] { return hs.Says("\"relayFallback\":true") && hs.Says("\"madePrivate\":true"); }, 6000));
+	CHECK(WaitFor([&] { return hs.Says("\"queue\":{\"on\":false"); }, 6000));
+	CHECK(hs.Says("so the viewer queue has ended, your room is private now, your room link is off and there is a new invite. "
+		"Whoever joins with it connects to this device and learns its internet address.\""));
+	CHECK(WaitFor([&] { return hs.Count("action=close") == 1 && hs.Count("action=remove") == 1 && hs.Count("action=clear&name=nova") == 1; }, 8000));
+	Invite now;
+	CHECK(DecodeInvite(TextOf(hs.State(), "invite"), now, nullptr));
+	CHECK(now.secret != before.secret && now.port == port && now.host == "127.0.0.1");
+	CHECK(WaitFor([&] { return NoteNames(hs, now.secret, port); }, 6000));
+	CHECK(!NoteNames(hs, before.secret, port));
+
+	// The app says what it knows of the room again (another game), the queue is asked for once more: nobody is told the new key
+	ct_host_set_room(h, "{\"public\":true,\"title\":\"Racing night\",\"game\":\"Golf\"}");
+	ct_host_queue_on(h, 1);
+	std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+	CHECK(hs.Says("\"listed\":false") && hs.Says("\"queue\":{\"on\":false") && hs.Says("\"roomLink\":\"\""));
+	CHECK(hs.Count(SecretToString(now.secret)) == 0);
+
+	// A friend who is sent it joins this device; the viewer's invite is worth nothing any more
+	QueueGuest ann, again;
+	ct_callbacks acb = QueueGuestCallbacks(ann), xcb = QueueGuestCallbacks(again);
+	ct_session *a = ct_session_new(TextOf(hs.State(), "invite").c_str(), "Ann", 903, CT_CONTROLLER_DUALSENSE, &acb, why, sizeof(why));
+	CHECK(ct_session_connect(a, why, sizeof(why)) == 1);
+	Invite stale = before;
+	stale.host = "127.0.0.1";
+	stale.port = static_cast<uint16_t>(port);
+	ct_session *x = ct_session_new(EncodeInvite(stale).c_str(), "Bea", 902, CT_CONTROLLER_DUALSENSE, &xcb, why, sizeof(why));
+	CHECK(JoinWithin(x, 1500) == 0);
+	ct_session_free(x);
+	ct_session_free(a);
+	ct_session_free(b);
+	ct_host_free(h);
+
+	// A private room among friends, turned away from the start: it goes on with its invite, and the notice names the address.
+	// The room link never led here, and does not from now on
+	QueueRoomSeen ps;
+	ct_host *p = HostBehind(ps, relay.Link(relay.key), "{\"public\":false}", inv, sizeof(inv));
+	CHECK(WaitFor([&] { return ps.Says("\"relayFallback\":true"); }, 6000));
+	CHECK(DecodeInvite(inv, before, nullptr) && DecodeInvite(TextOf(ps.State(), "invite"), now, nullptr) && now.secret == before.secret);
+	CHECK(ps.Says("Friends join this device directly and so learn its internet address; your invites and room work as before"));
+	CHECK(ps.Says("\"madePrivate\":false"));
+	CHECK(WaitFor([&] { return NoteNames(ps, now.secret, static_cast<int>(JsonNumber(ps.State(), "port"))); }, 6000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	CHECK(ps.Count("action=set&name=nova") == 0);
+	ct_host_free(p);
+}
+
 int main(int argc, char **argv)
 {
+	// "ctmobile-test relay": the relay turning the session away alone
+	if(argc > 1 && std::string(argv[1]) == "relay")
+	{
+		RelayTurnsAway();
+		std::printf("ctmobile %s (relay): %s\n", ct_version(), failures ? "FAILED" : "all passed");
+		return failures ? 1 : 0;
+	}
 	// "ctmobile-test queue": the viewer queue's part alone
 	if(argc > 1 && std::string(argv[1]) == "queue")
 	{
@@ -3465,6 +3645,7 @@ int main(int argc, char **argv)
 	TestRender();
 	PadExtras();
 	GuestExtras();
+	RelayTurnsAway();
 
 	// A host, as the desktop app runs it while sharing its console
 	HostConfig hc;
@@ -4793,7 +4974,7 @@ int main(int argc, char **argv)
 		hcb.http_post = [](void *u, void *answer, const char *url, const char *body, uint32_t) -> int {
 			auto *l = static_cast<ListSeen *>(u);
 			if(std::string(url).find("psrpt_rooms.php") == std::string::npos)
-				return 0; // the meeting point: none here
+				return MeetAnswers(answer, url);
 			{
 				std::lock_guard<std::mutex> lock(l->mutex);
 				l->bodies.push_back(body);

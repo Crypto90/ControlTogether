@@ -210,7 +210,7 @@ struct HostRoomPanel: View {
         switch host.relay {
         case 1: return "Connecting to the relay…"
         case 2: return "Friends join through the relay."
-        case 3: return host.relayFallback ? "The relay did not take your key: friends join this device directly." : "The relay: " + host.relayError
+        case 3: return host.relayFallback ? "The relay is not used: friends join this device directly and learn its internet address." : "The relay: " + host.relayError
         default: return host.relayProblem.isEmpty ? nil : "The relay: " + host.relayProblem
         }
     }

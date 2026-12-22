@@ -11692,6 +11692,184 @@ TEST(net_project_relay_that_refuses_the_key_and_the_session_goes_on)
 	CHECK(g.Connect());
 }
 
+/** Every note of a host at the meeting point that opens with `secret`, in any room. */
+static std::vector<MeetNote> HostNotesFor(FakeMeetingPoint &point, const Secret &secret)
+{
+	std::vector<MeetNote> out;
+	std::lock_guard<std::mutex> lock(point.mutex);
+	for(const auto &room : point.rooms)
+	{
+		for(const auto &e : room.second)
+		{
+			MeetNote note;
+			if(e.role == "h" && OpenMeetNote(secret, e.note, note))
+				out.push_back(note);
+		}
+	}
+	return out;
+}
+
+/** Whether a note names this port on any address: where the test's host itself is. */
+static bool NamesPort(const std::vector<MeetNote> &notes, uint16_t port)
+{
+	for(const MeetNote &note : notes)
+	{
+		for(const MeetCandidate &c : note.candidates)
+		{
+			if(c.address.Port() == port)
+				return true;
+		}
+	}
+	return false;
+}
+
+TEST(relay_gone_is_told_in_two_sentences_that_name_the_address)
+{
+	RelayGone gone;
+	gone.refusal = static_cast<uint8_t>(TrunkRefusal::KeyOverShare);
+	CHECK(RelayGoneText(gone) == "Your key used its share of the project's relay for this month. Friends join this computer directly until "
+		"the 1st and so learn its internet address; your invites and room work as before.");
+	gone.link_off = true;
+	CHECK(RelayGoneText(gone).find("; your invites and room work as before, only your room link is off.") != std::string::npos);
+	gone.refusal = static_cast<uint8_t>(TrunkRefusal::KeyRefused);
+	gone.device = true;
+	gone.new_invite = gone.queue_ended = gone.made_private = gone.link_off = true;
+	CHECK(RelayGoneText(gone) == "The project's relay did not take your key (it is not valid or has run out), so the viewer queue has ended, "
+		"your room is private now, your room link is off and there is a new invite. Whoever joins with it connects to this device and learns "
+		"its internet address.");
+	gone.refusal = 0;
+	gone.error = "it does not answer";
+	gone.queue_ended = gone.made_private = gone.link_off = false;
+	CHECK(RelayGoneText(gone) == "The project's relay cannot be used right now (it does not answer), so there is a new invite. "
+		"Whoever joins with it connects to this device and learns its internet address.");
+}
+
+TEST(net_project_relay_gone_and_strangers_with_the_invite_do_not_learn_the_address)
+{
+	// A viewer queue or a public room behind the project's relay: when the relay turns the key away, who
+	// holds the invite must not be told where this computer is. The room waits for a new key.
+	struct Way
+	{
+		const char *name;
+		std::function<void(Host &)> before;
+		std::function<void(Host &)> close;
+	};
+	const Way ways[] = {
+		{ "queue on", [](Host &h) { h.SetQueueDoor(true); }, [](Host &h) { h.SetQueueDoor(false); } },
+		{ "queue was on", [](Host &h) { h.SetQueueDoor(true); h.SetQueueDoor(false); }, [](Host &) {} },
+		{ "public", nullptr, [](Host &) {} },
+		// The queue's end comes after the new key (the phones' queue has a thread of its own)
+		{ "queue still on", [](Host &h) { h.SetQueueDoor(true); }, nullptr },
+	};
+	for(const Way &way : ways)
+	{
+		std::printf("  %s\n", way.name);
+		const std::string ann = MakeRelayAccessKey();
+		TestRelay r(false, [&](RelayConfig &c) {
+			c.open = false;
+			RelayAccessKey k;
+			k.hash = RelayAccessKeyHash(ann);
+			k.name = "Ann";
+			c.access_keys = { k };
+		});
+		FakeMeetingPoint point;
+		auto hp = HostWithRelay(r, 4, [&](HostConfig &c) {
+			c.relay = r.Link(ann);
+			c.relay_fallback = true;
+			c.meet = TestMeet(point, {});
+			c.meet.own_addresses = true;
+		});
+		TestHost &h = *hp;
+		if(way.before)
+			way.before(*h.host);
+		else
+			h.host->KeyWentToStrangers(h.config.secret);
+		h.host->AddTicket("ticket-1", TicketRights(), 60000);
+		CHECK(WaitFor([&] { return HostNotesFor(point, h.config.secret).size() == 1; }, 3000));
+		CHECK(NamesPort(HostNotesFor(point, h.config.secret), r.relay->Port()));
+
+		// The key is taken away
+		r.relay->SetAccess(false, {});
+		CHECK(WaitFor([&] { return h.host->Reach().relay_fallback; }, 4000));
+		CHECK(h.host->Reach().needs_new_key);
+		const Invite old_invite = h.MakeInvite();
+		h.host->KeyWentToStrangers(h.config.secret); // somebody hands it out still: that is the old one's business
+		// Longer than the first note without a relay would take
+		SleepMs(700);
+		CHECK(!NamesPort(HostNotesFor(point, h.config.secret), h.host->Port()));
+		CHECK(h.host->Reach().public_address.empty());
+		CHECK(!h.host->WebGuestsOn());
+		CHECK(h.host->OpenTickets().empty());
+		h.host->AddTicket("ticket-2", TicketRights(), 60000);
+		CHECK(h.host->OpenTickets().empty());
+		{
+			// Not even who knows where it is gets an answer
+			TestGuest late(old_invite, "Late", kWantAll, 700);
+			std::string why;
+			CHECK(!late.Connect(&why));
+			CHECK(why.find("No answer") != std::string::npos);
+		}
+
+		// The new key is not handed to anybody, and friends who get it join this computer
+		if(way.close)
+			way.close(*h.host);
+		const Secret old_secret = h.config.secret;
+		h.config.secret = GenerateSecret();
+		h.host->SetSecret(h.config.secret);
+		CHECK(!h.host->Reach().needs_new_key);
+		CHECK(h.host->Reach().relay_fallback);
+		CHECK(WaitFor([&] { return NamesPort(HostNotesFor(point, h.config.secret), h.host->Port()); }, 5000));
+		CHECK(!NamesPort(HostNotesFor(point, old_secret), h.host->Port()));
+		TestGuest friend_guest(h.MakeInvite(), "Friend");
+		h.host->SetQueueDoor(false);
+		CHECK(friend_guest.Connect());
+		TestGuest again(old_invite, "Again", kWantAll, 700);
+		CHECK(!again.Connect());
+	}
+}
+
+TEST(net_project_relay_gone_is_known_to_the_room_that_follows)
+{
+	// Another source, the console back after a loss: a new Host with the same key and the room's memory
+	const std::string ann = MakeRelayAccessKey();
+	TestRelay r(false, [&](RelayConfig &c) { c.open = false; });
+	FakeMeetingPoint point;
+	HostMemory memory;
+	Secret secret;
+	{
+		TestHost before(4);
+		before.host->SetQueueDoor(true);
+		before.host->SetQueueDoor(false);
+		secret = before.config.secret;
+		memory = before.host->Memory();
+	}
+	CHECK(memory.stranger_keys.count(secret) == 1);
+	HostConfig config;
+	config.port = 0;
+	config.secret = secret;
+	config.relay = r.Link(ann);
+	config.relay_fallback = true;
+	config.meet = TestMeet(point, {});
+	config.meet.own_addresses = true;
+	Host next(config, HostCallbacks());
+	next.Remember(memory);
+	std::string error;
+	CHECK(next.Start(&error));
+	CHECK(WaitFor([&] { return next.Reach().relay_fallback; }, 3000));
+	CHECK(next.Reach().needs_new_key);
+	SleepMs(300);
+	CHECK(!NamesPort(HostNotesFor(point, secret), next.Port()));
+	next.Stop();
+	// With another key than the one the strangers have, it goes on at once
+	config.secret = GenerateSecret();
+	Host other(config, HostCallbacks());
+	other.Remember(memory);
+	CHECK(other.Start(&error));
+	CHECK(WaitFor([&] { return other.Reach().relay_fallback; }, 3000));
+	CHECK(!other.Reach().needs_new_key);
+	other.Stop();
+}
+
 TEST(net_relay_keeps_the_guests_when_the_host_comes_back)
 {
 	TestRelay r(false, [](RelayConfig &c) { c.trunk_timeout_ms = 600; });

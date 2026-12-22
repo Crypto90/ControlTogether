@@ -483,7 +483,17 @@ struct ct_host
 	bool meet_on = true;
 	bool web_wanted = true;
 	bool relay_project = false;
+	/** The project's relay is gone, friends join this device: no more strangers from here on (OnReach()). */
 	bool fell_back = false;
+	/** RelayGone() has begun. */
+	bool relay_going = false;
+	/** One new key at a time (the app's threads, the host's own); a new key may bring on RelayGone() with another one. */
+	std::recursive_mutex key_mutex;
+	uint64_t keys_made = 0;
+	/** The room was public then: it stays off the list, whatever the app says of the room. With room_mutex. */
+	bool made_private = false;
+	/** Guests of this room get to this host (the meeting point has its note, a relay chosen serves it): only then it is listed. With room_mutex. */
+	bool list_ready = false;
 
 	// The room, as the list shows it and the room code leads to it
 	std::mutex room_mutex;
@@ -655,6 +665,7 @@ struct ct_host
 			j += ",\"code\":" + Js(code_kept ? code_shown : std::string()) + ",\"codeProblem\":" + Js(code_problem);
 			j += ",\"listed\":" + std::string(room_announced && list_problem.empty() ? "true" : "false");
 			j += ",\"listProblem\":" + Js(room.listed ? list_problem : std::string());
+			j += ",\"madePrivate\":" + std::string(made_private ? "true" : "false");
 			j += ",\"previewMs\":" + std::to_string(room.listed && room_announced && preview_on ? picture_ms : 0);
 		}
 		j += RoomJson(r);
@@ -730,25 +741,31 @@ struct ct_host
 	void OnReach()
 	{
 		const HostReach r = host->Reach();
-		bool changed = false;
+		bool gone = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
-			if(r.relay_fallback && !fell_back)
-			{
-				// The project's relay turned the key away: friends join this device directly now
-				fell_back = true;
-				MakeInvites();
-				changed = true;
-			}
+			// Once: the new key below says so again, on this thread
+			gone = r.relay_fallback && !relay_going;
+			relay_going = relay_going || gone;
 		}
-		if(changed)
-		{
-			// This device's upload carries no larger room; who is in stays
-			if(host->MaxGuests() > kDirectGuests)
-				host->SetMaxGuests(kDirectGuests);
-			RoomChanged();
-		}
+		if(gone)
+			RelayGone(r);
+		else
+			RoomChanged(); // the list, the code and the room link wait for the meeting point and the relay
 		SendState();
+	}
+
+	/** The project's relay turned the key away: friends join this device directly now (the desktop's CoPlayCheckRelayGone). */
+	void RelayGone(const HostReach &r);
+	/** A relay is chosen and does not serve this session right now. */
+	bool WaitsForRelay()
+	{
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!config.relay.Valid() || fell_back)
+				return false;
+		}
+		return host->Reach().relay != RelayState::Ok;
 	}
 
 	void RoomChanged()
@@ -882,11 +899,17 @@ struct ct_host
 				web = web_link;
 			}
 			const bool locked = host->Locked();
+			const HostReach reach = host->Reach();
+			const bool no_relay = WaitsForRelay();
 			lock.lock();
+			// Off the list since (the relay went): what was read above is the new invite, which is not for it
+			r.listed = r.listed && room.listed;
 			const bool can_list = meet_on && !rooms_url.empty() && !code_inv.empty();
+			// Not before the room is this host's at the meeting point: whoever reads the list could be there first
+			list_ready = list_ready || (reach.meet == MeetState::Ok && !reach.meet_taken && !no_relay);
 
 			// The list of public rooms
-			if(r.listed && can_list && !locked)
+			if(r.listed && can_list && list_ready && !locked)
 			{
 				lock.unlock();
 				const std::string form = AnnounceForm(r, code_inv, web, supporter);
@@ -967,7 +990,10 @@ struct ct_host
 			else if(r.listed)
 			{
 				// Public, but not on the list now: without the meeting point it cannot be; closed, it is not meant to
-				const std::string problem = can_list ? std::string() : "A public room needs the meeting point (Settings › Network).";
+				const std::string problem = !can_list ? "A public room needs the meeting point (Settings › Network)."
+					: list_ready ? ""
+					: reach.meet == MeetState::Failed ? "The meeting point does not answer, so nobody could join: the room is listed once it does."
+					: reach.meet_taken ? "Another session already uses this room's invite: make a new invite, then the room is listed." : "";
 				if(problem != list_problem)
 				{
 					list_problem = problem;
@@ -1047,7 +1073,7 @@ struct ct_host
 			if(room_stop || room_changed || room_poke)
 				continue;
 			uint64_t until = SteadyMs() + 60000;
-			if(room_announced || (r.listed && can_list))
+			if(room_announced || (r.listed && can_list && list_ready))
 				until = std::min(until, std::max(next_announce, SteadyMs() + 400));
 			if(room_announced && picture_ms > 0 && picture_new)
 				until = std::min(until, std::max(next_picture, SteadyMs() + 400));
@@ -1154,7 +1180,8 @@ struct ct_host
 	void Event(const std::string &json);
 	void Knocks();
 	void KeyMouse(const KeyMouseUpdate &u);
-	void NewKey(bool start_over);
+	/** @param relay_gone the project's relay went: the invites lead to this device from now on, and only its friends get them */
+	void NewKey(bool start_over, bool relay_gone = false);
 	size_t GuestLimit();
 
 	// Under mutex
@@ -1424,8 +1451,19 @@ void ct_host_set_room(ct_host *h, const char *json)
 		r.title.resize(80);
 	if(r.game.size() > 80)
 		r.game.resize(80);
+	// Strangers read its invite on the list: said before it goes there
+	if(r.listed && h->host)
+	{
+		Secret secret;
+		{
+			std::lock_guard<std::mutex> lock(h->mutex);
+			secret = h->config.secret;
+		}
+		h->host->KeyWentToStrangers(secret);
+	}
 	{
 		std::lock_guard<std::mutex> lock(h->room_mutex);
+		r.listed = r.listed && !h->made_private;
 		h->room = r;
 		h->room_changed = true;
 	}
@@ -1674,6 +1712,11 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	h->RoomHooks(hcb, c);
 	ExtrasHook(self, hcb);
 	h->host = std::make_unique<Host>(c, hcb);
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		if(h->room.listed)
+			h->host->KeyWentToStrangers(c.secret);
+	}
 	std::string why;
 	if(!h->host->Start(&why))
 	{
@@ -2325,19 +2368,34 @@ void ct_host::KeyMouse(const KeyMouseUpdate &u)
 	pointer.Update(u.slot, s, u.wheel_y, u.wheel_x, SteadyMs());
 }
 
-void ct_host::NewKey(bool start_over)
+void ct_host::NewKey(bool start_over, bool relay_gone)
 {
 	if(!host)
 		return;
+	std::lock_guard<std::recursive_mutex> one(key_mutex);
+	const uint64_t turn = ++keys_made;
 	const Secret secret = GenerateSecret();
 	if(start_over)
 		host->StartOver(secret);
 	else
-		host->SetSecret(secret, NewKeyFor::GuestsInside);
+		host->SetSecret(secret, relay_gone ? NewKeyFor::Nobody : NewKeyFor::GuestsInside);
+	if(turn != keys_made)
+		return; // the relay was gone: RelayGone() made another one meanwhile
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		std::lock_guard<std::mutex> room_lock(room_mutex);
 		config.secret = secret;
+		if(room.listed && !relay_gone)
+		{
+			host->KeyWentToStrangers(secret); // the list gets this one, too
+			relay_gone = host->Reach().relay_fallback && !fell_back; // unless the relay went this moment
+		}
+		if(relay_gone)
+		{
+			fell_back = true;
+			made_private = made_private || room.listed;
+			room.listed = false;
+		}
 		MakeInvites();
 		// A new room code with it; the old one is taken off the list
 		if(code_sent && !code_alias_id.empty())
@@ -2354,6 +2412,39 @@ void ct_host::NewKey(bool start_over)
 	}
 	room_wake.notify_all();
 	SendState();
+}
+
+void ct_host::RelayGone(const HostReach &r)
+{
+	coplay::RelayGone gone;
+	gone.device = true;
+	gone.refusal = r.relay_refusal;
+	gone.error = r.relay_error;
+	// The queue ends, the room leaves the list and the room link leads here no more: each of them looks at
+	// what NewKey() sets together with the new invites, so that none of them hands those out
+	gone.queue_ended = !ctqueue::Id(*queue).empty();
+	{
+		std::lock_guard<std::mutex> lock(room_mutex);
+		gone.made_private = room.listed || made_private;
+	}
+	gone.link_off = ctinternal::HostHasLink(this);
+	gone.new_invite = r.needs_new_key || gone.queue_ended || gone.made_private;
+	if(gone.queue_ended)
+		ct_host_queue_on(this, 0);
+	if(gone.new_invite)
+		NewKey(false, true);
+	else
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		fell_back = true;
+		MakeInvites();
+	}
+	// This device's upload carries no larger room; who is in stays
+	if(host->MaxGuests() > kDirectGuests)
+		host->SetMaxGuests(kDirectGuests);
+	ExtrasNotice(this, RelayGoneText(gone));
+	RoomChanged();
+	ctinternal::HostPokeLink(this);
 }
 
 void ct_host_set_can_control(ct_host *h, int slot, int allowed)
@@ -2944,20 +3035,38 @@ void LinkLoop(ct_host *h)
 	while(!x.link_stop)
 	{
 		x.link_poke = false;
-		const std::string name = x.link_name, spelling = x.link_spelling;
+		std::string name = x.link_name;
+		const std::string spelling = x.link_spelling;
+		const bool live = x.link_live;
 		lock.unlock();
 		std::string invite, web, key;
+		Secret secret;
 		{
 			std::lock_guard<std::mutex> l(h->mutex);
 			invite = h->code_invite; // through the meeting point when it is on, else with the address
 			web = h->web_link;
+			secret = h->config.secret;
+			// The project's relay is gone: who follows the link would learn this device's address. It leads
+			// here no more while this session lasts
+			if(h->fell_back)
+				name.clear();
 		}
+		// With a relay chosen, only once it is there: should it turn this session away, nobody has the invite yet
+		if(!invite.empty() && !live && h->WaitsForRelay())
+			invite.clear();
 		// With the viewer queue on, the link leads to the queue: nobody gets the room's invite without a ticket
 		const std::string queue = ctqueue::Id(*h->queue);
 		if(!queue.empty())
 		{
 			invite.clear();
 			web.clear();
+		}
+		else if(!name.empty() && !invite.empty())
+		{
+			// Anybody may have the link. And once more, now that it is said: the relay may have gone meanwhile
+			h->host->KeyWentToStrangers(secret);
+			if(!live && h->WaitsForRelay())
+				invite.clear();
 		}
 		{
 			std::lock_guard<std::mutex> l(h->room_mutex);
@@ -3142,6 +3251,8 @@ std::string ExtrasState(ct_host *h)
 			invite_now = LinkKey(std::string(), std::string(), queue_now);
 		else if(!h->code_invite.empty())
 			invite_now = LinkKey(h->code_invite, h->web_link, std::string());
+		if(h->fell_back)
+			invite_now.clear(); // it leads here no more (RelayGone())
 	}
 	std::lock_guard<std::mutex> lock(x.mutex);
 	j += ",\"hostTakesTurns\":" + Bool(x.host_takes_turns) + ",\"order\":[";
@@ -3794,11 +3905,24 @@ std::string HostName(ct_host *h) { return h ? h->name : std::string(); }
 
 // For the viewer queue (ctqueue_internal.h)
 
+bool HostHasLink(ct_host *h)
+{
+	std::lock_guard<std::mutex> lock(h->extras->mutex);
+	return !h->extras->link_name.empty();
+}
+
+void HostRelayAsProjects(ct_host *h)
+{
+	h->relay_project = true;
+	h->config.relay_fallback = true;
+}
+
 ctqueue::Room HostQueueRoom(ct_host *h)
 {
 	ctqueue::Room r;
 	r.hosting = h->host != nullptr;
 	r.host_name = h->name;
+	const bool connected = h->host && h->host->Reach().relay == RelayState::Ok;
 	// A guest runs it for its stream (ct_host_queue_manager): its name, and whose chat it reads
 	if(Host *host = h->host.get())
 	{
@@ -3819,7 +3943,8 @@ ctqueue::Room HostQueueRoom(ct_host *h)
 			r.manager_twitch = h->queue_manager_twitch;
 			r.manager_chat = h->queue_manager_chat;
 		}
-		r.relay = h->config.relay.Valid() && !h->fell_back;
+		r.relay_chosen = h->config.relay.Valid() && !h->fell_back;
+		r.relay = r.relay_chosen && connected;
 		r.twitch = !h->queue_twitch.empty() ? h->queue_twitch : h->twitch;
 		r.chat = h->queue_chat;
 		// Called viewers join through the relay: the page's link works in the apps too

@@ -23,8 +23,10 @@ struct Room
 {
 	/** Sharing runs (the co-play host is there). */
 	bool hosting = false;
-	/** Through a relay that holds: only then may the queue be on (nobody in it learns this device's address). */
+	/** Through a relay that is there now: only then the queue is turned on and calls anybody in (nobody in it learns this device's address). */
 	bool relay = false;
+	/** One is chosen, and there or not. */
+	bool relay_chosen = false;
 	/** The streamer's name, its Twitch login while live there, what it plays. */
 	std::string host_name;
 	std::string twitch;
@@ -50,7 +52,7 @@ struct Room
 
 	bool SameWord(const Room &o) const
 	{
-		return host_name == o.host_name && twitch == o.twitch && chat == o.chat && title == o.title && room_link == o.room_link && invite == o.invite
+		return relay == o.relay && host_name == o.host_name && twitch == o.twitch && chat == o.chat && title == o.title && room_link == o.room_link && invite == o.invite
 			&& manager == o.manager && manager_name == o.manager_name && manager_twitch == o.manager_twitch
 			&& manager_chat == o.manager_chat;
 	}
@@ -120,6 +122,10 @@ ctqueue::Queue &HostQueue(ct_host *h);
 void HostSendState(ct_host *h);
 /** The room link's thread hears that the queue went on or off: the link leads to the queue, or back to the room. */
 void HostPokeLink(ct_host *h);
+/** Whether this host has a room link. */
+bool HostHasLink(ct_host *h);
+/** For the core's test, before the start: the relay set counts as the project's, which the session may go on without. */
+void HostRelayAsProjects(ct_host *h);
 
 } // namespace ctinternal
 

@@ -159,6 +159,7 @@ bool Host::Start(std::string *error)
 	meet_on = config.meet.Enabled();
 	relay_on = config.relay.Valid();
 	relay_fell_back = false;
+	holds_back = false;
 	if(relay_on)
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -244,6 +245,7 @@ HostMemory Host::Memory()
 	m.had_friend = had_friend;
 	m.counted_friends = counted_friends;
 	m.meet_host_key = meet_host_key;
+	m.stranger_keys = stranger_keys;
 	return m;
 }
 
@@ -261,6 +263,7 @@ void Host::Remember(const HostMemory &m)
 	counted_friends.insert(m.counted_friends.begin(), m.counted_friends.end());
 	if(m.meet_host_key != Secret{})
 		meet_host_key = m.meet_host_key;
+	stranger_keys.insert(m.stranger_keys.begin(), m.stranger_keys.end());
 }
 
 void Host::StopWith(ByeReason reason)
@@ -835,6 +838,8 @@ void Host::HandlePacket(const uint8_t *data, size_t size, const Address &from, u
 		HandleRelayPacket(data, size, from, now_ms, d);
 		return;
 	}
+	if(holds_back)
+		return; // strangers hold the key: this computer is not here for them
 	// A STUN server telling this socket's address on the internet
 	if(meet_on && stun.Handle(data, size, from, now_ms))
 		return;
@@ -1778,6 +1783,8 @@ void Host::TickMeet(uint64_t now_ms, Deferred &d)
 		TickMeetRelay(now_ms, d);
 		return;
 	}
+	if(holds_back)
+		return; // the note that is there names the relay, and stays until there is a new key
 	TickUnreached(now_ms, d);
 	std::vector<Address> servers;
 	if(stun_resolver.Take(servers))
@@ -1867,6 +1874,7 @@ HostReach Host::BuildReach()
 		r.relay_error = trunk.error;
 		r.relay_refusal = trunk.refusal;
 		r.relay_fallback = relay_fell_back;
+		r.needs_new_key = holds_back;
 		r.relay_max_kbps = trunk.state == RelayState::Ok ? trunk.max_kbps : 0;
 	}
 	r.meet = meet_worker ? meet_worker->State() : MeetState::Off;
@@ -1895,6 +1903,8 @@ void Host::OnMeetNotes(const std::vector<MeetNote> &notes)
 	bool newcomer = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
+		if(holds_back)
+			return; // a packet to them would show them this computer
 		uint64_t now_ms = NowMs();
 		for(const MeetNote &note : notes)
 		{
@@ -2696,6 +2706,8 @@ void Host::AddTicket(const std::string &ticket, const TicketRights &rights, uint
 	if(ticket.empty() || ticket.size() > kMaxTicketLength)
 		return;
 	std::lock_guard<std::mutex> lock(mutex);
+	if(relay_fell_back)
+		return; // a viewer would come to this computer itself
 	Ticket &t = tickets[ticket];
 	t.rights = rights;
 	t.expires_ms = NowMs() + valid_ms;
@@ -2711,6 +2723,15 @@ void Host::SetQueueDoor(bool on)
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	queue_door = on;
+	// (without the relay it calls nobody)
+	if(on && !relay_fell_back)
+		stranger_keys.insert(config.secret);
+}
+
+void Host::KeyWentToStrangers(const Secret &key)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	stranger_keys.insert(key);
 }
 
 std::vector<std::string> Host::OpenTickets()
@@ -3001,6 +3022,9 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 		// Addresses met through the old room are not sent to any more
 		punches.clear();
 		d.logs.push_back("New invite: the ones handed out before do not get in any more");
+		// The next viewers of a queue get this one (without the relay there are none)
+		if(queue_door && !relay_fell_back)
+			stranger_keys.insert(secret);
 		// The relay lets guests in with the invite's key: it gets the new one at once
 		const uint64_t now = NowMs();
 		if(relay_on)
@@ -3018,6 +3042,16 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 	// Set before the network thread started and kept until it has ended
 	if(meet_worker)
 		meet_worker->SetSecret(secret);
+	{
+		// Only now, with the note's room and seal changed too: from here on nothing goes to the old key
+		std::lock_guard<std::mutex> lock(mutex);
+		if(holds_back && !stranger_keys.count(secret))
+		{
+			holds_back = false;
+			d.logs.push_back("Guests with the new invite join this computer directly");
+			StartDirect(NowMs(), d);
+		}
+	}
 	Fire(d);
 	// Browsers on their way in had their answers sealed with the old key
 	OnWebAnswers();
@@ -4218,7 +4252,7 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 		ForwardWebNotes(texts);
 		return;
 	}
-	if(!web)
+	if(!web || holds_back)
 		return;
 	for(const std::string &text : texts)
 	{
@@ -4249,7 +4283,7 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 void Host::OnWebAnswers()
 {
 	// With a relay, the relay answers browsers (this gateway only waits for going on without it)
-	if(relay_on)
+	if(relay_on || holds_back)
 		return;
 	// On the gateway's own thread, which outlives this call: the gateway does too
 	WebGateway *gateway;
