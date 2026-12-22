@@ -213,7 +213,7 @@ struct GuestSettingsGroups: View {
         SGroup("Webcam") { WebcamOptions(inGame: inGame) }
         SGroup("When others go live") {
             SToggle("Leave me out of their streams",
-                    "Your voice, webcam and name stay out of what the other players stream. Players with an older version of the app do not know this yet.",
+                    "Your voice, webcam and name stay out of what the other players stream with the app or its OBS overlay. A recording of the app's window or of their computer's sound still has them. Players with an older version of the app do not know this yet.",
                     on: noStreams, keywords: "privacy stream twitch live leave out") {
                 noStreams = $0
                 model.settings.noStreams = $0

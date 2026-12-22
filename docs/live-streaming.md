@@ -163,6 +163,10 @@ It counts for the app's own stream, the [stream scenes](stream-scenes.md) and ev
 alike, from the moment it is switched on (`gui/src/streampeople.cpp`). The room's chat is never in the app's own
 stream; the overlay can show it, and leaves out what such a player writes.
 
+What it cannot cover is a recording of the app's window or of the computer's sound, with OBS or any other
+program: that takes what the streamer sees and hears, and there everybody is. Whoever streams that way and has
+the overlay on is reminded of it under the players in the stream menu.
+
 A player who is live sees **NOT IN STREAM** on such a player's tile. The choice
 travels with the player's other media flags (`kMediaNoStreams`, next to
 `kMediaLive` for "live now", in `coplay/include/coplay/protocol.h`). Players and hosts

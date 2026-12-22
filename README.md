@@ -500,7 +500,7 @@ The stream key is kept in the macOS keychain, the Windows Credential Manager or 
 
 You do not need friends in the session to use this for your stream.
 
-- **No capture card needed.** The game picture is on your computer, through Remote Play or because the game runs there, so OBS can capture the app's window directly.
+- **No capture card needed.** The game picture is on your computer, through Remote Play or because the game runs there, so OBS can capture the app's window directly. Such a capture, and one of the computer's sound, has everybody in it, also who asked to be left out of streams; the overlay and the app's own stream leave them out.
 - **Controller visualization.** The overlay shows your controller live: buttons, sticks and triggers. With friends in the session it shows everybody's.
 - **Or play on the TV.** With **I play on the TV** (controller only) the computer shows no picture and only sends your controller to the console and feeds the overlay. The picture for your stream then comes from your own capture, for example a capture card.
 

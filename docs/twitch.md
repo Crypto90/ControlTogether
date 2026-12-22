@@ -125,7 +125,8 @@ go from the chat element too. Since 1.4.5 the chat element shows the chat of eve
 Scene Collection → Import; `LiveScenes::exportObs`): "Game with overlay" (the app's window as
 OBS captures it on each system, on macOS also its sound; the overlay page; the alerts) and
 one scene for each stream scene with the alerts on top, all Browser Sources of the overlay
-server at 1920 × 1080. OBS may ask once which window to capture.
+server at 1920 × 1080. OBS may ask once which window to capture. The window and its sound have
+everybody in them, also who asked to be [left out of streams](live-streaming.md#being-left-out).
 
 ## Testing without Twitch
 

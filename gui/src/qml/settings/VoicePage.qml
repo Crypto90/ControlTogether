@@ -604,7 +604,7 @@ C.SettingsPage {
 
         C.SettingsRow {
             title: qsTr("Leave me out of their streams")
-            subtitle: qsTr("Your voice, webcam and name stay out of what the other players stream. Players with an older version of the app do not know this yet.")
+            subtitle: qsTr("Your voice, webcam and name stay out of what the other players stream with the app or its OBS overlay. A recording of the app's window or of their computer's sound still has them. Players with an older version of the app do not know this yet.")
             keywords: qsTr("privacy consent opt out stream twitch")
             textMinimum: 200
             switchItem: leaveOut

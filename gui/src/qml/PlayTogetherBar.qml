@@ -1480,6 +1480,16 @@ Rectangle {
                         }
                     }
                 }
+
+                // The overlay leaves them out as our own stream does; what else OBS takes from this computer has them
+                Text {
+                    Layout.fillWidth: true
+                    visible: Chiaki.overlayUrl.length > 0 && panel.players.some((p) => !!p.noStreams && !p.you)
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 12
+                    color: C.Theme.textSoft
+                    text: qsTr("Somebody here asked to be left out of streams. The OBS overlay leaves them out. If OBS captures this window or the computer's sound, they are in it.")
+                }
             }
 
             // ---------------------------------------- one's own microphone, voices and webcam
