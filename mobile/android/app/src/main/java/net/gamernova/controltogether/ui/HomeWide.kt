@@ -135,8 +135,9 @@ internal fun HomeWide(
                 Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side)) {
                     // The desktop's row needs more room than its other steps: a tablet upright has the compact one, and this
                     // week's look is in it only where nothing has to give way for it, else in a row of its own under it
-                    val week = width >= 1240.dp
-                    Header(name, avatar, friendsNews, tv, compact = !tv && width < 960.dp, phone = !tv && width < 480.dp, week = week,
+                    val small = !tv && width < 960.dp
+                    val week = width >= if (small) 780.dp else 1240.dp
+                    Header(name, avatar, friendsNews, tv, compact = small, phone = !tv && width < 480.dp, week = week,
                         onIntro, onYou = { SettingsNav.at("profile"); onSettings() }, onFriends, onSettings)
                     if (!week) WeekPill(under = true)
                 }
@@ -198,6 +199,10 @@ private fun Header(
                 style = MaterialTheme.typography.titleMedium.copy(brush = Ct.nameGradient, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
                 maxLines = 1, modifier = Modifier.weight(1f),
             )
+            if (week) {
+                WeekPill(short = true)
+                Spacer(Modifier.size(8.dp))
+            }
             CtIconButton("gift", "Shop", onShop, size = 42.dp)
             Spacer(Modifier.size(8.dp))
             YourClips(42.dp)
@@ -278,10 +283,10 @@ private fun YourClips(size: Dp) {
  * (the motif's side, darkened where the words stand), its name in its colour, its controller skin standing at the
  * banner's edge like a sticker. Opens the look's window (ThisWeek, LooksNotice.kt). While that window was not seen
  * here, a light at its corner and a ring in the look's colour call in two calm steps. Nothing without a look of this
- * week. `under`: in a row of its own under the header (a phone, an upright tablet, a TV).
+ * week. `short`: the name alone (in an upright tablet's row); `under`: in a row of its own under the header (a phone, a TV).
  */
 @Composable
-private fun WeekPill(under: Boolean = false) {
+private fun WeekPill(short: Boolean = false, under: Boolean = false) {
     val week = net.gamernova.controltogether.ThisWeek.look ?: return
     val tint = remember(week.accent) {
         runCatching { Color(android.graphics.Color.parseColor(week.accent)) }.getOrDefault(Ct.focus)
@@ -324,13 +329,13 @@ private fun WeekPill(under: Boolean = false) {
                 Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
                     0f to ground.copy(alpha = 0.9f), 0.6f to ground.copy(alpha = 0.5f), 1f to ground.copy(alpha = 0f))))
                 Box(Modifier.matchParentSize().border(1.dp, tint.copy(alpha = 0.5f), shape))
-                Column(Modifier.padding(start = skinRoom + 16.dp, end = 60.dp).align(Alignment.CenterStart)) {
-                    Text("NEW THIS WEEK", color = androidx.compose.ui.graphics.lerp(tint, Color.White, 0.25f), fontSize = 9.sp,
+                Column(Modifier.padding(start = skinRoom + 16.dp, end = if (short) 26.dp else 60.dp).align(Alignment.CenterStart)) {
+                    if (!short) Text("NEW THIS WEEK", color = androidx.compose.ui.graphics.lerp(tint, Color.White, 0.25f), fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp, lineHeight = 11.sp, maxLines = 1)
-                    Text(week.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, lineHeight = 18.sp,
+                    Text(week.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (short) 14.sp else 15.sp, lineHeight = 18.sp,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold,
                             brush = Brush.horizontalGradient(listOf(Color.White, androidx.compose.ui.graphics.lerp(tint, Color.White, 0.3f)))),
-                        modifier = Modifier.widthIn(max = 220.dp))
+                        modifier = Modifier.widthIn(max = if (short) 130.dp else 220.dp))
                 }
                 if (calling) Box(Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 9.dp).size(8.dp).clip(CircleShape)
                     .background(tint.copy(alpha = if (lit) 1f else 0.35f)))
