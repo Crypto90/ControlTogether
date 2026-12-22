@@ -10,7 +10,8 @@
 // decides nothing; the streamer's app does. A viewer never talks to the streamer and learns nothing
 // about the streamer's address: the invite it gets when called leads through the streamer's relay.
 //
-// It stores no IP addresses and writes no log of its own; names are what the viewers typed or what
+// It stores no IP addresses (a keyed hash of the streamer's goes with its queue, see
+// PSRPT_QUEUE_PER_ADDRESS) and writes no log of its own; names are what the viewers typed or what
 // the streamer's app proved from its chat. Everything of a queue is gone a minute after its streamer
 // stops.
 //
@@ -49,6 +50,13 @@ const PSRPT_QUEUE_SYNC_MS = 2000;
 const PSRPT_QUEUE_POLL_MS = 3000;
 /** Queues at the same time. */
 const PSRPT_QUEUE_MAX = 200;
+/**
+ * Queues one address may have open at the same time; '0': no limit. Keeps one address from taking all of
+ * them. Counted under a keyed hash of the address that goes with the queue. Behind a reverse proxy name
+ * the header with the client's address in PSRPT_QUEUE_CLIENT_HEADER: queues from a private address are
+ * not limited, because that is most likely the proxy, and so everybody.
+ */
+const PSRPT_QUEUE_PER_ADDRESS = '5';
 /** Viewers in one line at most (the app's kQueueMaxEntries). */
 const PSRPT_QUEUE_MAX_ENTRIES = 300;
 /** New places one address may take in an hour (a viewer coming back to its place does not count). */
@@ -151,8 +159,8 @@ function psrpt_queue_text($value, int $most): ?string
     return psrpt_queue_plain($value);
 }
 
-/** A keyed hash of the client's address that changes every day, for the limit of new places per address. */
-function psrpt_queue_client(string $dir): string
+/** The client's address: the one a reverse proxy passes on, where it is named, else the connection's own. */
+function psrpt_queue_address(): string
 {
     $address = '';
     $header = (string) psrpt_queue_setting('PSRPT_QUEUE_CLIENT_HEADER', PSRPT_QUEUE_CLIENT_HEADER);
@@ -161,9 +169,13 @@ function psrpt_queue_client(string $dir): string
         $list = explode(',', is_string($passed) ? $passed : '');
         $address = trim((string) end($list));
     }
-    if (filter_var($address, FILTER_VALIDATE_IP) === false) {
-        $address = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
-    }
+    return filter_var($address, FILTER_VALIDATE_IP) === false ? (string) ($_SERVER['REMOTE_ADDR'] ?? '') : $address;
+}
+
+/** A keyed hash of the client's address that changes every day, for the limits per address. */
+function psrpt_queue_client(string $dir): string
+{
+    $address = psrpt_queue_address();
     if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
         $address = bin2hex(substr((string) inet_pton($address), 0, 8));
     }
@@ -263,18 +275,40 @@ function psrpt_queue_remove(string $folder): void
     @rmdir($folder);
 }
 
-/** Now and then: queues nobody has heard of for a while go. */
-function psrpt_queue_sweep(string $dir, int $ttl): void
+/** Now and then, and at once where room is needed: queues nobody has heard of for a while go. */
+function psrpt_queue_sweep(string $dir, int $ttl, bool $at_once = false): void
 {
-    if (random_int(1, 50) !== 1) {
+    if (!$at_once && random_int(1, 50) !== 1) {
         return;
     }
     foreach (glob($dir . DIRECTORY_SEPARATOR . 'q-*', GLOB_ONLYDIR) ?: [] as $folder) {
         $mtime = @filemtime($folder . DIRECTORY_SEPARATOR . 'queue.json');
-        if ($mtime === false || time() - $mtime > 2 * $ttl) {
+        // One that is being opened this moment has only its folder yet
+        $made = $mtime === false ? @filemtime($folder) : false;
+        if ($made !== false && time() - $made < 60) {
+            continue;
+        }
+        if ($mtime === false || time() - $mtime > ($at_once ? $ttl : 2 * $ttl)) {
             psrpt_queue_remove($folder);
         }
     }
+}
+
+/** Whether this client may open one more queue now (PSRPT_QUEUE_PER_ADDRESS); $by gets what to keep with it. */
+function psrpt_queue_may_open(string $dir, int $ttl, string &$by): bool
+{
+    $most = (int) psrpt_queue_setting('PSRPT_QUEUE_PER_ADDRESS', PSRPT_QUEUE_PER_ADDRESS);
+    $named = (string) psrpt_queue_setting('PSRPT_QUEUE_CLIENT_HEADER', PSRPT_QUEUE_CLIENT_HEADER) !== '';
+    if ($most <= 0 || (!$named && filter_var(psrpt_queue_address(), FILTER_VALIDATE_IP,
+        FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false)) {
+        return true;
+    }
+    $by = psrpt_queue_client($dir);
+    $mine = 0;
+    foreach (glob($dir . DIRECTORY_SEPARATOR . 'q-*', GLOB_ONLYDIR) ?: [] as $folder) {
+        $mine += (psrpt_queue_read($folder, $ttl)['by'] ?? '') === $by ? 1 : 0;
+    }
+    return $mine < $most;
 }
 
 /** The viewers in line: [entry hash => entry], dropping who has not been heard for $ttl seconds. */
@@ -371,13 +405,22 @@ if ($action === 'open' || $action === 'sync' || $action === 'close') {
     if (!is_array($decoded)) {
         psrpt_queue_answer(400, ['ok' => false, 'error' => 'malformed request']);
     }
+    $by = is_string($queue['by'] ?? null) ? $queue['by'] : '';
     if ($queue === null) {
         // A new queue (or one whose streamer was gone too long): room for it?
         if (is_dir($folder)) { // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the queue folder and the entry are named by hashes (psrpt_queue_folder(), psrpt_queue_entry_path())
             psrpt_queue_remove($folder);
         }
-        $count = count(glob($dir . DIRECTORY_SEPARATOR . 'q-*', GLOB_ONLYDIR) ?: []);
-        if ($count >= (int) psrpt_queue_setting('PSRPT_QUEUE_MAX', PSRPT_QUEUE_MAX)) {
+        // 200: other streamers behind the same address may have them
+        if (!psrpt_queue_may_open($dir, $ttl, $by)) {
+            psrpt_queue_answer(200, ['ok' => false, 'error' => 'too many queues from your internet address right now', 'code' => 'rate_limited']);
+        }
+        $most = (int) psrpt_queue_setting('PSRPT_QUEUE_MAX', PSRPT_QUEUE_MAX);
+        if (count(glob($dir . DIRECTORY_SEPARATOR . 'q-*', GLOB_ONLYDIR) ?: []) >= $most) {
+            // Those whose streamers are gone first
+            psrpt_queue_sweep($dir, $ttl, true);
+        }
+        if (count(glob($dir . DIRECTORY_SEPARATOR . 'q-*', GLOB_ONLYDIR) ?: []) >= $most) {
             header('Retry-After: 60');
             psrpt_queue_answer(200, ['ok' => false, 'error' => 'too many queues right now, try again in a minute', 'code' => 'full']);
         }
@@ -385,7 +428,7 @@ if ($action === 'open' || $action === 'sync' || $action === 'close') {
             psrpt_queue_answer(503, ['ok' => false, 'error' => 'the queue cannot be kept']);
         }
     }
-    $written = ['token' => $token_hash, 't' => time(), 'state' => $decoded];
+    $written = ['token' => $token_hash, 't' => time(), 'state' => $decoded] + ($by !== '' ? ['by' => $by] : []);
     if (!psrpt_queue_put($folder . DIRECTORY_SEPARATOR . 'queue.json', (string) json_encode($written, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))) {
         psrpt_queue_answer(503, ['ok' => false, 'error' => 'the queue cannot be kept']);
     }
