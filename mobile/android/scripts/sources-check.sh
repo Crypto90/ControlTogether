@@ -3,7 +3,8 @@
 #
 # Going live from the emulator with a browser source (.github/workflows/mobile.yml, docs/live-streaming.md): live-check.sh
 # with mobile/scripts/source-page.html from this machine on both pictures. In what FFmpeg got of each, the page's colours
-# must be where the page lies, and its tone as high and as loud as the page makes it.
+# must be where the page lies, and its tone as high and as loud as the page makes it. The stream's own pages over and
+# under it (the display and scenes, the alerts) must be exactly as large as their picture, also the one of 1280 x 720.
 #
 #   bash mobile/android/scripts/sources-check.sh [seconds]    as live-check.sh; adds to its report
 set -u
@@ -26,7 +27,7 @@ trap 'kill $server' EXIT
 bash mobile/android/scripts/live-check.sh "$@"
 bad=$?
 python3 - "${1:-15}" <<'EOF' | tee -a "$report"
-import array, math, subprocess, sys
+import array, math, re, subprocess, sys
 at = float(sys.argv[1]) * 2 / 3
 bad = False
 
@@ -66,6 +67,11 @@ for name, width, height, unit, x, y, across in (("wide", 1280, 720, 1280 / 1920,
     parts = [pcm[i:i + 4800] for i in range(0, len(pcm) - 4799, 4800)]
     right = [p for p in parts if 0.2 < level(p, 1000) < 0.3 and max(level(p, 970), level(p, 1030)) < 0.05]
     say(len(right) * 2 > len(parts) > 0, f"in the {name} one its tone of 1000 Hz as loud as it should be in {len(right)} of {len(parts)} tenths of a second")
+
+# What the app measured before the end (LiveStream.kt, measure()): two pages on each picture
+stages = re.findall(r"its stage is (\d+ x \d+) in (\d+ x \d+)", open("dist/android-live-check.txt").read())
+say(len(stages) == 4 and all(stage == picture for stage, picture in stages),
+    "the stages of the stream's own pages: " + ", ".join(f"{stage} in {picture}" for stage, picture in stages))
 sys.exit(bad)
 EOF
 [ "${PIPESTATUS[0]}" = 0 ] || bad=1

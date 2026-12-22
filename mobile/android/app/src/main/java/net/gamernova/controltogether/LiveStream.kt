@@ -446,6 +446,7 @@ object LiveStream {
                 main.postDelayed({
                     val why = start()
                     android.util.Log.i("ControlTogether", if (why.isEmpty()) "live: the test started" else "live: the test did not start: $why")
+                    if (why.isEmpty() && seconds > 0) main.postDelayed({ measure() }, seconds * 1000L - 2000)
                     if (why.isEmpty() && seconds > 0) main.postDelayed({
                         android.util.Log.i("ControlTogether", "live: the test ends: ${String(LiveNative.stats())}")
                         stop()
@@ -454,6 +455,13 @@ object LiveStream {
             }
         }
         main.post(waitForSession)
+    }
+
+    /** The test: whether each page's stage (the display, scenes and alerts) is as large as its picture, to the log. */
+    private fun measure() {
+        for (p in parts.filterNotNull()) for (page in listOfNotNull(p.page, p.alerts))
+            page.js("{const r=document.getElementById('live').getBoundingClientRect();" +
+                "console.log('its stage is '+Math.round(r.right)+' x '+Math.round(r.bottom)+' in ${page.view.width} x ${page.view.height}')}", queue = false)
     }
 
     private fun begin(): String {
