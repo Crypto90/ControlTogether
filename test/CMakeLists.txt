@@ -11,6 +11,7 @@ endif()
 set(CHIAKI_UNIT_SOURCES
 				main.c
 				http.c
+				discovery.c
 				rpcrypt.c
 				gkcrypt.c
 				takion.c
