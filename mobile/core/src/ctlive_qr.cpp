@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 size_t ct_qr_svg(const char *text, char *out, size_t size)
