@@ -3578,8 +3578,9 @@ static void RelayTurnsAway()
 	relay.relay->SetAccess(false, {});
 	CHECK(WaitFor([&] { return hs.Says("\"relayFallback\":true") && hs.Says("\"madePrivate\":true"); }, 6000));
 	CHECK(WaitFor([&] { return hs.Says("\"queue\":{\"on\":false"); }, 6000));
-	CHECK(hs.Says("so the viewer queue has ended, your room is private now, your room link is off and there is a new invite. "
-		"Whoever joins with it connects to this device and learns its internet address.\""));
+	// The notice comes last, once all of it is done
+	CHECK(WaitFor([&] { return hs.Says("so the viewer queue has ended, your room is private now, your room link is off and there is a new invite. "
+		"Whoever joins with it connects to this device and learns its internet address.\""); }, 3000));
 	CHECK(WaitFor([&] { return hs.Count("action=close") == 1 && hs.Count("action=remove") == 1 && hs.Count("action=clear&name=nova") == 1; }, 8000));
 	Invite now;
 	CHECK(DecodeInvite(TextOf(hs.State(), "invite"), now, nullptr));
@@ -3615,7 +3616,7 @@ static void RelayTurnsAway()
 	ct_host *p = HostBehind(ps, relay.Link(relay.key), "{\"public\":false}", inv, sizeof(inv));
 	CHECK(WaitFor([&] { return ps.Says("\"relayFallback\":true"); }, 6000));
 	CHECK(DecodeInvite(inv, before, nullptr) && DecodeInvite(TextOf(ps.State(), "invite"), now, nullptr) && now.secret == before.secret);
-	CHECK(ps.Says("Friends join this device directly and so learn its internet address; your invites and room work as before"));
+	CHECK(WaitFor([&] { return ps.Says("Friends join this device directly and so learn its internet address; your invites and room work as before"); }, 3000));
 	CHECK(ps.Says("\"madePrivate\":false"));
 	CHECK(WaitFor([&] { return NoteNames(ps, now.secret, static_cast<int>(JsonNumber(ps.State(), "port"))); }, 6000));
 	std::this_thread::sleep_for(std::chrono::milliseconds(600));
