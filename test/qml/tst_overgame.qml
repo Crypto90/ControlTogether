@@ -35,6 +35,8 @@ Item {
         property int sessions: 0
         /** The window forgets the holds before the pages hear of a new session, not after. */
         property bool windowFirst: false
+        /** The sessions are Just talk ones, whose lobby takes the keys. */
+        property bool talk: false
 
         function find(from, wanted) {
             if (!from)
@@ -60,7 +62,7 @@ Item {
             if (on) {
                 const c = Qt.createComponent("../../scripts/appshot/qml/org/streetpea/chiaking/SessionBase.qml");
                 verify(c.status === Component.Ready, c.errorString());
-                next = c.createObject(stage, { coplayHosting: true, coplayActive: true, nickname: "PS5 " + ++sessions });
+                next = c.createObject(stage, { coplayHosting: true, coplayActive: true, coplayTalkOnly: talk, nickname: "PS5 " + ++sessions });
             }
             const forgets = !next || !Chiaki.reconnecting;
             if (forgets && windowFirst)
@@ -88,6 +90,8 @@ Item {
         function cleanup() {
             Chiaki.reconnecting = false;
             windowFirst = false;
+            talk = false;
+            Chiaki.scenes.current = "game";
             app.active = false;
             session(false);
         }
@@ -212,7 +216,8 @@ Item {
             // Display from the stream menu: only over a game
             rows.push({ tag: "renderer card", what: "card", game: true });
             for (const row of rows.filter((r) => r.what === "question" || r.what === "card"))
-                rows.push(Object.assign({}, row, { tag: row.tag + ", the window first", windowFirst: true }));
+                rows.push(Object.assign({}, row, { tag: row.tag + ", the window first", windowFirst: true }),
+                          Object.assign({}, row, { tag: row.tag + ", Just talk", talk: true }));
             return rows;
         }
         function test_a_game_starts_under_it(data) {
@@ -235,6 +240,9 @@ Item {
             compare(win.held, data.game ? 1 : 0);
             wait(300);
             windowFirst = !!data.windowFirst;
+            talk = !!data.talk;
+            if (talk)
+                Chiaki.scenes.current = "lobby";
             session(true);
             compare(win.held, 1, "in charge over the new game");
             tryVerify(() => current("streamView"));
@@ -242,6 +250,9 @@ Item {
             compare(win.held, 1);
             keyClick(Qt.Key_Escape);
             tryCompare(win, "held", 0);
+            // The lobby's keys are its own from then on
+            if (talk)
+                tryVerify(() => (stage.Window.activeFocusItem || ({})).scene === "lobby");
             wait(300);
             win.menuRequested();
             compare(win.held, 1, "the stream menu is there again");

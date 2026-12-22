@@ -670,10 +670,14 @@ Item {
     }
     Component.onDestruction: Chiaki.window.setSceneInput(false, false)
 
+    /** Nothing lies over the picture, of this view or of the window (Main.qml): what does has the keys until it goes. */
+    readonly property bool uncovered: holds === 0 && !root.overGame && !root.cardOpen
+    onUncoveredChanged: if (uncovered) Qt.callLater(updateSceneInput)
+
     function updateSceneInput() {
         Chiaki.window.setSceneInput(lobbyTakesInput, lobbyTakesInput && talkOnly);
         // Arrows, Return and Escape, and a controller's buttons, for its people
-        if (lobbyTakesInput && talkOnly && localSceneLoader.item && !menuController.open)
+        if (lobbyTakesInput && talkOnly && localSceneLoader.item && uncovered)
             localSceneLoader.item.sceneItem.forceActiveFocus();
     }
 
