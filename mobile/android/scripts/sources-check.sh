@@ -13,18 +13,16 @@ report=dist/android-live-check.txt
 python3 -m http.server 19400 --bind 127.0.0.1 --directory mobile/scripts > /dev/null 2>&1 &
 server=$!
 trap 'kill $server' EXIT
-# The tests' way in, once live-check.sh has started the app anew: the page is there until the app quits
+# The tests' way in, once live-check.sh has opened it: the page is there until the app quits
+adb shell setprop debug.controltogether.tests 0
 (
-  old=$(adb shell pidof $app)
-  for _ in $(seq 1 150); do
-    now=$(adb shell pidof $app)
-    [ -n "$now" ] && [ "$now" != "$old" ] && break
+  for _ in $(seq 1 180); do
+    [ "$(adb shell getprop debug.controltogether.tests | tr -d '\r')" = 1 ] && break
     sleep 1
   done
-  sleep 10
   adb shell am start -n $app/.MainActivity --es live_source http://10.0.2.2:19400/source-page.html > /dev/null
 ) &
-bash mobile/android/scripts/live-check.sh "$@"
+after_door=12 bash mobile/android/scripts/live-check.sh "$@"
 bad=$?
 python3 - "${1:-15}" <<'EOF' | tee -a "$report"
 import array, math, re, subprocess, sys

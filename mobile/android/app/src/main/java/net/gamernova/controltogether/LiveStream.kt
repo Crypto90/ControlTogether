@@ -431,6 +431,18 @@ object LiveStream {
     // or shown.
     private var testPlaces: List<LivePlace>? = null
 
+    /**
+     * Whether the tests may go live: only with `adb shell setprop debug.controltogether.tests 1`, which a computer connected
+     * to the device can set and no app on it can. Without this any app could send a session to an address of its own.
+     */
+    fun testsMay(): Boolean {
+        val may = runCatching {
+            ProcessBuilder("/system/bin/getprop", "debug.controltogether.tests").start().inputStream.bufferedReader().use { it.readText().trim() } == "1"
+        }.getOrDefault(false)
+        if (!may) android.util.Log.i("ControlTogether", "live: the tests' way in is closed")
+        return may
+    }
+
     fun test(wide: String?, upright: String?, seconds: Int) {
         val list = listOfNotNull(wide?.let { LivePlace("test", "other", "Test", true, false, it) }, upright?.let { LivePlace("test-upright", "other", "Test upright", true, true, it) })
         if (list.isEmpty() || list.any { LivePlaces.missing(it, false).isNotEmpty() }) return
