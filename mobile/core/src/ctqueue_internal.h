@@ -28,6 +28,8 @@ struct Room
 	/** The streamer's name, its Twitch login while live there, what it plays. */
 	std::string host_name;
 	std::string twitch;
+	/** One of the stream's chats is read for "!join" on this device (ct_host_queue_chat). */
+	bool chat = false;
 	std::string title;
 	/** The room link while it leads here ("https://play.controltogether.com/r/nova"), else empty. */
 	std::string room_link;
@@ -39,16 +41,18 @@ struct Room
 	int seats_most = 1;
 	/**
 	 * A guest runs the queue for its stream (ct_host_queue_manager): its slot (0: nobody, the host itself), its
-	 * name, and the Twitch login whose chat it reads for "!join" ("" none: only a desktop app reads chat).
+	 * name, its Twitch login ("" none), and whether it reads a chat for "!join", on whichever platform.
 	 */
 	uint8_t manager = 0;
 	std::string manager_name;
 	std::string manager_twitch;
+	bool manager_chat = false;
 
 	bool SameWord(const Room &o) const
 	{
-		return host_name == o.host_name && twitch == o.twitch && title == o.title && room_link == o.room_link && invite == o.invite
-			&& manager == o.manager && manager_name == o.manager_name && manager_twitch == o.manager_twitch;
+		return host_name == o.host_name && twitch == o.twitch && chat == o.chat && title == o.title && room_link == o.room_link && invite == o.invite
+			&& manager == o.manager && manager_name == o.manager_name && manager_twitch == o.manager_twitch
+			&& manager_chat == o.manager_chat;
 	}
 };
 
@@ -82,8 +86,10 @@ void ManagerChanged(Queue &q, bool managed);
  * change and every second while one does; nothing without one. Takes the queue's locks, then the host's.
  */
 void Share(Queue &q, const Room &room);
-/** "!join CODE" in the Twitch chat of the guest that runs it (QueueAction::Proven): that place is that account's. */
+/** "!join CODE" in a chat of the stream, ours or of the guest that runs it (QueueAction::Proven): that place is that account's. */
 void Proven(Queue &q, const std::string &code, const std::string &id, const std::string &login, const std::string &name, uint8_t badges);
+/** What a chat's "!join CODE" says (live.html's queue-join), as QueueAction::Proven; false when it is none. */
+bool JoinControl(const std::string &json, coplay::QueueControl &c);
 /** A press of Settings as the host's queue takes it (ct_host_queue_set's JSON). */
 std::string SettingsJson(const coplay::QueueControl &c);
 

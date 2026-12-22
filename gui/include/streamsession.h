@@ -1702,6 +1702,8 @@ class StreamSession : public QObject
 		void CoPlayQueueJoin(const ViewerQueueHost::JoinProof &proof);
 		/** The streamer's Twitch login (empty: not logged in to Twitch), and whether any chat is read for "!join". */
 		QString CoPlayQueueChannel() const { return coplay_queue_twitch; }
+		/** One of the stream's chats is read now, so viewers can type "!join CODE" there. */
+		bool CoPlayQueueReadsChat() const { return coplay_queue_chat; }
 		void SetCoPlayQueueChannel(const QString &login, bool chat);
 		/**
 		 * Host only: lets the guest in `slot` run the viewer queue (docs/viewer-queue.md, "A guest runs the queue"),

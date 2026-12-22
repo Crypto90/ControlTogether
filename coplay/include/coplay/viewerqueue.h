@@ -268,12 +268,14 @@ struct QueueShared
 	int seats_most = 1;
 	/** Whose Twitch chat is read for "!join" (its login), "" none. */
 	std::string chat_of;
+	/** A chat of the stream is read for "!join", on whichever platform it is (from 1.4.5; before: chat_of alone). */
+	bool chat_read = false;
 };
 
 /**
  * The queue as JSON for the guest that runs it (QueueNow::state): the keys of the streamer's own queue window
  * (on, id, link, roomLink, error, reached, the settings, round, roundStartedAgo, roundLeft, playing, line, allowed,
- * why, seatsMost) and lineCount, chatOf, timed (the round has a time limit), roundMark (another number each time the
+ * why, seatsMost) and lineCount, chatOf, chatRead, timed (the round has a time limit), roundMark (another number each time the
  * round's clock starts, also for the same players again). `settings` while the queue is off. With clocks, roundStartedAgo,
  * roundLeft and each entry's since are as at now_ms; without, they are 0: two without clocks are equal when nothing
  * but time changed. At most kQueueSharedLine of the line, and never longer than kQueueStateMax.

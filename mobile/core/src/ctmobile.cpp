@@ -520,6 +520,7 @@ struct ct_session
 		bool reset_motion = false;
 		std::vector<std::string> effects;
 		std::string notice;
+		bool runs_queue = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			state = s;
@@ -529,6 +530,7 @@ struct ct_session
 			if(managing != queue_managing)
 			{
 				queue_managing = managing;
+				runs_queue = managing;
 				queue_host.clear();
 				for(const Participant &p : s.participants)
 				{
@@ -579,6 +581,8 @@ struct ct_session
 				cb.console(cb.user, e.c_str());
 		if(!notice.empty())
 			Event("{\"event\":\"notice\",\"text\":" + Quote(notice) + "}");
+		if(runs_queue)
+			SendQueueChat();
 	}
 
 	void OnAudio(const uint8_t *data, size_t size)
@@ -743,6 +747,22 @@ struct ct_session
 	QueueNow queue_now;
 	uint64_t queue_now_at = 0;
 	std::string queue_state;
+	/** One of our stream's chats is read here, and our Twitch channel (ct_session_queue_chat). */
+	std::string queue_twitch;
+	bool queue_chat = false;
+
+	/** The host whose queue we run hears whether a chat is read for "!join", and our channel. */
+	void SendQueueChat()
+	{
+		QueueControl c;
+		c.action = QueueAction::Chat;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			c.on = queue_chat;
+			c.entry = queue_twitch;
+		}
+		QueuePress(c);
+	}
 
 	/** The state as the app gets it, now: with the host's queue while we run it, its clocks counted on to now (with mutex). */
 	std::string StateNowLocked() const
@@ -1524,6 +1544,28 @@ void ct_session_queue_own(ct_session *s, const char *entry, int which, int on)
 	c.which = static_cast<uint8_t>(which);
 	c.on = on != 0;
 	if(s)
+		s->QueuePress(c);
+}
+
+void ct_session_queue_chat(ct_session *s, const char *twitch_login, int reads)
+{
+	if(!s)
+		return;
+	const std::string login = twitch_login && ctlive::TwitchLogin(twitch_login) ? twitch_login : std::string();
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		if(s->queue_twitch == login && s->queue_chat == (reads != 0))
+			return;
+		s->queue_twitch = login;
+		s->queue_chat = reads != 0;
+	}
+	s->SendQueueChat();
+}
+
+void ct_session_queue_join(ct_session *s, const char *json)
+{
+	QueueControl c;
+	if(s && json && ctqueue::JoinControl(json, c))
 		s->QueuePress(c);
 }
 

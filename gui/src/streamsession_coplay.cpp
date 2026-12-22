@@ -3276,6 +3276,7 @@ QVariantMap StreamSession::GetCoPlayQueue() const
 				m[QStringLiteral("managerName")] = g.name.empty() ? tr("A guest") : QString::fromStdString(g.name);
 		}
 		m[QStringLiteral("chatOf")] = coplay->queue_manager_twitch;
+		m[QStringLiteral("chatRead")] = coplay->queue_manager_chat;
 	}
 	const bool relay = hosting && !coplay->relay_host.isEmpty();
 	m[QStringLiteral("allowed")] = relay;
@@ -3587,6 +3588,7 @@ void StreamSession::CoPlayQueueShare()
 			.arg(coplay->own_name.isEmpty() ? coplay->host_name : coplay->own_name).toStdString();
 	shared.seats_most = std::max(1, GetCoPlayMaxGuestsLimit());
 	shared.chat_of = coplay->queue_manager_twitch.toStdString();
+	shared.chat_read = coplay->queue_manager_chat;
 	const std::string json = ViewerQueueHost::ShareJson(coplay->queue, app_settings, shared, true);
 	const std::string key = ViewerQueueHost::ShareJson(coplay->queue, app_settings, shared, false);
 	coplay->host->SetQueueState(coplay->queue && coplay->queue->On(), shared.allowed, json, key);
@@ -3641,7 +3643,8 @@ void StreamSession::CoPlayOnQueueControl(uint8_t slot, const QString &name, cons
 			}
 			break;
 		case coplay::QueueAction::Chat:
-			coplay->queue_manager_twitch = c.on ? QString::fromStdString(c.entry) : QString();
+			// The login also without a chat read now (its page leads to that channel); "!join" only with one
+			coplay->queue_manager_twitch = QString::fromStdString(c.entry);
 			coplay->queue_manager_chat = c.on;
 			CoPlayQueueRoom();
 			CoPlayQueueShare();

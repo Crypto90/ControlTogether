@@ -6345,12 +6345,13 @@ TEST(viewer_queue_state_for_the_guest_that_runs_it)
 	shared.allowed = true;
 	shared.seats_most = 15;
 	shared.chat_of = "mika_tv";
+	shared.chat_read = true;
 	now += 5000;
 	const std::string with = QueueStateJson(q, settings, shared, now, true);
 	const std::string without = QueueStateJson(q, settings, shared, now, false);
 	CHECK(with.find("\"on\":true") != std::string::npos);
 	CHECK(with.find("\"link\":\"https://play.controltogether.com/r/home\"") != std::string::npos);
-	CHECK(with.find("\"chatOf\":\"mika_tv\"") != std::string::npos);
+	CHECK(with.find("\"chatOf\":\"mika_tv\",\"chatRead\":true") != std::string::npos);
 	CHECK(with.find("\"lineCount\":2") != std::string::npos);
 	CHECK(with.find("\"since\":5000") != std::string::npos); // the first one is called
 	CHECK(without.find("\"since\":5000") == std::string::npos);

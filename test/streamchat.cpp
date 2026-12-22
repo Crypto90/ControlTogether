@@ -124,7 +124,10 @@ int main(int argc, char **argv)
 	chat.showBig("twitch:m1");
 	CHECK(chat.big().value("name").toString() == "Luna" && chat.big().value("text").toString().startsWith("*****"));
 	chat.hide("twitch:m1", true);
-	CHECK(chat.big().isEmpty() && chat.Picture(6).size() == 1 && chat.messages().size() == 3);
+	// Nothing is left of it on the stream ("!join" is a command: never shown there), all of it in the window
+	CHECK(chat.big().isEmpty() && chat.Picture(6).isEmpty() && chat.messages().size() == 3);
+	chat.hide("twitch:m1", false);
+	CHECK(chat.Picture(6).size() == 1);
 	chat.OnTwitchEvent("channel.chat.clear_user_messages", QJsonObject{ { "target_user_id", "77" } });
 	CHECK(chat.messages().size() == 1);
 

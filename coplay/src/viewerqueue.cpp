@@ -570,7 +570,7 @@ std::string QueueStateJson(const ViewerQueue &q, const QueueSettings &settings, 
 	j += std::string(",\"timed\":") + JsonBool(ends != 0) + ",\"roundMark\":" + std::to_string(started);
 	j += ",\"allowed\":" + std::string(JsonBool(shared.allowed)) + ",\"why\":" + QueueJsonString(shared.why_not);
 	j += ",\"seatsMost\":" + std::to_string(shared.seats_most < 1 ? 1 : shared.seats_most);
-	j += ",\"chatOf\":" + QueueJsonString(shared.chat_of);
+	j += ",\"chatOf\":" + QueueJsonString(shared.chat_of) + ",\"chatRead\":" + JsonBool(shared.chat_read);
 	j += ",\"playing\":[";
 	bool first = true;
 	if(shared.on)
