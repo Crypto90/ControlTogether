@@ -54,11 +54,13 @@ function bytes(base64) {
 let viewHeight = 720;
 
 function fit() {
+  // Not window.innerWidth: Android's web view counts the stage itself there, so on a picture of 1280 x 720 it said 1920
+  const { clientWidth, clientHeight } = document.documentElement;
   if (upright) {
-    root.style.transform = `scale(${Math.min(window.innerWidth / UPRIGHT_W, window.innerHeight / UPRIGHT_H)})`;
+    root.style.transform = `scale(${Math.min(clientWidth / UPRIGHT_W, clientHeight / UPRIGHT_H)})`;
     return;
   }
-  root.style.transform = `scale(${window.innerWidth / 1920})`;
+  root.style.transform = `scale(${clientWidth / 1920})`;
   const h = Math.max(360, viewHeight);
   const w = Math.round(h * 16 / 9);
   canvas.style.width = `${w}px`;
