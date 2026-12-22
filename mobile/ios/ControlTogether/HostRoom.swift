@@ -372,7 +372,7 @@ private struct NewInviteButton: View {
         SquareButton(icon: "refresh", label: "New invite", size: 34, id: "host.newinvite") {
             let h = host
             SmPopups.shared.show(from: frame, returnTo: "host.newinvite") {
-                Text("The invites and links you handed out stop working. Who is in stays; whose connection breaks needs the new one to come back.")
+                Text("The invites and links you handed out stop working. Who is in stays and gets the new one by itself: remove first whom you do not want back. With an older app they need it from you once their connection breaks.")
                     .font(Ct.font(12)).foregroundColor(Ct.textSoft).frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10).padding(.vertical, 6)
                 SmEntry(text: "Make a new invite", icon: "refresh", id: "newinvite.make") { h.newInvite() }

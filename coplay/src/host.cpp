@@ -269,6 +269,9 @@ void Host::StopWith(ByeReason reason)
 		{
 			if(entry.second->confirmed)
 			{
+				// It comes back with the new invite's key, which may not have arrived yet
+				if(reason == ByeReason::Reconnecting && entry.second->new_key_since_ms)
+					SendNewKey(*entry.second, NowMs());
 				SendBye(*entry.second, reason);
 				SendBye(*entry.second, reason);
 				browsers = browsers || entry.second->web_peer != 0;
@@ -1312,6 +1315,12 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				g.mark_pending.erase(mark);
 			break;
 		}
+		case PacketType::NewKeyAck: {
+			const uint32_t number = r.U32();
+			if(r.ok() && number == new_key_number)
+				g.new_key_since_ms = 0;
+			break;
+		}
 		case PacketType::ChatDeleteUp: {
 			const uint32_t seq = r.U32();
 			if(!r.ok() || seq == 0 || !g.confirmed)
@@ -1679,6 +1688,7 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 	SendInputs(now_ms);
 	PollBlobs(now_ms);
 	ResendChats(now_ms);
+	TickNewKey(now_ms);
 	RepeatEmotes(now_ms);
 	// What the room's music is: again every two seconds, for those who came later or lost it (also
 	// that guests may play their own, while nothing plays)
@@ -2946,7 +2956,7 @@ size_t Host::MaxGuests()
 	return config.max_guests;
 }
 
-void Host::SetSecret(const Secret &secret)
+void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 {
 	Deferred d;
 	{
@@ -2966,8 +2976,18 @@ void Host::SetSecret(const Secret &secret)
 		punches.clear();
 		d.logs.push_back("New invite: the ones handed out before do not get in any more");
 		// The relay lets guests in with the invite's key: it gets the new one at once
+		const uint64_t now = NowMs();
 		if(relay_on)
-			SendTrunkKeepalive(NowMs());
+			SendTrunkKeepalive(now);
+		// Who is in keeps coming back by themselves, with the new key; one still on its way is of no use now
+		new_key_number++;
+		for(auto &entry : guests)
+		{
+			Guest &g = *entry.second;
+			g.new_key_since_ms = tell == NewKeyFor::GuestsInside && g.ticket.empty() ? now : 0;
+			g.new_key_sent_ms = 0;
+		}
+		TickNewKey(now);
 	}
 	// Set before the network thread started and kept until it has ended
 	if(meet_worker)
@@ -4586,6 +4606,32 @@ void Host::ResendChats(uint64_t now_ms)
 			}
 			++it;
 		}
+	}
+}
+
+void Host::SendNewKey(Guest &g, uint64_t now_ms)
+{
+	NewKey k;
+	k.number = new_key_number;
+	k.secret = config.secret;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteNewKey(w, k);
+	g.new_key_sent_ms = now_ms;
+	SendToGuest(g, PacketType::NewKey, payload);
+}
+
+void Host::TickNewKey(uint64_t now_ms)
+{
+	for(auto &entry : guests)
+	{
+		Guest &g = *entry.second;
+		if(!g.new_key_since_ms || !g.confirmed)
+			continue;
+		if(ElapsedMs(now_ms, g.new_key_since_ms) > kChatGiveUpMs)
+			g.new_key_since_ms = 0; // an app from before: it never answers
+		else if(!g.new_key_sent_ms || ElapsedMs(now_ms, g.new_key_sent_ms) >= kChatResendMs)
+			SendNewKey(g, now_ms);
 	}
 }
 

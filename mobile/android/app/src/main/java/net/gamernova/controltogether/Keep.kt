@@ -32,6 +32,15 @@ class Keep(private val context: Context) {
         return list
     }
 
+    /** The host of a session we are in made a new invite and handed it to us: its entry has that one now. */
+    fun renew(before: String, invite: String): List<Recent> {
+        val list = recent().filter { it.invite != invite }.map { if (it.invite == before) it.copy(invite = invite) else it }
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("invite", it.invite).put("host", it.host).put("time", it.time)) }
+        prefs.edit().putString("recent", a.toString()).apply()
+        return list
+    }
+
     /** Remove from this list. */
     fun forget(invite: String): List<Recent> {
         val list = recent().filter { it.invite != invite }

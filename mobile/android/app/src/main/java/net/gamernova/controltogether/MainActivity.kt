@@ -2196,10 +2196,18 @@ class MainActivity : ComponentActivity() {
         if (!again) supportGuestOver()
         (supportGuest ?: SupportTally().also { supportGuest = it }).guest(lifecycleScope, s) { names, ms -> friends?.played(names, ms) }
         (nightGuest ?: GameNight().also { nightGuest = it }).guest(lifecycleScope, s)
+        // The host may make a new invite while we are in and hand it to us: Join again and Recent sessions go by it then
+        var current = invite.trim()
+        s.onInvite = { text -> runOnUiThread {
+            // Not a room link, which leads to it by itself
+            if (session === s && lastInvite.trim() == current) lastInvite = text
+            recent = keep.renew(current, text)
+            current = text
+        } }
         // In: the session goes into Recent sessions with its host's name (not a turn of a viewer queue: a ticket lets in once)
         if (ticket.isEmpty()) lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
-            recent = keep.remember(invite.trim(), joined!!.hostName)
+            recent = keep.remember(current, joined!!.hostName)
         }
         // In: the voice chat (the microphone, muted where Settings say so) and the webcam, as Settings start them
         lifecycleScope.launch {

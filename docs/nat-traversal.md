@@ -116,7 +116,8 @@ it cannot write a valid note.
 Everybody who holds the invite can read the notes of that room, and so sees the
 addresses of the others who are connecting at that moment. The host sees every
 guest's address anyway; a guest with a modified app could see another guest's.
-"New invite" makes a new key and with it a new room.
+"New invite" makes a new key and with it a new room. Guests who are in get that key over their own
+encrypted connection (`NewKey`, 0x3d), so that they find the host again.
 
 ### 4. Punching
 

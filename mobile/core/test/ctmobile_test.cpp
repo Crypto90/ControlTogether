@@ -1524,6 +1524,15 @@ static void GuestExtras()
 	opus_encoder_destroy(menc);
 	opus_encoder_destroy(venc);
 
+	// The host makes a new invite: handed to us, and joining again below goes by it
+	hc.secret = GenerateSecret();
+	host->SetSecret(hc.secret, NewKeyFor::GuestsInside);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.events.find("{\"event\":\"invite\",\"invite\":\"controltogether://127.0.0.1:" + std::to_string(port) + "/"
+			+ SecretToString(hc.secret) + "\"}") != std::string::npos;
+	}, 5000));
+
 	// The host gets its console back: joined again by itself, the same player, the choices kept
 	ct_session_set_no_streams(s, 1);
 	host->StopForReconnect();
@@ -1567,7 +1576,8 @@ static void GuestExtras()
 	host2->SetStreamInfo(info);
 	ExtrasSeen seen2;
 	ct_callbacks cb2 = ExtrasCallbacks(seen2);
-	ct_session *s2 = ct_session_new(link.c_str(), "Vale", 0x78, CT_CONTROLLER_NONE, &cb2, err, sizeof(err));
+	invite.secret = hc.secret;
+	ct_session *s2 = ct_session_new(EncodeInvite(invite).c_str(), "Vale", 0x78, CT_CONTROLLER_NONE, &cb2, err, sizeof(err));
 	CHECK(s2 && ct_session_set_network(s2, 0, "") == 1);
 	ct_session_set_rejoin(s2, 0);
 	CHECK(ct_session_connect(s2, err, sizeof(err)) == 1);

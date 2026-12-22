@@ -2066,7 +2066,7 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 font.pixelSize: 13
                 color: C.Theme.textSoft
-                text: qsTr("The invites and links you handed out stop working. Who is in stays; whose connection breaks needs the new one to come back.")
+                text: qsTr("The invites and links you handed out stop working. Who is in stays and gets the new one by itself: remove first whom you do not want back. With an older app they need it from you once their connection breaks.")
             }
         }
 

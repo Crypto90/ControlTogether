@@ -16,6 +16,7 @@
 #include "clips.h"
 #include "companionhost.h"
 #include "coplaymeet.h"
+#include "coplayrecent.h"
 #include "livepreview.h"
 #ifdef CHIAKI_HAVE_WEBVIEW2
 #include "webpageview.h"
@@ -2215,6 +2216,15 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         else
             settings->SetCoPlaySecret(key);
         settings_qml->coplayChanged();
+    });
+    // A guest: the host made a new one and handed it to us. Joining again, now or another day, goes by that
+    connect(session, &StreamSession::CoPlayInviteReplaced, this, [this](const QString &before, const QString &invite) {
+        if (CoPlayRecent::SameInvite(settings->GetCoPlayLastInvite(), before))
+            settings->SetCoPlayLastInvite(invite);
+        // Not a room link, which leads to it by itself
+        if (CoPlayRecent::SameInvite(coplay_join_text, before))
+            coplay_join_text = invite;
+        settings_qml->recent()->Replace(before, invite);
     });
     connect(session, &StreamSession::CoPlayNotice, this, [this](const QString &text) {
         emit error(tr("Play Together"), text);

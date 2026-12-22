@@ -1611,10 +1611,18 @@ final class AppModel: ObservableObject {
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         // What the core tells us once: the host lets us run its viewer queue, or no longer
         s.onNotice = { [weak self] line in self?.say(line) }
+        // In: the session goes into Recent sessions with its host's name (a turn from a viewer queue: its room link, if any)
+        var kept = recentAs ?? invite
+        // The host may make a new invite while we are in and hand it to us: Join again and Recent sessions go by it then
+        s.onInvite = { [weak self, weak s] text in
+            guard let self else { return }
+            // Not a room link, which leads to it by itself
+            if self.session === s && self.lastInvite == kept { self.lastInvite = text }
+            self.recent = Recent.renew(before: kept, invite: text)
+            kept = text
+        }
         s.begin()
         friends.setPlaying("")
-        // In: the session goes into Recent sessions with its host's name (a turn from a viewer queue: its room link, if any)
-        let kept = recentAs ?? invite
         watch = s.$room.compactMap { $0?.hostName }.filter { !$0.isEmpty }.first().sink { [weak self] host in
             if !kept.isEmpty { self?.recent = Recent.remember(invite: kept, host: host) }
         }
@@ -2161,6 +2169,14 @@ struct Recent: Codable, Identifiable, Equatable {
     static func remember(invite: String, host: String) -> [Recent] {
         let list = Array(([Recent(invite: invite, host: host, time: Date())]
             + load().filter { $0.invite != invite && $0.host != host }).prefix(8))
+        UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: "recent")
+        return list
+    }
+
+    /// The host of a session we are in made a new invite and handed it to us: its entry has that one now.
+    static func renew(before: String, invite: String) -> [Recent] {
+        let list = load().filter { $0.invite != invite }
+            .map { $0.invite == before ? Recent(invite: invite, host: $0.host, time: $0.time) : $0 }
         UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: "recent")
         return list
     }

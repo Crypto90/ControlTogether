@@ -162,6 +162,34 @@ void CoPlayRecent::Forget(const QString &key)
 	}
 }
 
+bool CoPlayRecent::SameInvite(const QString &a, const QString &b)
+{
+	const QString key = KeyOf(a);
+	return !key.isEmpty() && key == KeyOf(b);
+}
+
+void CoPlayRecent::Replace(const QString &before, const QString &invite)
+{
+	const QString old_key = KeyOf(before);
+	const QString key = KeyOf(invite);
+	if(old_key.isEmpty() || key.isEmpty() || key == old_key)
+		return;
+	for(int i = 0; i < entries.size(); ++i)
+	{
+		QVariantMap entry = entries[i].toMap();
+		if(entry.value(QStringLiteral("key")).toString() != old_key)
+			continue;
+		entry[QStringLiteral("key")] = key;
+		entry[QStringLiteral("invite")] = invite.trimmed();
+		entries[i] = entry;
+		status.remove(old_key);
+		status[key] = Open; // its host just told us
+		Save();
+		emit Changed();
+		return;
+	}
+}
+
 void CoPlayRecent::Look(const QString &meet_setting)
 {
 	const bool allowed = CoPlayMeet::Allowed(meet_setting);

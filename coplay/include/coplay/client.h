@@ -164,6 +164,12 @@ struct ClientCallbacks
 	std::function<void(const Emote &)> on_emote;
 	/** Somebody else saved a clip (protocol.h, ClipNews), each once. */
 	std::function<void(const ClipNews &)> on_clip;
+	/**
+	 * The host made a new invite and handed it to us (from 1.4.6 hosts): ours with the new key. From now on
+	 * only this one gets in, also when we join again after our connection broke: the app keeps it in place
+	 * of the one it joined with.
+	 */
+	std::function<void(const Invite &)> on_new_invite;
 	/** Which picture we get and why (only hosts that offer a choice say so); see Client::Picture(). */
 	std::function<void(const PictureState &)> on_picture;
 	/** Not called after Stop(). */
@@ -523,6 +529,7 @@ class Client
 		bool have_inputs = false;
 		uint32_t last_inputs_seq = 0;
 		uint64_t last_blob_poll_ms = 0;
+		uint32_t new_key_number = 0; // of the last NewKey applied
 
 		// Network thread only; one entry per slot
 		VoiceSequence voice_in[kMaxGuests + 1];

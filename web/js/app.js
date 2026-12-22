@@ -62,8 +62,8 @@ import { readSkinFile, shapeForController } from './skinrender.js';
 import { GiftSource } from './friends/giftview.js';
 import { padBadge, padOf } from './friends/padbadge.js';
 import { shownKind } from './padshapes.js';
-import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joinedText, lookForHost, readRecent,
-  removeRecent, roomOfInvite, writeRecent } from './recent.js';
+import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joinedText, keyOf, lookForHost, readRecent,
+  removeRecent, replaceKey, roomOfInvite, withNewKey, writeRecent } from './recent.js';
 import { TouchControls } from './touch.js';
 import { TurnNotes, turnTags, whoPlays } from './turns.js';
 import { resolveRoomLink, roomLinkName } from './roomlinks.js';
@@ -2040,6 +2040,9 @@ function makeSession() {
     onClosed,
     // A host that lets its friends control its computer asks whether we are one: our friends answer
     onFriendAsk: (ask, helloNonce) => (friends ? friends.answerFriendAsk(ask, helloNonce) : null),
+    onNewKey: (secret) => {
+      if (s === session) takeNewKey(secret);
+    },
   });
   s.setMedia(mediaFlags());
   if (pad) {
@@ -2047,6 +2050,28 @@ function makeSession() {
     shownController(s);
   }
   return s;
+}
+
+/**
+ * The host made a new invite and handed its key to whoever is in: the one we came with leads in no
+ * more. Getting back after a loss, Join again, a reload and the sessions joined before go by the new one.
+ */
+function takeNewKey(secret) {
+  const before = inviteKey();
+  if (!before) return;
+  invite.secret = secret;
+  // Not what leads there by itself: a room link, a queue
+  if (keyOf(invite.text || '', LOCAL) === before) invite.text = withNewKey(invite.text, secret, LOCAL);
+  try {
+    const kept = sessionStorage.getItem('psrpt.invite') || '';
+    if (keyOf(kept, LOCAL) === before) sessionStorage.setItem('psrpt.invite', withNewKey(kept, secret, LOCAL));
+  } catch (e) {
+    // only for this visit, then
+  }
+  recent = replaceKey(recent, before, secret, LOCAL);
+  recentStatus.delete(before);
+  recentStatus.set(inviteKey(), OPEN);
+  saveRecent();
 }
 
 /** What happens on the way in: looking for the host, or waiting at its door, as the app says it. */

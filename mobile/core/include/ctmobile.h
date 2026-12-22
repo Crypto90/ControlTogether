@@ -801,7 +801,8 @@ void ct_host_set_join_policy(ct_host *host, int policy);
 int ct_host_set_max_guests(ct_host *host, int max_guests);
 /*
  * New invite: from now on only the new key gets in; the invites, the link for web browsers and the
- * room code follow (the state). Who is in stays; whose connection breaks needs the new one.
+ * room code follow (the state). Who is in stays, and is handed the new one to come back with (not a
+ * guest of the viewer queue; an app from before 1.4.6 cannot take it and needs it from the host).
  */
 void ct_host_new_invite(ct_host *host);
 /* End for everyone, new invite: every friend leaves, the chat starts empty, the game goes on. */

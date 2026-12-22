@@ -2397,7 +2397,7 @@ void StreamSession::coplayNewInvite()
 	if(!IsCoPlayHosting())
 		return;
 	const coplay::Secret secret = coplay::GenerateSecret();
-	coplay->host->SetSecret(secret);
+	coplay->host->SetSecret(secret, coplay::NewKeyFor::GuestsInside);
 	CoPlayUseSecret(secret);
 	CHIAKI_LOGI(GetChiakiLog(), "Play Together: new invite; the ones handed out before do not get in any more");
 }
@@ -4381,6 +4381,10 @@ void StreamSession::CoPlayStartGuest()
 		QMetaObject::invokeMethod(this, [this, e] { CoPlayOnEmote(e); }, Qt::QueuedConnection);
 	};
 	callbacks.on_clip = [this](const coplay::ClipNews &news) { ClipToldBy(news); };
+	callbacks.on_new_invite = [this](const coplay::Invite &invite) {
+		// Before a loss that comes after it: that is queued for the same thread
+		QMetaObject::invokeMethod(this, [this, invite] { CoPlayTakeNewInvite(invite); }, Qt::QueuedConnection);
+	};
 	callbacks.on_disconnected = [this](coplay::DisconnectReason reason) {
 		// On the receiving thread, which ends as soon as this returns
 		bool lost = reason == coplay::DisconnectReason::Timeout || reason == coplay::DisconnectReason::HostReconnecting;
@@ -4468,6 +4472,19 @@ bool StreamSession::IsCoPlayReconnecting() const
 QString StreamSession::CoPlayReconnectStatus() const
 {
 	return coplay && coplay->rejoin ? coplay->rejoin_status : QString();
+}
+
+void StreamSession::CoPlayTakeNewInvite(const coplay::Invite &invite)
+{
+	if(!coplay || !coplay->client_config || invite.secret == coplay->client_config->invite.secret)
+		return;
+	CHIAKI_LOGI(GetChiakiLog(), "Play Together: the host made a new invite and handed it to us; joining again uses it");
+	auto text = [](const coplay::Invite &i) { return QString::fromStdString(coplay::WithNewScheme(coplay::EncodeInvite(i))); };
+	const QString before = text(coplay->client_config->invite);
+	auto config = std::make_shared<coplay::ClientConfig>(*coplay->client_config);
+	config->invite.secret = invite.secret;
+	coplay->client_config = config;
+	emit CoPlayInviteReplaced(before, text(config->invite));
 }
 
 void StreamSession::CoPlayBeginRejoin(coplay::DisconnectReason reason)

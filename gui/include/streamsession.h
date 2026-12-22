@@ -81,7 +81,7 @@ namespace coplay { class GameComputerClient; struct GcStatus; struct GcHdrMeta; 
 class VoiceChat;
 class GameNight;
 struct AVFrame;
-namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
+namespace coplay { class Client; class Host; struct ClientConfig; struct Invite; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
 namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; struct Emote; struct QueueControl; }
 struct CoPlayState;
 namespace coplay { struct HostMemory; }
@@ -1102,6 +1102,8 @@ class StreamSession : public QObject
 		void CoPlayUpdatePending();
 		void CoPlayGuestLost(coplay::DisconnectReason reason);
 		void CoPlayGuestQuit();
+		/** The host made a new invite and handed it to us: joining again goes by it (CoPlayInviteReplaced). */
+		void CoPlayTakeNewInvite(const coplay::Invite &invite);
 		void CoPlayBeginRejoin(coplay::DisconnectReason reason);
 		void CoPlayRejoinFinished(const std::shared_ptr<CoPlayRejoin> &job, const std::shared_ptr<coplay::Client> &client, const QString &error);
 		void CoPlayCancelRejoin();
@@ -1418,7 +1420,8 @@ class StreamSession : public QObject
 		int GetCoPlayMaxGuestsLimit() const;
 		/**
 		 * The host: a new invite while the session runs. The ones handed out before do not get
-		 * in any more; who is in stays. The new key is kept for later sessions (CoPlayNewKey).
+		 * in any more; who is in stays, and is handed the new one (not who came through the viewer queue),
+		 * so that they get back in when their connection breaks. The new key is kept for later sessions (CoPlayNewKey).
 		 */
 		Q_INVOKABLE void coplayNewInvite();
 		/**
@@ -1839,6 +1842,8 @@ class StreamSession : public QObject
 		void CoPlayEnded(bool kicked);
 		/** coplayNewInvite() made a new key: the private sessions' one, or the public room's. */
 		void CoPlayNewKey(const QString &key, bool public_room);
+		/** A guest: the host made a new invite and handed it to us. The one we came with (`before`) leads in no more. */
+		void CoPlayInviteReplaced(const QString &before, const QString &invite);
 		/** Host: a guest left and asked for the console to be put to sleep, and guests may. */
 		void CoPlaySleepRequested(const QString &name);
 		/** Somebody in the room wants the sleeping console woken: a guest's name, or empty for the host. */

@@ -83,6 +83,12 @@ export const PT = {
   ClipUp: 0x39,
   /** host -> guest: somebody saved a clip, the host too (readClipNews), sent twice: each (slot, id) once. From 1.4.0. */
   Clip: 0x3a,
+  /**
+   * host -> guest: the host made a new invite, and this is its key (readNewKey), for whoever is in: with it
+   * they get back in. Sent again until NewKeyAck (u32, its number) says it is here. From 1.4.6.
+   */
+  NewKey: 0x3d,
+  NewKeyAck: 0x3e,
   Bye: 0x40,
   BlobRequest: 0x41,
   BlobChunk: 0x42,
@@ -1311,6 +1317,13 @@ export function readClipNews(payload) {
   const r = new Reader(payload);
   const c = { slot: r.u8(), id: r.u16(), seconds: r.u8() };
   return r.ok ? c : null;
+}
+
+/** NewKey: u32 number (counts up from 1 with each new key), the invite's new key. @returns {{number: number, secret: Uint8Array}|null} */
+export function readNewKey(payload) {
+  const r = new Reader(payload);
+  const k = { number: r.u32(), secret: r.bytes(16).slice() };
+  return r.ok && k.number ? k : null;
 }
 
 /** What a guest signs for an emote of a pack it owns: the words, its Hello's nonce, the pack (ownership.cpp EmoteChallenge). */

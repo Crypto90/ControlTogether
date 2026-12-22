@@ -1806,6 +1806,20 @@ bool ReadPictureState(ByteReader &r, PictureState &s)
 	return true;
 }
 
+void WriteNewKey(ByteWriter &w, const NewKey &k)
+{
+	w.U32(k.number);
+	w.Bytes(k.secret.data(), k.secret.size());
+}
+
+bool ReadNewKey(ByteReader &r, NewKey &k)
+{
+	k = NewKey();
+	k.number = r.U32();
+	r.Bytes(k.secret.data(), k.secret.size());
+	return r.ok() && k.number != 0;
+}
+
 void SmallerPictureSize(uint16_t width, uint16_t height, uint16_t &out_width, uint16_t &out_height)
 {
 	if(!width || !height)

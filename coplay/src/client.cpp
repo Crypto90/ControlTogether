@@ -1679,6 +1679,24 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				callbacks.on_clip(news);
 			break;
 		}
+		case PacketType::NewKey: {
+			NewKey k;
+			if(!ReadNewKey(r, k))
+				break;
+			// Always acknowledged: the earlier answer may have been lost
+			std::vector<uint8_t> ack;
+			ByteWriter w(ack);
+			w.U32(k.number);
+			Send(PacketType::NewKeyAck, ack);
+			if(k.number <= new_key_number)
+				break; // the same again, or an older one that comes late
+			new_key_number = k.number;
+			// This connection goes on with the keys it has
+			config.invite.secret = k.secret;
+			if(callbacks.on_new_invite)
+				callbacks.on_new_invite(config.invite);
+			break;
+		}
 		case PacketType::FriendAsk: {
 			// The host asks whether we are its friend (it lets its friends control its computer).
 			// Worked on once a second at most; the same ask again gets the same answer.

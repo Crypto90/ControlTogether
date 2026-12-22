@@ -15,7 +15,8 @@ class Settings;
  * Sessions joined before, newest first, so that a friend's session can be joined
  * again with a click: who hosted it, on what, and when. A host keeps its invite
  * from one session to the next, so the same invite works as long as the host
- * does not make a new one.
+ * does not make a new one. Made while we are in, the new one is handed to us
+ * and takes the old one's place here (Replace()).
  *
  * Whether a host is sharing right now is asked at the meeting point, only while
  * somebody looks at the list (the Join page), as a guest that leaves no note
@@ -55,6 +56,10 @@ class CoPlayRecent : public QObject
 		 */
 		void Joined(const QString &invite, const QString &host, const QString &console);
 		void Forget(const QString &key);
+		/** The host of the session joined with `before` made a new invite and handed it over: the entry has that one now. */
+		void Replace(const QString &before, const QString &invite);
+		/** Whether two texts are an invite to the same session: the same key. */
+		static bool SameInvite(const QString &a, const QString &b);
 		/** Asks for every host whether it shares now, unless that is under way already. */
 		void Look(const QString &meet_setting);
 		/** The list of the setting set that is used now. */

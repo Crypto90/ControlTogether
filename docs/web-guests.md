@@ -219,7 +219,7 @@ and a web page may talk to it as long as it answers with
   (Voice & webcam) or joins the voice chat in the stream menu.
 - **The host stays in control.** Browser guests can be muted, set to watching
   and removed like everybody else, "Make a new invite" locks all old links
-  out, and **Browsers allowed** on the Host page switches
+  out (the page of who is in gets the new key and comes back with it), and **Browsers allowed** on the Host page switches
   the whole thing off.
 
 The page is as trustworthy as where it is served from: whoever can change the

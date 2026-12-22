@@ -318,7 +318,7 @@ private fun NewInviteButton(host: HostShare) {
     Box {
         SquareButton("refresh", "New invite", size = 34.dp) { open = true }
         SmMenu(open, { open = false }) {
-            Text("The invites and links you handed out stop working. Who is in stays; whose connection breaks needs the new one to come back.",
+            Text("The invites and links you handed out stop working. Who is in stays and gets the new one by itself: remove first whom you do not want back. With an older app they need it from you once their connection breaks.",
                 color = Ct.textSoft, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp).widthIn(max = 320.dp))
             SmEntry("Make a new invite", icon = "refresh") { host.newInvite(); open = false }
             Text("Or start over for the next group: everybody leaves, the chat starts empty, the game goes on.",

@@ -2313,7 +2313,7 @@ void ct_host::NewKey(bool start_over)
 	if(start_over)
 		host->StartOver(secret);
 	else
-		host->SetSecret(secret);
+		host->SetSecret(secret, NewKeyFor::GuestsInside);
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		std::lock_guard<std::mutex> room_lock(room_mutex);

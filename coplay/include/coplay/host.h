@@ -59,6 +59,18 @@ struct HostMemory
 	std::set<uint64_t> counted_friends;
 };
 
+/** Who is told the key of a new invite (Host::SetSecret()). */
+enum class NewKeyFor : uint8_t
+{
+	/** Nobody: whoever is in needs the new invite to come back once their connection breaks. */
+	Nobody = 0,
+	/**
+	 * Every guest who is in, over their own connection, so that they come back by themselves. Never those
+	 * of the viewer queue (HelloPayload::ticket): the queue lets them in, for one turn.
+	 */
+	GuestsInside = 1,
+};
+
 /** Somebody who knocked and waits for the host to let them in (JoinPolicy::Ask). */
 struct PendingGuest
 {
@@ -616,12 +628,13 @@ class Host
 		 * A new invite, while the session runs: from now on only the new key gets in, through
 		 * the address and through the meeting point (whose note moves to the new key's room).
 		 * Who is in stays, with the keys of their own connection; who knocks with the old invite
-		 * is forgotten. A guest whose connection breaks needs the new invite to come back.
+		 * is forgotten. A guest whose connection breaks needs the new key to come back: `tell` says
+		 * whether those who are in get it (NewKey). Apps before 1.4.6 cannot take it.
 		 */
-		void SetSecret(const Secret &secret);
+		void SetSecret(const Secret &secret, NewKeyFor tell = NewKeyFor::Nobody);
 		/**
 		 * Starts over with a new group, while the game goes on: from now on only the new key
-		 * gets in (SetSecret()), every guest is told the session has ended (ByeReason::HostEnded)
+		 * gets in (SetSecret(), and nobody is handed it), every guest is told the session has ended (ByeReason::HostEnded)
 		 * and is gone, the chat starts empty, and nobody is remembered as let in. Who is blocked
 		 * stays blocked. For a host who has one group after another.
 		 */
@@ -823,6 +836,9 @@ class Host
 				uint64_t last_ms = 0;
 			};
 			std::map<uint32_t, PendingMark> mark_pending;
+			/** The invite's new key is on its way to it since then (NewKey), and was last sent then; 0: it is not. */
+			uint64_t new_key_since_ms = 0;
+			uint64_t new_key_sent_ms = 0;
 			std::deque<uint32_t> chat_up_seen; // its own numbers of what it wrote lately
 			/** Not 0: a guest in a web browser, reached through the WebRTC gateway under this id. */
 			uint64_t web_peer = 0;
@@ -1111,6 +1127,10 @@ class Host
 		void PassNews(PacketType type, const std::vector<uint8_t> &payload, uint64_t now_ms);
 		void RepeatEmotes(uint64_t now_ms);
 		void ResendChats(uint64_t now_ms);
+		/** The invite's new key to the guests who are to have it, until they say it is there (or never do). */
+		void TickNewKey(uint64_t now_ms);
+		void SendNewKey(Guest &g, uint64_t now_ms);
+		uint32_t new_key_number = 0;
 		/** Keeps the pictures of link previews to a few. */
 		void TrackChatImage(const BlobHash &hash);
 		/** Applies a read mark or reaction and tells every guest; false if it changed nothing. */

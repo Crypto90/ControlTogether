@@ -439,6 +439,8 @@ class GuestSession(
     override fun queueOwn(entry: String, which: Int, on: Boolean) = live { GuestNative.queueOwn(it, RoomNative.utf8(entry), which, on) }
     /** What the host's app tells us once ("Mika lets you run the viewer queue…"), on the core's thread. */
     @Volatile var onNotice: ((String) -> Unit)? = null
+    /** The host made a new invite and handed it to us: the one we joined with leads in no more. On the core's thread. */
+    @Volatile var onInvite: ((String) -> Unit)? = null
     /** The host's queue as the state has it while we run it (its "queue"), for our stream's scenes (LiveStream); else empty. */
     @Volatile var queueJson: JSONObject = JSONObject()
         private set
@@ -727,6 +729,11 @@ class GuestSession(
         // What the host's app tells us once: it lets us run its viewer queue, or no longer
         if (o.optString("event") == "notice") {
             o.optString("text").takeIf { it.isNotEmpty() }?.let { onNotice?.invoke(it) }
+            return
+        }
+        // The host made a new invite: what joins this session from now on (joining again by itself uses it already)
+        if (o.optString("event") == "invite") {
+            o.optString("invite").takeIf { it.isNotEmpty() }?.let { onInvite?.invoke(it) }
             return
         }
         onEffect?.invoke(o)

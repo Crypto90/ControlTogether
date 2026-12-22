@@ -1852,6 +1852,7 @@ struct TestGuest
 	std::vector<PictureState> pictures;
 	std::vector<Emote> emotes;
 	std::vector<ClipNews> clips;
+	std::vector<Invite> new_invites;
 
 	~TestGuest() { client->Stop(); } // callbacks use the members below
 
@@ -1967,6 +1968,10 @@ struct TestGuest
 				std::lock_guard<std::mutex> lock(mutex);
 				clips.push_back(c);
 			};
+			cb.on_new_invite = [this](const Invite &i) {
+				std::lock_guard<std::mutex> lock(mutex);
+				new_invites.push_back(i);
+			};
 			client->Start(cb);
 		}
 		return ok;
@@ -1976,6 +1981,19 @@ struct TestGuest
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		return states.empty() ? SessionState() : states.back();
+	}
+
+	/** The invites the host handed over (on_new_invite), oldest first. */
+	std::vector<Invite> NewInvites()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return new_invites;
+	}
+	/** The last of them; one without a key while there is none. */
+	Invite NewInvite()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return new_invites.empty() ? Invite() : new_invites.back();
 	}
 
 	size_t FrameCount()
@@ -2448,6 +2466,107 @@ TEST(net_new_invite_while_the_session_runs)
 	// and who was in before stays in, and is still heard
 	g1.client->SetInput(Pad(kButtonCircle));
 	CHECK(WaitFor([&] { return (h.host->MixedInput().buttons & kButtonCircle) != 0; }, 1000));
+}
+
+TEST(new_key_round_trip)
+{
+	NewKey k;
+	k.number = 3;
+	for(size_t i = 0; i < k.secret.size(); i++)
+		k.secret[i] = static_cast<uint8_t>(i);
+	std::vector<uint8_t> bytes;
+	ByteWriter w(bytes);
+	WriteNewKey(w, k);
+	// As the page for web browsers reads it (test/web/newkey.test.mjs)
+	CHECK(bytes == std::vector<uint8_t>({ 0, 0, 0, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }));
+	NewKey back;
+	ByteReader r(bytes.data(), bytes.size());
+	CHECK(ReadNewKey(r, back) && back.number == 3 && back.secret == k.secret);
+	// What a later version adds is read past; a short one and one without a number are none
+	bytes.push_back(7);
+	ByteReader longer(bytes.data(), bytes.size());
+	CHECK(ReadNewKey(longer, back) && back.secret == k.secret);
+	ByteReader cut(bytes.data(), 19);
+	CHECK(!ReadNewKey(cut, back));
+	std::vector<uint8_t> none(20, 0);
+	ByteReader unnumbered(none.data(), none.size());
+	CHECK(!ReadNewKey(unnumbered, back));
+}
+
+TEST(net_a_new_invite_reaches_who_is_in_so_that_they_come_back)
+{
+	TestHost h;
+	// A guest whose packets get lost now and then, and one of the viewer queue
+	h.host->AddTicket("ticket-luna", TicketRights{}, 5000);
+	const Invite old_invite = h.MakeInvite();
+	auto ann = std::make_unique<TestGuest>(old_invite, "Ann", 0, 3000, std::vector<uint8_t>(), 0x1111);
+	TestGuest luna(old_invite, "Luna", 0, 3000, {}, 0x2222, 1500, [](ClientConfig &c) { c.ticket = "ticket-luna"; });
+	CHECK(ann->Connect() && luna.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	h.host->SetSimulatedLoss(0.4, 7);
+	ann->client->SetSimulatedLoss(0.4, 8);
+
+	const Secret first = GenerateSecret(), fresh = GenerateSecret();
+	h.host->SetSecret(first, NewKeyFor::GuestsInside);
+	h.host->SetSecret(fresh, NewKeyFor::GuestsInside);
+	CHECK(WaitFor([&] { return ann->NewInvite().secret == fresh; }, 5000));
+	h.host->SetSimulatedLoss(0.0);
+	ann->client->SetSimulatedLoss(0.0);
+	const Invite handed = ann->NewInvite();
+	CHECK(handed.host == old_invite.host && handed.port == old_invite.port);
+	// Each once, however often it was sent
+	SleepMs(1000);
+	CHECK(ann->NewInvites().size() <= 2);
+	// Who came through the viewer queue has a turn, not the invite
+	CHECK(luna.NewInvites().empty());
+
+	// Ann's connection breaks: she is back with the invite she was handed, in her place
+	const uint8_t place = ann->client->Welcome().slot;
+	ann.reset();
+	TestGuest late(old_invite, "Late", 0, 1000, {}, 0x3333);
+	CHECK(!late.Connect());
+	ann = std::make_unique<TestGuest>(handed, "Ann", 0, 3000, std::vector<uint8_t>(), 0x1111);
+	CHECK(ann->Connect());
+	CHECK(ann->client->Welcome().slot == place);
+
+	// The host gets its console back: the room that follows has the new key and its players, and she joins that
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const HostMemory memory = h.host->Memory();
+	HostConfig config = h.config;
+	config.port = h.host->Port();
+	config.secret = fresh;
+	h.host->StopForReconnect();
+	CHECK(WaitFor([&] { return ann->disconnects == 1 && ann->reason == DisconnectReason::HostReconnecting; }, 1000));
+	Host next(config, HostCallbacks());
+	next.Remember(memory);
+	std::string error;
+	CHECK(next.Start(&error));
+	TestGuest again(handed, "Ann", 0, 3000, {}, 0x1111);
+	CHECK(again.Connect());
+	CHECK(again.client->Welcome().slot == place);
+}
+
+TEST(net_a_new_key_is_handed_to_nobody_unless_the_host_says_so)
+{
+	TestHost h;
+	TestGuest g(h.MakeInvite(), "One", 0);
+	CHECK(g.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	// Another key without a word to who is in: they stay, and are told nothing
+	h.host->SetSecret(GenerateSecret());
+	SleepMs(1000);
+	CHECK(g.NewInvites().empty() && h.host->Guests().size() == 1);
+	// One on its way is taken back by such a change, and by the start of the next group
+	const Secret given = GenerateSecret();
+	h.host->SetSimulatedLoss(1.0, 1);
+	h.host->SetSecret(given, NewKeyFor::GuestsInside);
+	h.host->SetSecret(GenerateSecret());
+	h.host->SetSimulatedLoss(0.0);
+	SleepMs(1000);
+	CHECK(g.NewInvites().empty());
+	h.host->StartOver(GenerateSecret());
+	CHECK(WaitFor([&] { return g.disconnects == 1; }, 2000));
+	CHECK(g.NewInvites().empty());
 }
 
 TEST(net_host_starts_over_with_a_new_group)
@@ -8898,6 +9017,33 @@ TEST(net_join_through_the_meeting_point_with_closed_ports)
 	}
 }
 
+TEST(net_a_new_invite_handed_over_leads_back_through_the_meeting_point)
+{
+	FakeMeetingPoint point;
+	EchoStunServer stun;
+	TestHost h(4, {}, [&](HostConfig &c) { c.meet = TestMeet(point, { stun.port }); });
+	h.host->SetSimulatedFilter(UdpSocket::Filter::AddressAndPort);
+	CHECK(WaitFor([&] { return h.host->Reach().meet == MeetState::Ok; }, 3000));
+	Invite invite = h.MakeInvite();
+	invite.host.clear();
+	auto join = [&](const Invite &with) {
+		auto g = std::make_unique<TestGuest>(with, "Ann", 0, 2000, std::vector<uint8_t>(), 0x1111, 1500,
+			[&](ClientConfig &c) { c.meet = TestMeet(point, { stun.port }); });
+		g->client->SetSimulatedFilter(UdpSocket::Filter::AddressAndPort);
+		return g;
+	};
+	auto g = join(invite);
+	CHECK(g->Connect());
+	h.host->SetSecret(GenerateSecret(), NewKeyFor::GuestsInside);
+	CHECK(WaitFor([&] { return g->NewInvites().size() == 1; }, 3000));
+	const Invite handed = g->NewInvite();
+	g.reset();
+	// The host's note is in the new key's room, where she looks now
+	g = join(handed);
+	CHECK(g->Connect());
+	CHECK(g->client->ViaMeetingPoint());
+}
+
 TEST(net_open_port_never_waits_for_the_meeting_point)
 {
 	// The host has its port open. The meeting point accepts connections and then says nothing.
@@ -10109,6 +10255,32 @@ TEST(net_browser_guests_version_places_and_goodbye)
 		CHECK(byes[0][1] == static_cast<uint8_t>(ByeReason::HostEnded));
 }
 
+TEST(net_browser_is_handed_a_new_invite_until_it_says_so)
+{
+	WebTestHost t;
+	Host &host = *t.h->host;
+	t.Join(40, "Webby", 0x4040);
+	CHECK(WaitFor([&] { return host.Guests().size() == 1; }, 2000));
+	const Secret fresh = GenerateSecret();
+	host.SetSecret(fresh, NewKeyFor::GuestsInside);
+	// Sent again while the page says nothing (one from before never does)
+	CHECK(WaitFor([&] { return t.Count(40, PacketType::NewKey) >= 2; }, 3000));
+	const std::vector<std::vector<uint8_t>> frames = t.Sent(40, PacketType::NewKey);
+	if(frames.empty())
+		return;
+	NewKey k;
+	ByteReader r(frames.back().data() + 1, frames.back().size() - 1);
+	CHECK(ReadNewKey(r, k) && k.secret == fresh);
+	std::vector<uint8_t> ack = { static_cast<uint8_t>(PacketType::NewKeyAck) };
+	ByteWriter w(ack);
+	w.U32(k.number);
+	t.FromBrowser(40, ack);
+	const size_t sent = t.Count(40, PacketType::NewKey);
+	SleepMs(1000);
+	CHECK(t.Count(40, PacketType::NewKey) == sent);
+	CHECK(host.Guests().size() == 1);
+}
+
 TEST(net_browser_with_a_queue_ticket_gets_in_at_once)
 {
 	// The page joins as a streamer's viewer queue called it (docs/viewer-queue.md): with its ticket
@@ -10588,6 +10760,27 @@ TEST(net_relay_serves_every_guest_from_one_stream)
 		const Feedback f = b.LastState().feedback;
 		return f.rumble_left == 10 && f.rumble_right == 200;
 	}, 2000));
+}
+
+TEST(net_relay_a_new_invite_reaches_who_is_in_so_that_they_come_back)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	const Invite old_invite = r.InviteFor(h);
+	auto g = std::make_unique<TestGuest>(old_invite, "Ann", 0, 3000, std::vector<uint8_t>(), 0x1111);
+	CHECK(g->Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 3000));
+	h.host->SetSecret(GenerateSecret(), NewKeyFor::GuestsInside);
+	CHECK(WaitFor([&] { return g->NewInvites().size() == 1; }, 3000));
+	const Invite handed = g->NewInvite();
+	CHECK(handed.port == r.relay->Port());
+	g.reset();
+	TestGuest late(old_invite, "Late", 0, 1000);
+	CHECK(!late.Connect());
+	g = std::make_unique<TestGuest>(handed, "Ann", 0, 3000, std::vector<uint8_t>(), 0x1111);
+	CHECK(g->Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 3000));
 }
 
 TEST(net_relay_passes_on_chat_voice_and_webcams)
@@ -12016,6 +12209,21 @@ struct OlderGuest
 		}
 	}
 };
+
+TEST(net_an_app_from_before_stays_in_when_a_new_invite_comes)
+{
+	// It cannot read the new key: it plays on, and needs the new invite once its connection breaks
+	TestHost h;
+	OlderGuest older;
+	Address address;
+	CHECK(ParseAddress("127.0.0.1", h.host->Port(), address));
+	CHECK(older.Join(address, h.config.secret, "Older") == 0);
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	h.host->SetSecret(GenerateSecret(), NewKeyFor::GuestsInside);
+	older.Pump(1500);
+	CHECK(h.host->Guests().size() == 1);
+	CHECK(older.most_players == 2);
+}
 
 TEST(net_relay_room_of_twelve)
 {

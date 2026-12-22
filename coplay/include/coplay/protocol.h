@@ -259,6 +259,15 @@ enum class PacketType : uint8_t
 	 * once, and only from the guest it lets run the queue. Older hosts ignore it.
 	 */
 	QueueControlUp = 0x3c,
+	/**
+	 * host -> guest, from 1.4.6: the host made a new invite, and this is its key (NewKey), for a guest who
+	 * is in: with it, it comes back when its connection breaks. Sent again until NewKeyAck says it is here.
+	 * Not to guests of the viewer queue. Older guests ignore it: they stay in, and need the new invite once
+	 * their connection breaks. Relays pass it on.
+	 */
+	NewKey = 0x3d,
+	/** guest -> host, from 1.4.6: the new key is here (u32, NewKey::number). Only to a host that sent one. */
+	NewKeyAck = 0x3e,
 
 	Bye = 0x40,             // both directions
 	BlobRequest = 0x41,     // both directions
@@ -1691,6 +1700,17 @@ struct QueueControl
 
 void WriteQueueControl(ByteWriter &w, const QueueControl &c);
 bool ReadQueueControl(ByteReader &r, QueueControl &c);
+
+/** The invite's new key for a guest who is in (PacketType::NewKey). Whatever follows it is for later versions. */
+struct NewKey
+{
+	/** Counts up with each new key of this host, from 1: an older one that comes late changes nothing. */
+	uint32_t number = 0;
+	std::array<uint8_t, 16> secret{}; // a Secret (crypto.h)
+};
+
+void WriteNewKey(ByteWriter &w, const NewKey &k);
+bool ReadNewKey(ByteReader &r, NewKey &k);
 
 } // namespace coplay
 
