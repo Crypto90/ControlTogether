@@ -980,7 +980,7 @@ DialogView {
                                         Layout.fillWidth: true
                                         implicitHeight: 52
                                         title: qsTr("Mouse and keyboard")
-                                        subtitle: checked ? qsTr("Friends you allow use theirs in the game: the mouse one at a time, keys together. Never in other windows.")
+                                        subtitle: checked ? qsTr("For friends you allow in the player menu: the mouse one at a time, keys together. Never in other windows.")
                                                           : qsTr("Off: friends play with controllers only")
                                         checked: Chiaki.settings.coplayPcKeyMouse
                                         onToggled: {

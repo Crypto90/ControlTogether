@@ -234,8 +234,10 @@ struct HostRoomPanel: View {
         menuFor = p.slot
         SmPopups.shared.show(from: frame, returnTo: "tile.\(p.slot)", onClose: { menuFor = nil }) {
             Text(name).font(Ct.font(15, .heavy)).foregroundColor(Ct.text).padding(.horizontal, 10).padding(.vertical, 6)
+            // Who only watches has no use for them
             if h.gameComputer && h.keyMouseNewcomers {
-                SmEntry(text: allowed ? "No mouse and keyboard" : "Allow mouse and keyboard", icon: "keyboard", id: "player.keys") { h.setKeyMouse(p.slot, !allowed) }
+                SmEntry(text: allowed ? "No mouse and keyboard" : "Allow mouse and keyboard", icon: "keyboard",
+                        enabled: p.canControl && h.mode != "host", id: "player.keys") { h.setKeyMouse(p.slot, !allowed) }
             }
             // Remote desktop: in a private room only, as the desktop's
             if h.gameComputer && !h.isPublic {

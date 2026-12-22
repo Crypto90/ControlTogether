@@ -74,6 +74,7 @@ data class HostRoom(
     val maySleep: Boolean = false,
     /** The console sleeps and the room stays. */
     val asleep: Boolean = false,
+    /** The room's switch for mouse and keyboard (a game computer): with it on, friends one by one (keyMouse). */
     val keyMouseNewcomers: Boolean = false,
     /** The invites one by one, as the desktop's invite card has them ("" where there is none). */
     val invites: Invites = Invites(),
@@ -647,7 +648,7 @@ class HostShare(
         keep.hostKeepRoomAsleep = on
         call { Native.hostMayWake(it, on) }
     }
-    /** Mouse and keyboard for a friend, and for everybody who comes (a game computer). */
+    /** Mouse and keyboard (a game computer): for one friend, and the room's switch for it at all; nobody has them by coming in. */
     fun keyMouse(slot: Int, on: Boolean) = call { Native.hostKeyMouse(it, slot, on) }
     fun keyMouseNewcomers(on: Boolean) {
         keep.hostKeyMouse = on

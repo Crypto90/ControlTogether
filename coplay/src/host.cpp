@@ -229,6 +229,7 @@ HostMemory Host::Memory()
 	m.admitted = admitted_players;
 	m.refused = refused_players;
 	m.control = control_choice;
+	m.key_mouse = key_mouse_players;
 	// Who is here keeps their place; who was remembered and is not back yet too
 	m.places = remembered_slots;
 	for(const auto &entry : guests)
@@ -249,6 +250,7 @@ void Host::Remember(const HostMemory &m)
 	refused_players.insert(m.refused.begin(), m.refused.end());
 	for(const auto &c : m.control)
 		control_choice[c.first] = c.second;
+	key_mouse_players.insert(m.key_mouse.begin(), m.key_mouse.end());
 	remembered_slots = m.places;
 	room_counted = room_counted || m.counted;
 	had_friend = had_friend || m.had_friend;
@@ -560,13 +562,15 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 		d.logs.push_back(g.name + " " + why);
 	mixer.RemoveSource(g.slot);
 	guest_feedback.erase(g.slot);
-	if((g.key_mouse_allowed || g.desktop_allowed) && g.have_key_mouse)
+	// Nothing it held stays held on the host's computer
+	if(KeyMouseGoes(g))
+		LetGoKeyMouse(g, d);
+	if(g.desktop_allowed && g.have_key_mouse)
 	{
-		// Nothing it held stays held on the host's computer
 		KeyMouseUpdate gone;
 		gone.slot = g.slot;
 		gone.gone = true;
-		gone.desktop = g.desktop_allowed;
+		gone.desktop = true;
 		d.key_mouse.push_back(gone);
 	}
 	BlobRef avatar = g.avatar;
@@ -787,7 +791,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->hello_nonce = hello.guest_nonce;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
-	g->key_mouse_allowed = key_mouse_for_newcomers;
+	g->key_mouse_allowed = hello.player_id && key_mouse_players.count(hello.player_id);
 	g->auto_picture = AutoPicture(config.auto_picture);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())
@@ -1147,7 +1151,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				gone.desktop = was_desktop;
 				d.key_mouse.push_back(gone);
 			}
-			if(g.key_mouse_allowed || u.desktop)
+			if(KeyMouseGoes(g) || u.desktop)
 				d.key_mouse.push_back(u);
 			break;
 		}
@@ -1967,7 +1971,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		Participant p;
 		p.slot = other.slot;
 		p.flags = static_cast<uint8_t>((other.can_control ? kParticipantCanControl : 0) | (other.in_control ? kParticipantInControl : 0)
-			| (MaySleep(other) ? kParticipantMaySleep : 0) | (other.key_mouse_allowed ? kParticipantKeyMouse : 0)
+			| (MaySleep(other) ? kParticipantMaySleep : 0) | (KeyMouseGoes(other) ? kParticipantKeyMouse : 0)
 			| (config.guests_may_wake ? kParticipantMayWake : 0) | (other.browser ? kParticipantWeb : 0)
 			| (other.supporter ? kParticipantSupporter : 0));
 		p.name = other.name;
@@ -2739,7 +2743,10 @@ void Host::EndTurn(uint8_t slot)
 		if(!g->ticket.empty())
 			tickets.erase(g->ticket);
 		if(g->player_id)
+		{
 			admitted_players.erase(g->player_id);
+			key_mouse_players.erase(g->player_id);
+		}
 		SendBye(*g, ByeReason::TurnOver);
 		SendBye(*g, ByeReason::TurnOver);
 		RemoveGuest(g->conn_id, d, "'s turn is over");
@@ -3016,6 +3023,7 @@ void Host::StartOver(const Secret &secret)
 		}
 		admitted_players.clear();
 		control_choice.clear();
+		key_mouse_players.clear();
 		if(!knocks.empty())
 		{
 			knocks.clear();
@@ -3044,7 +3052,19 @@ void Host::SetMixMode(MixMode mode)
 		std::lock_guard<std::mutex> lock(mutex);
 		if(mixer.Mode() == mode)
 			return;
+		std::vector<Guest *> with_key_mouse;
+		for(auto &entry : guests)
+		{
+			if(KeyMouseGoes(*entry.second))
+				with_key_mouse.push_back(entry.second.get());
+		}
 		mixer.SetMode(mode);
+		// Only the host plays: everybody else watches, with these too
+		for(Guest *g : with_key_mouse)
+		{
+			if(!KeyMouseGoes(*g))
+				LetGoKeyMouse(*g, d);
+		}
 		uint64_t now = NowMs();
 		if(mode == MixMode::LastActive && turn_policy == TurnPolicy::Turns)
 			StartTurn(control_holder, now);
@@ -3062,6 +3082,41 @@ MixMode Host::GetMixMode()
 	return mixer.Mode();
 }
 
+bool Host::KeyMouseGoes(const Guest &g) const
+{
+	return key_mouse_on && g.key_mouse_allowed && g.can_control && mixer.Mode() != MixMode::HostOnly;
+}
+
+void Host::LetGoKeyMouse(const Guest &g, Deferred &d)
+{
+	if(!g.have_key_mouse)
+		return;
+	KeyMouseUpdate gone;
+	gone.slot = g.slot;
+	gone.gone = true;
+	d.key_mouse.push_back(gone);
+}
+
+void Host::SetKeyMouseOn(bool on)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(key_mouse_on == on)
+			return;
+		for(auto &entry : guests)
+		{
+			if(!on && KeyMouseGoes(*entry.second))
+				LetGoKeyMouse(*entry.second, d);
+		}
+		key_mouse_on = on;
+		state_seq++;
+		BroadcastState(NowMs());
+		d.guests_changed = true;
+	}
+	Fire(d);
+}
+
 void Host::SetGuestKeyMouse(uint8_t slot, bool allowed)
 {
 	Deferred d;
@@ -3070,14 +3125,14 @@ void Host::SetGuestKeyMouse(uint8_t slot, bool allowed)
 		Guest *g = FindBySlot(slot);
 		if(!g || g->key_mouse_allowed == allowed)
 			return;
+		if(!allowed && KeyMouseGoes(*g))
+			LetGoKeyMouse(*g, d);
 		g->key_mouse_allowed = allowed;
-		if(!allowed && g->have_key_mouse)
-		{
-			KeyMouseUpdate gone;
-			gone.slot = slot;
-			gone.gone = true;
-			d.key_mouse.push_back(gone);
-		}
+		// Holds when the player comes back
+		if(g->player_id && allowed)
+			key_mouse_players.insert(g->player_id);
+		else if(g->player_id)
+			key_mouse_players.erase(g->player_id);
 		state_seq++;
 		BroadcastState(NowMs());
 		d.guests_changed = true;
@@ -3245,12 +3300,6 @@ void Host::HandleFriendProof(Guest &g, const uint8_t *payload, size_t size, uint
 	d.guests_changed = true;
 }
 
-void Host::SetKeyMouseForNewcomers(bool allowed)
-{
-	std::lock_guard<std::mutex> lock(mutex);
-	key_mouse_for_newcomers = allowed;
-}
-
 void Host::SetGuestCanControl(uint8_t slot, bool allowed)
 {
 	Deferred d;
@@ -3259,6 +3308,9 @@ void Host::SetGuestCanControl(uint8_t slot, bool allowed)
 		Guest *g = FindBySlot(slot);
 		if(!g || g->can_control == allowed)
 			return;
+		// Who only watches does not use the mouse and keyboard either
+		if(!allowed && KeyMouseGoes(*g))
+			LetGoKeyMouse(*g, d);
 		g->can_control = allowed;
 		// Holds when the player comes back, whatever the join policy says
 		if(g->player_id)
@@ -3787,6 +3839,9 @@ void Host::KickGuest(uint8_t slot, bool block)
 			refused_players.insert(g->player_id);
 			admitted_players.erase(g->player_id);
 		}
+		// Let in again, they come without the host's mouse and keyboard
+		if(g->player_id)
+			key_mouse_players.erase(g->player_id);
 		SendBye(*g, ByeReason::Kicked);
 		SendBye(*g, ByeReason::Kicked);
 		RemoveGuest(g->conn_id, d, block ? "was removed and blocked" : "was removed");
@@ -3977,7 +4032,7 @@ std::vector<GuestInfo> Host::Guests()
 		info.twitch = g.twitch;
 		info.can_control = g.can_control;
 		info.in_control = g.in_control;
-		info.key_mouse = g.key_mouse_allowed;
+		info.key_mouse = KeyMouseGoes(g);
 		info.desktop = g.desktop_allowed;
 		info.friend_proven = g.friend_proven;
 		info.friend_fp = g.friend_fp;
@@ -4392,7 +4447,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->hello_nonce = hello.guest_nonce;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
-	g->key_mouse_allowed = key_mouse_for_newcomers;
+	g->key_mouse_allowed = hello.player_id && key_mouse_players.count(hello.player_id);
 	g->auto_picture = AutoPicture(config.auto_picture);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())

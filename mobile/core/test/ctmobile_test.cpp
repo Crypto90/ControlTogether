@@ -1847,6 +1847,7 @@ static void RoomControls()
 	CHECK(WaitFor([&] { return hs.Says("\"silenced\":true"); }, 3000));
 	ct_host_set_silenced(h, 1, 0);
 	CHECK(WaitFor([&] { return hs.Says("\"silenced\":false"); }, 3000));
+	ct_host_set_key_mouse_newcomers(h, 1);
 	ct_host_set_key_mouse(h, 1, 1);
 	CHECK(WaitFor([&] { return hs.Says("\"keyMouse\":true") && ava.Says("\"keyMouse\":true"); }, 3000));
 	ct_host_set_key_mouse(h, 1, 0);
@@ -2062,7 +2063,12 @@ static void RoomControls()
 			if(e)
 			{
 				ct_session_start(e);
-				CHECK(WaitFor([&] { return eve.Says("\"keyMouse\":true"); }, 3000)); // a newcomer gets it
+				// Nobody has them by coming in: the host lets Eve
+				CHECK(WaitFor([&] { return eve.Says("\"keyMouse\":false"); }, 3000));
+				std::this_thread::sleep_for(std::chrono::milliseconds(300));
+				CHECK(!eve.Says("\"keyMouse\":true"));
+				ct_host_set_key_mouse(g, 1, 1);
+				CHECK(WaitFor([&] { return eve.Says("\"keyMouse\":true"); }, 3000));
 				// W held, the left button, the mouse moved: the game computer gets the keys and the pointer
 				const uint8_t w = 0x1A;
 				int moved = 0; // the movement's running total: the first only says where it starts

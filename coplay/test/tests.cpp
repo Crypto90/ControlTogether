@@ -4043,6 +4043,7 @@ TEST(net_key_mouse_only_from_guests_allowed)
 	CHECK(a.Connect());
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
 	uint8_t slot = h.host->Guests()[0].slot;
+	h.host->SetKeyMouseOn(true);
 	auto count = [&] { std::lock_guard<std::mutex> lock(h.mutex); return h.key_mouse.size(); };
 
 	// Not allowed: nothing reaches the host's computer
@@ -4095,6 +4096,120 @@ TEST(net_key_mouse_only_from_guests_allowed)
 		std::lock_guard<std::mutex> lock(h.mutex);
 		return !h.key_mouse.empty() && h.key_mouse.back().gone;
 	}, 1000));
+}
+
+TEST(net_nobody_has_mouse_and_keyboard_by_coming_in)
+{
+	// The host shares a game that takes them, in a room where newcomers watch first
+	TestHost h(4, {}, [](HostConfig &c) { c.join_policy = JoinPolicy::WatchFirst; });
+	h.host->SetKeyMouseOn(true);
+	TestGuest g(h.MakeInvite(), "One", 0, 3000, {}, 0x1111);
+	CHECK(g.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	const uint8_t slot = g.client->Welcome().slot;
+	auto reached = [&] {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		size_t n = 0;
+		for(const KeyMouseUpdate &u : h.key_mouse)
+			n += u.gone ? 0 : 1;
+		return n;
+	};
+	auto let_go = [&] {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		return !h.key_mouse.empty() && h.key_mouse.back().gone;
+	};
+	auto told = [&] {
+		for(const Participant &p : g.LastState().participants)
+			if(p.slot == slot)
+				return (p.flags & kParticipantKeyMouse) != 0;
+		return false;
+	};
+	int moved = 0;
+	auto press = [&](uint8_t key) {
+		KeyMouseState s;
+		s.move_x = ++moved;
+		s.keys = { key };
+		g.client->SetKeyMouse(s);
+	};
+	press(0x04);
+	SleepMs(200);
+	CHECK(reached() == 0 && !told() && !h.host->Guests()[0].key_mouse);
+	// Let them play: that alone gives nothing either. The host's own word does
+	h.host->SetGuestCanControl(slot, true);
+	press(0x05);
+	SleepMs(200);
+	CHECK(reached() == 0);
+	h.host->SetGuestKeyMouse(slot, true);
+	press(0x06);
+	CHECK(WaitFor([&] { return reached() > 0 && told(); }, 1000));
+
+	// Only let them watch: what they held is let go of, and nothing more goes through
+	h.host->SetGuestCanControl(slot, false);
+	CHECK(WaitFor([&] { return let_go() && !told(); }, 1000));
+	size_t before = reached();
+	press(0x07);
+	SleepMs(200);
+	CHECK(reached() == before && !h.host->Guests()[0].key_mouse);
+	// The same while only the host plays
+	h.host->SetGuestCanControl(slot, true);
+	press(0x08);
+	CHECK(WaitFor([&] { return reached() > before; }, 1000));
+	h.host->SetMixMode(MixMode::HostOnly);
+	CHECK(WaitFor([&] { return let_go() && !told(); }, 1000));
+	before = reached();
+	press(0x09);
+	SleepMs(200);
+	CHECK(reached() == before);
+	h.host->SetMixMode(MixMode::Together);
+	// What is shared does not take them any more
+	press(0x0a);
+	CHECK(WaitFor([&] { return reached() > before; }, 1000));
+	h.host->SetKeyMouseOn(false);
+	CHECK(WaitFor([&] { return let_go() && !told(); }, 1000));
+}
+
+TEST(net_the_hosts_word_on_mouse_and_keyboard_holds_when_a_player_comes_back)
+{
+	TestHost h;
+	h.host->SetKeyMouseOn(true);
+	const Invite invite = h.MakeInvite();
+	std::unique_ptr<TestGuest> g;
+	auto comes_with_it = [&](Host &host) {
+		g.reset();
+		g = std::make_unique<TestGuest>(invite, "One", 0, 3000, std::vector<uint8_t>(), 0x1111);
+		CHECK(g->Connect());
+		CHECK(WaitFor([&] { return host.Guests().size() == 1; }, 2000));
+		const std::vector<GuestInfo> guests = host.Guests();
+		return !guests.empty() && guests[0].key_mouse;
+	};
+	CHECK(!comes_with_it(*h.host));
+	h.host->SetGuestKeyMouse(1, true);
+	CHECK(comes_with_it(*h.host));
+	// "No mouse and keyboard" holds when they come back, too
+	h.host->SetGuestKeyMouse(1, false);
+	CHECK(!comes_with_it(*h.host));
+	// Removed: whoever gets in again starts without
+	h.host->SetGuestKeyMouse(1, true);
+	h.host->KickGuest(1);
+	CHECK(!comes_with_it(*h.host));
+	h.host->SetGuestKeyMouse(1, true);
+	// The room that follows keeps it for a source that takes them; for one that does not, nobody has them
+	const HostMemory memory = h.host->Memory();
+	CHECK(memory.key_mouse == std::set<uint64_t>{ 0x1111 });
+	h.host->StopForReconnect();
+	HostConfig config = h.config;
+	config.port = invite.port;
+	Host next(config, HostCallbacks());
+	next.Remember(memory);
+	std::string error;
+	CHECK(next.Start(&error));
+	CHECK(!comes_with_it(next));
+	next.SetKeyMouseOn(true);
+	CHECK(comes_with_it(next));
+	// A new group starts with nothing
+	next.StartOver(GenerateSecret());
+	CHECK(next.Memory().key_mouse.empty());
+	g.reset();
 }
 
 TEST(net_remote_desktop_only_for_the_guest_allowed)

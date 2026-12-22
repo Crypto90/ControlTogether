@@ -109,7 +109,9 @@ after the controllers:
 
 Built 2026-11-22: packet `KeyMouse` (0x17: buttons, running totals of movement and wheel, held
 keys as USB HID usages; `coplay::KeyMouseState`), `kParticipantKeyMouse` per player, the host's
-setting on the Host page and per player in the player's menu. Guests: the app keeps the pointer in
+setting on the Host page and per player in the player's menu. Nobody has them by coming
+in: the host lets each one, which holds when they come back, and who may only watch cannot use
+them. Guests: the app keeps the pointer in
 the window's middle and sends how far it moved (`QmlMainWindow::keyMouseEvent`), the page uses
 pointer lock (`web/js/keymouse.js`). The host (`gui/src/pcinput.cpp`, `pcinput_mac.mm`):
 Windows' SendInput with scan codes while the shared window is in front; Linux a uinput keyboard and

@@ -362,8 +362,11 @@ private fun PlayerEntries(
     val muted = p.slot in mutedHere
     val name = p.name.ifBlank { "Player ${p.slot + 1}" }
     Text(name, color = Ct.text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+    // Who only watches has no use for them
     if (host.setup.gameComputer && room.keyMouseNewcomers)
-        SmEntry(if (allowed) "No mouse and keyboard" else "Allow mouse and keyboard", icon = "keyboard") { close(); host.keyMouse(p.slot, !allowed) }
+        SmEntry(if (allowed) "No mouse and keyboard" else "Allow mouse and keyboard", icon = "keyboard", enabled = p.canControl && room.mode != "host") {
+            close(); host.keyMouse(p.slot, !allowed)
+        }
     // Remote desktop: in a private room only, as the desktop's
     if (host.setup.gameComputer && !host.setup.listed)
         SmEntry(if (control) "Take back the game computer" else "Let them control the game computer", icon = "remote-desktop") {

@@ -142,6 +142,7 @@ final class HostShare: ObservableObject {
     @Published private(set) var maySleep = false
     /// The console sleeps and the room stays.
     @Published private(set) var asleep = false
+    /// The room's switch for mouse and keyboard (a game computer): with it on, friends one by one (keyMouse).
     @Published private(set) var keyMouseNewcomers = false
     @Published private(set) var invites = Invites()
     /// The router's answer to UPnP: 0 off, 1 asking, 2 answered; its problem; each port and what became of it.
@@ -811,7 +812,7 @@ final class HostShare: ObservableObject {
         withHandle { ct_host_set_guests_may_wake($0, on ? 1 : 0) }
     }
 
-    /// Mouse and keyboard for a friend, and for everybody who comes (a game computer).
+    /// Mouse and keyboard (a game computer): for one friend, and the room's switch for it at all; nobody has them by coming in.
     func setKeyMouse(_ slot: Int, _ on: Bool) { withHandle { ct_host_set_key_mouse($0, Int32(slot), on ? 1 : 0) } }
 
     func setKeyMouseNewcomers(_ on: Bool) {

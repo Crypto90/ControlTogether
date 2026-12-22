@@ -44,13 +44,16 @@ enum class JoinPolicy : uint8_t
 /**
  * What a room remembers of its players, handed from one Host to the next when the host shares
  * another source and the room stays (the desktop's source switch): who was let in or turned away,
- * whom the host let play or made watch, and the place each had, so that they come back to it.
+ * whom the host let play or made watch, who may use mouse and keyboard, and the place each had, so
+ * that they come back to it.
  */
 struct HostMemory
 {
 	std::set<uint64_t> admitted;
 	std::set<uint64_t> refused;
 	std::map<uint64_t, bool> control;
+	/** Whom the host lets use mouse and keyboard (Host::SetGuestKeyMouse). */
+	std::set<uint64_t> key_mouse;
 	/** Each player's place (`slots` is a word Qt keeps for itself). */
 	std::map<uint64_t, uint8_t> places;
 	/** For the meeting point's totals (MeetTally): it counted this room, a friend was in, and who was counted. */
@@ -369,7 +372,7 @@ struct HostCallbacks
 	 * The guest is gone from Guests() by now; nothing else has happened yet.
 	 */
 	std::function<void(uint8_t slot, const std::string &name)> on_sleep_requested;
-	/** A guest's mouse and keyboard, for a game on the host's computer; only guests allowed to. */
+	/** A guest's mouse and keyboard, for a game on the host's computer; only guests the host lets, and who may play. */
 	std::function<void(const KeyMouseUpdate &)> on_key_mouse;
 	/** A guest asks to wake the sleeping console (StreamInfo::console_asleep, guests_may_wake). */
 	std::function<void(uint8_t slot, const std::string &name)> on_wake_requested;
@@ -674,8 +677,14 @@ class Host
 		/** What the host wears that everybody sees ("plate:<id>", "entrance:<id>"; HostConfig::own_wears), told to everybody. */
 		void SetOwnWears(const std::vector<std::string> &wears);
 		/**
-		 * Lets a guest use mouse and keyboard (on_key_mouse), or not; everybody's list says so.
-		 * New guests get what SetKeyMouseForNewcomers() says.
+		 * Whether what is shared takes guests' mouse and keyboard at all (off at first; a console does
+		 * not). On, nobody has them by coming in: the host lets each one (SetGuestKeyMouse).
+		 */
+		void SetKeyMouseOn(bool on);
+		/**
+		 * Lets a guest use mouse and keyboard (on_key_mouse), or not; everybody's list says so. Off for
+		 * every newcomer, and only while the guest may play: who watches cannot. Holds when the player
+		 * comes back, until they are removed, their turn of the viewer queue ends or the host starts over.
 		 */
 		void SetGuestKeyMouse(uint8_t slot, bool allowed);
 		/**
@@ -691,7 +700,6 @@ class Host
 		 * What was proved stays (GuestInfo::friend_fp). Any thread.
 		 */
 		void SetFriendCheck(const friends::Identity *identity);
-		void SetKeyMouseForNewcomers(bool allowed);
 		/**
 		 * Whether the last guest out may ask for the console to be put to sleep when leaving:
 		 * only a guest alone in the room (no other admitted guest) gets kParticipantMaySleep, and
@@ -975,6 +983,10 @@ class Host
 		Admission CheckAdmission(const HelloPayload &hello, bool web, uint64_t now_ms, Deferred &d);
 		/** Whether a newcomer starts out with control, by the host's earlier choice or the policy. */
 		bool StartsInControl(uint64_t player_id) const;
+		/** Whether this guest's mouse and keyboard go to the game now (SetKeyMouseOn, SetGuestKeyMouse, may play). */
+		bool KeyMouseGoes(const Guest &g) const;
+		/** They do not any more: what the guest held is let go of. */
+		void LetGoKeyMouse(const Guest &g, Deferred &d);
 		void TickPending(uint64_t now_ms, Deferred &d);
 		struct Knock
 		{
@@ -1006,6 +1018,8 @@ class Host
 		void ApplyTicket(Guest &g, const HelloPayload &hello, uint64_t now_ms);
 		/** The host's own choice of who plays and who watches, so that it holds when they come back. */
 		std::map<uint64_t, bool> control_choice;
+		/** Players the host lets use mouse and keyboard, so that it holds when they come back. */
+		std::set<uint64_t> key_mouse_players;
 		/** The places players had in the room this one follows (Remember()): theirs again when they come back. */
 		std::map<uint64_t, uint8_t> remembered_slots;
 		bool locked = false;
@@ -1199,8 +1213,8 @@ class Host
 			uint8_t index = 0;
 		};
 		std::map<uint8_t, GuestFeedback> guest_feedback; // by slot
-		/** Whether guests who come may use mouse and keyboard (SetKeyMouseForNewcomers). */
-		bool key_mouse_for_newcomers = false;
+		/** What is shared takes guests' mouse and keyboard (SetKeyMouseOn). */
+		bool key_mouse_on = false;
 		uint32_t state_seq = 1;
 		uint64_t fast_state_until_ms = 0;
 

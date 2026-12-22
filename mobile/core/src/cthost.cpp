@@ -2222,7 +2222,7 @@ void ct_host::RoomStarted()
 		ipv6_address = GuessGlobalIPv6Address();
 	}
 	host->SetGuestSystemButtons(system_buttons);
-	host->SetKeyMouseForNewcomers(key_mouse_newcomers);
+	host->SetKeyMouseOn(key_mouse_newcomers);
 #if CTMOBILE_CONSOLE
 	if(ports)
 	{
@@ -2510,7 +2510,7 @@ void ct_host_set_key_mouse_newcomers(ct_host *h, int allowed)
 	}
 	if(h->host)
 	{
-		h->host->SetKeyMouseForNewcomers(allowed != 0);
+		h->host->SetKeyMouseOn(allowed != 0);
 		h->SendState();
 	}
 }

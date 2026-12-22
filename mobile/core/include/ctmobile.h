@@ -820,7 +820,9 @@ void ct_host_set_guests_may_wake(ct_host *host, int allowed);
 void ct_host_set_console_asleep(ct_host *host, int asleep);
 /*
  * Mouse and keyboard, for a shared game computer: a friend's go to it (keys together, the pointer
- * one at a time), or not; newcomers get what ct_host_set_key_mouse_newcomers() says. A friend let
+ * one at a time), or not. Nobody has them by coming in: ct_host_set_key_mouse_newcomers() is the
+ * room's switch (off at first; "keyMouseNewcomers" in the state), and with it on the host lets friends
+ * one by one, who keep it when they come back; never one who only watches. A friend let
  * control the game computer (ct_host_set_desktop) points over its picture.
  */
 void ct_host_set_key_mouse(ct_host *host, int slot, int allowed);

@@ -2235,12 +2235,13 @@ Rectangle {
             visible: panel.hosting && panel.eachOwn && !!playerMenu.player && !playerMenu.player.host
         }
 
-        // A game on this computer: mouse and keyboard, for the players the host allows
+        // A game on this computer (not a game computer's): mouse and keyboard, for the players the host allows,
+        // while they may play
         MenuEntry {
             readonly property bool allowed: !!playerMenu.player && !!playerMenu.player.keyMouse
-            visible: panel.hosting && !!panel.session && panel.session.pcSource && Chiaki.settings.coplayPcKeyMouse
-                     && !!playerMenu.player && !playerMenu.player.host
-            enabled: visible
+            visible: panel.hosting && !!panel.session && panel.session.pcSource && !panel.session.gameComputer
+                     && Chiaki.settings.coplayPcKeyMouse && !!playerMenu.player && !playerMenu.player.host
+            enabled: visible && !!playerMenu.player && !!playerMenu.player.canControl && !panel.hostOnly
             iconName: "keyboard"
             text: allowed ? qsTr("No mouse and keyboard") : qsTr("Allow mouse and keyboard")
             onTriggered: panel.session.coplaySetKeyMouse(playerMenu.slot, !allowed)

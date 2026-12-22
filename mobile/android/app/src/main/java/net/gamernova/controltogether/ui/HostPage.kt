@@ -418,7 +418,7 @@ internal fun HostPage(
                         val toggles = buildList<@Composable (Modifier) -> Unit> {
                             add { m -> ToggleRow("Browsers allowed", "Friends without the app", web, { web = it }, m, icon = "browser") }
                             if (gc) add { m ->
-                                ToggleRow("Mouse and keyboard", if (keyMouse) "Friends you allow use theirs in the game: the mouse one at a time, keys together."
+                                ToggleRow("Mouse and keyboard", if (keyMouse) "For friends you allow in the player menu: the mouse one at a time, keys together."
                                     else "Off: friends play with controllers only", keyMouse, { keyMouse = it }, m, icon = "monitor")
                             }
                             if (game) add { m -> ToggleRow("Last one out may rest it", "For lending it while you’re out", maySleep, { maySleep = it }, m, icon = "moon") }
