@@ -113,9 +113,13 @@ BackendBase {
     // host:pc: this computer's main screen to share (QmlBackend::pcTargets), and what it sends for a height
     // and bit rate (QmlBackend::pcPicture, PcSource::BitrateFor), at the stream's 60 frames a second
     function pcTargets() {
-        return page === "host:pc" || fresh ? [{ kind: "screen", handle: 1, title: "Main screen", name: "Main screen", width: 2560, height: 1440 }] : [];
+        return (page === "host:pc" || fresh ? [{ kind: "screen", handle: 1, title: "Main screen", name: "Main screen", width: 2560, height: 1440 }] : []).concat(cards);
     }
-    function pcLastTarget() { return pcTargets()[0] || ({}); }
+    function pcLastTarget() { return lastTarget || pcTargets()[0] || ({}); }
+    // the capture cards and webcams plugged in, and what was shared last (test/qml/tst_hostcard.qml)
+    property var cards: []
+    property var lastTarget: null
+    function cardDevices() { return cards; }
     function pcPicture(target, height, kbps) {
         const h = Math.min(Math.max(height || 1080, 360), 2160);
         const width = (Math.floor(h * 16 / 9) + 1) & ~1;

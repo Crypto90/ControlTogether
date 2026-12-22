@@ -254,6 +254,8 @@ Windows, Linux and macOS: `gui/src/pcdevice.cpp`, through Qt Multimedia as the p
   16-bit stereo at 48 kHz goes through as it is, anything else is converted and resampled.
 - **Controllers:** none are plugged in for a device: what is plugged into the card cannot take
   them from this computer, so the friends watch and hear. The Host page says so.
+- **Only by choice:** the Host page never takes a device by itself, since the first one can be the
+  webcam. A card shared last time that is not plugged in is named, and Start waits for a choice.
 - **Permissions:** on a Mac the camera and the microphone (asked once; sharing again after the
   answer).
 
@@ -263,7 +265,9 @@ device thread with AVFoundation, Media Foundation and V4L2, and which name each 
 sound. The shell on the development Mac cannot list devices (CoreAudio is out of its reach).
 
 **PlayStation on a capture card (built 2026-11-23).** Hosting a console, the Host page offers
-"Picture from a capture card" and the card (settings `coplay/card`, `coplay/card_target`). Before
+"Picture from a capture card" and the card (settings `coplay/card`, `coplay/card_target`). The card
+is found again by its token, else by its name. One that is not plugged in is named there and stays
+the one chosen, no other device takes its place, and the guests get the console's picture. Before
 the console session starts, `CoPlayStartCard()` (`streamsession_coplay.cpp`) starts a `PcCapture` on
 the card at the console's resolution and frame rate. While it runs, the card's H.264 goes to the
 guests instead of the console's, and its Opus from its first sound on (a card without sound, say
