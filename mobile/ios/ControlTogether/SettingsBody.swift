@@ -25,7 +25,7 @@ struct SettingsPageBody: View {
         case "voice": GuestSettingsGroups()
         case "friends": FriendsGroup()
         case "overlays": OverlaysGroup()
-        case "live", "scenes", "sources", "twitch", "alerts", "actions", "elements": LivePageGroup(key: key)
+        case "live", "scenes", "sources", "twitch", "chat", "alerts", "actions", "elements": LivePageGroup(key: key)
         case "skins": SkinsGroup()
         case "style": StyleGroup()
         case "network": NetworkSection(); HostingGroup(); YourConnectionGroup(); AutomationSection()
@@ -310,7 +310,7 @@ private struct OverlaysGroup: View {
     }
 }
 
-/// The live pages (Live streaming, Stream scenes, Browser sources, Twitch, Alerts, Viewer actions, Twitch elements): their page of livesettings.html.
+/// The live pages (Live streaming, Stream scenes, Browser sources, Twitch, Chat, Alerts, Viewer actions, Twitch elements): their page of livesettings.html.
 private struct LivePageGroup: View {
     let key: String
     var body: some View {
@@ -322,6 +322,8 @@ private struct LivePageGroup: View {
                                     "sources", "browser source web page overlay alerts goal chat widget obs url address sound streamelements streamlabs")
             case "twitch": return ("Twitch", "Log in with your channel, what the app may do there, and your stream in the room list.", "twitch",
                                    "twitch login channel account events room list")
+            case "chat": return ("Chat", "Everything your viewers write in one chat: how each platform comes in, and what the stream shows of it.", "chat",
+                                 "chat messages viewers twitch youtube tiktok merged sign links hidden words join queue write")
             case "alerts": return ("Alerts", "Which events show a card, its look and sound, how long each stays, and a test of each.", "alerts",
                                    "alerts follow sub cheer bits raid channel points sound test")
             case "actions": return ("Viewer actions", "Which button your viewers may press, for what, how long, and Stop all.", "actions",

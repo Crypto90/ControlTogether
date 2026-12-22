@@ -49,6 +49,16 @@ std::string Str(JNIEnv *env, jstring s)
 	return out;
 }
 
+std::string Text(JNIEnv *env, jbyteArray a)
+{
+	if(!a)
+		return {};
+	std::string out(static_cast<size_t>(env->GetArrayLength(a)), '\0');
+	if(!out.empty())
+		env->GetByteArrayRegion(a, 0, static_cast<jsize>(out.size()), reinterpret_cast<jbyte *>(&out[0]));
+	return out;
+}
+
 jbyteArray Bytes(JNIEnv *env, const char *data, size_t size)
 {
 	jbyteArray a = env->NewByteArray(static_cast<jsize>(size));
@@ -650,6 +660,32 @@ JNIEXPORT void JNICALL LFN(hostTwitch)(JNIEnv *env, jobject, jlong h, jstring lo
 {
 	if(ct_host *host = ctjni::HostOfHandle(h))
 		ct_host_set_twitch(host, Str(env, login).c_str());
+}
+
+/** One of the stream's chats is read here, for the viewer queue's "!join" (ct_host_queue_chat, ct_session_queue_chat). */
+JNIEXPORT void JNICALL LFN(sessionQueueChat)(JNIEnv *env, jobject, jlong h, jstring login, jboolean reads)
+{
+	if(ct_session *s = ctjni::SessionOf(h))
+		ct_session_queue_chat(s, Str(env, login).c_str(), reads ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL LFN(hostQueueChat)(JNIEnv *env, jobject, jlong h, jstring login, jboolean reads)
+{
+	if(ct_host *host = ctjni::HostOfHandle(h))
+		ct_host_queue_chat(host, Str(env, login).c_str(), reads ? 1 : 0);
+}
+
+/** A viewer's "!join CODE" as the page says it (JSON in UTF-8: names keep their emoji). */
+JNIEXPORT void JNICALL LFN(sessionQueueJoin)(JNIEnv *env, jobject, jlong h, jbyteArray json)
+{
+	if(ct_session *s = ctjni::SessionOf(h))
+		ct_session_queue_join(s, Text(env, json).c_str());
+}
+
+JNIEXPORT void JNICALL LFN(hostQueueJoin)(JNIEnv *env, jobject, jlong h, jbyteArray json)
+{
+	if(ct_host *host = ctjni::HostOfHandle(h))
+		ct_host_queue_join(host, Text(env, json).c_str());
 }
 
 } // extern "C"

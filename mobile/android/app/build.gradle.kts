@@ -39,7 +39,7 @@ val copyWeb by tasks.registering(Sync::class) {
         include("sounds/emotes/**", "sounds/entrances/**", "sounds/*.flac")
         include("sounds/presses/presses.mp3", "sounds/presses/presses.json")
         // Going live (web/js/live/bridge.js): its pages
-        include("live.html", "livesettings.html", "livescene.html", "livealerts.html", "livealertslayer.html", "livetwitch.html", "looknotice.html")
+        include("live.html", "livesettings.html", "livescene.html", "livealerts.html", "livealertslayer.html", "livetwitch.html", "livechat.html", "looknotice.html")
     }
     // ... the desktop's own OBS pages for the scenes, the alerts and the Twitch elements, with their icons
     // (one Sync for all of web/: a second one into the same folder would delete what this one copies)

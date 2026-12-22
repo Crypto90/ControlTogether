@@ -85,6 +85,8 @@ class LivePage(
     follows: Boolean = false,
     /** Not the whole of it, only its alerts, over the web pages in the stream (LiveWebPages.kt). */
     alerts: Boolean = false,
+    /** The viewers' chat beside the game (livechat.html). */
+    chat: Boolean = false,
 ) {
     /** A message the app itself handles (LiveStream), after the bridge's own ones. */
     var onMessage: ((JSONObject) -> Unit)? = null
@@ -137,7 +139,7 @@ class LivePage(
             }
         }
         addJavascriptInterface(Bridge(), "CtNative")
-        loadUrl("https://appassets.androidplatform.net/assets/web/${if (alerts) "livealertslayer.html" else if (stage) "live.html" else "livesettings.html"}$query${if (hash.isNotEmpty()) "#$hash" else ""}")
+        loadUrl("https://appassets.androidplatform.net/assets/web/${if (alerts) "livealertslayer.html" else if (stage) "live.html" else if (chat) "livechat.html" else "livesettings.html"}$query${if (hash.isNotEmpty()) "#$hash" else ""}")
     }
 
     init {

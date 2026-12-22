@@ -22,7 +22,7 @@ export function liveDefaults() {
     // Browser sources (js/live/sources.js), one JSON text as the desktop keeps it
     'sources/list': '',
     // The viewers' chat of every platform (js/live/chat.js, DEFAULTS); its blocked words are the alerts'
-    'chat/signs': CHAT.signs, 'chat/events': CHAT.events, 'chat/links': CHAT.links, 'chat/join': CHAT.join,
+    'chat/signs': CHAT.signs, 'chat/events': CHAT.events, 'chat/links': CHAT.links, 'chat/join': CHAT.join, 'chat/size': '0',
     // Twitch (TwitchClient)
     'twitch/login': '', 'twitch/user_id': '', 'twitch/show_in_rooms': false,
     // Viewer actions (ViewerActions)

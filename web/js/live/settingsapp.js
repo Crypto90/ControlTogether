@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // The settings of going live in the phone, tablet and TV apps (livesettings.html): the desktop app's
-// seven pages, Live streaming, Twitch, Stream scenes, Browser sources, Alerts, Twitch elements and Viewer
-// actions (gui/src/qml/settings/StreamingPage.qml, TwitchPage.qml, ScenesPage.qml, BrowserSourcesPage.qml,
+// eight pages, Live streaming, Twitch, Chat, Stream scenes, Browser sources, Alerts, Twitch elements and Viewer
+// actions (gui/src/qml/settings/StreamingPage.qml, TwitchPage.qml, ChatPage.qml, ScenesPage.qml, BrowserSourcesPage.qml,
 // AlertsPage.qml, TwitchElementsPage.qml, ViewerActionsPage.qml), with their titles, explaining lines and options,
 // in the app's own pieces (js/setparts.js). The app keeps the settings and the secrets; the Twitch
 // login is made here. A Test shows the alert in a preview, drawn by the desktop's own OBS page, and
@@ -12,6 +12,7 @@
 import { http, on, pick, post } from './bridge.js';
 import { LiveSettings } from './store.js';
 import { KIND_NAMES, LiveAlerts } from './alerts.js';
+import { chatPage as makeChatPage } from './chatpage.js';
 import { readPlaces } from './places.js';
 import { sourcePasted, sourceShot, sourcesPage as makeSourcesPage, sourcesTold, streamShot } from './sourcespage.js';
 import { pasteAnswered, streamingPage as makeStreamingPage } from './streamingpage.js';
@@ -263,6 +264,11 @@ function twitchPage() {
     parts: [group('Your account', [outRow, codeRow, inRow]), events],
   };
 }
+
+// ------------------------------------------------------------------ Chat (js/live/chatpage.js)
+
+const chatPage = () => makeChatPage({ values, bind, post, openPage, switchOf, badge, twitch,
+  live: () => ['connecting', 'live', 'reconnecting'].includes(status.state) });
 
 /** "Twitch is not connected", with a way to the Twitch page. */
 function notConnected(text) {
@@ -629,7 +635,7 @@ function actionsPage() {
 
 // ------------------------------------------------------------------ the pages
 
-const PAGES = [['streaming', 'Live streaming', streamingPage], ['twitch', 'Twitch', twitchPage], ['scenes', 'Stream scenes', scenesPage],
+const PAGES = [['streaming', 'Live streaming', streamingPage], ['twitch', 'Twitch', twitchPage], ['chat', 'Chat', chatPage], ['scenes', 'Stream scenes', scenesPage],
   ['sources', 'Browser sources', sourcesPage], ['alerts', 'Alerts', alertsPage], ['elements', 'Twitch elements', elementsPage], ['actions', 'Viewer actions', actionsPage]];
 const tabs = document.getElementById('tabs');
 const body = document.getElementById('body');

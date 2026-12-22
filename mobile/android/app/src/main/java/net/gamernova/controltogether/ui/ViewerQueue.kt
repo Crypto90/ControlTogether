@@ -61,8 +61,7 @@ import org.json.JSONObject
  * A streamer's viewer queue (docs/viewer-queue.md) in the app: the viewer's card while waiting in line, as
  * the page's (web/js/app.js renderQueue) and the desktop's (JoinDialog.qml queueCard) say it; and the
  * streamer's screen while hosting, as the desktop's ViewerQueueWindow.qml, also for a guest the host lets run
- * its queue for their stream ("A guest runs the queue"). A phone reads no Twitch chat, so there is no "Only
- * with a Twitch name", "Subscribers first" or Round over key here.
+ * its queue for their stream ("A guest runs the queue"). There is no Round over key here.
  */
 
 /** The queue's tint: the desktop's purple card. */
@@ -315,6 +314,8 @@ fun ViewerQueueScreen(host: QueueRunner, onClose: () -> Unit) {
             PanelHint(if (q.roomLink) "Your room link leads to the queue while it is on; the stream shows it with a QR code for phones."
                 else "Without a room link of your own (a membership) the link is a long one; the stream shows it with a QR code for phones.")
 
+            PanelHint("Viewers type !join and the code their page shows in your chat while you are live: that proves their name.")
+
             // For everybody
             QueueBox(tint = false) {
                 Text("For everybody from the queue", color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
@@ -355,7 +356,7 @@ fun ViewerQueueScreen(host: QueueRunner, onClose: () -> Unit) {
                 }
                 // Who waits
                 QueueBox(tint = false) {
-                    Text("In line  ·  ${q.waiting}", color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("In line  ·  ${q.waiting}" + if (q.subscribersFirst) " · subscribers and VIPs first" else "", color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                     if (q.waiting == 0) Text("Nobody waits. Put the link on your stream.", color = Ct.textDim, fontSize = 12.5.sp)
                     q.line.forEach { e -> androidx.compose.runtime.key(e.id) { ViewerRow(host, e, numbered = true) } }
                 }
@@ -382,7 +383,10 @@ fun ViewerQueueScreen(host: QueueRunner, onClose: () -> Unit) {
                 }
                 PanelHint(if (q.turnMinutes == 0) "No limit: until you press Round over, for whole rounds of a game." else "The round ends by itself; Round over ends it sooner.")
             }
+            PanelSwitch("Subscribers first", "Subscribers, VIPs and moderators go ahead of the others", q.subscribersFirst) { choose("subscribersFirst", it) }
             PanelSwitch("Skip who isn't there", "Who does not come in within a minute of being called loses the turn", q.skipAbsent) { choose("skipAbsent", it) }
+            PanelSwitch("Only with a name from the chat", if (q.twitchOnly) "Only who typed !join and their code in your chat is called" else "Off: a name typed on the page gets a turn too",
+                q.twitchOnly) { choose("twitchOnly", it) }
             if (q.on) PanelSwitch("Newcomers may get in line", if (q.open) "Switch off to let only who waits play" else "Closed: nobody new gets in line", q.open) {
                 choose("open", it)
             }

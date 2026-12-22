@@ -124,6 +124,15 @@ object LiveWebPages {
         s.visibility = if (away) View.INVISIBLE else View.VISIBLE
     }
 
+    /** The right side the viewers' chat has (pixels): the game keeps to the rest, and its pages with it. */
+    fun beside(px: Int) {
+        val s = screen ?: return
+        val at = s.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        if (at.rightMargin == px) return
+        at.rightMargin = px
+        s.layoutParams = at
+    }
+
     /** The activity that shows it goes. */
     fun left(content: ViewGroup) {
         val s = screen?.takeIf { it.parent === content } ?: return

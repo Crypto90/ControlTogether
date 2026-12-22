@@ -358,9 +358,10 @@ test('scenes: a public room with browsers shows the page and its QR code; the co
 test('scenes: the viewer queue\'s card, for the host, for a guest who runs the queue, and for nobody else', () => {
   const line = Array.from({ length: 5 }, (_, i) => ({ name: `v${i}` }));
   const queue = { on: true, link: 'https://play.controltogether.com/r/nova', seats: 2, playing: [{ name: 'luna' }], line };
-  const card = (session) => {
+  const card = (session, readsChat = false) => {
     const { s } = makeScenes();
     s.session = session;
+    s.readsChat = readsChat;
     s.state = STATE;
     s.refresh();
     return JSON.parse(s.page());
@@ -379,6 +380,21 @@ test('scenes: the viewer queue\'s card, for the host, for a guest who runs the q
   // The host's own stream meanwhile: the guest's name, whose viewers they are
   d = card({ kind: 'host', room: { queue: { ...queue, managerSlot: 1, managerName: 'Leo' } } });
   assert.equal(d.queue.title, 'Play with Leo');
+  assert.equal(d.queue.chat, false);
+  // "!join" only where a chat is read: one's own; on the host's stream meanwhile that guest's, as the host's app heard
+  d = card({ kind: 'host', room: { queue } }, true);
+  assert.equal(d.queue.then, 'Then type !join and the code from the page in chat');
+  assert.equal(d.steps[1], 'Type !join and the code from the page in chat.');
+  d = card({ kind: 'guest', ownName: 'Leo', room: { queue: { ...queue, remote: true, hostName: 'Nova', chatRead: true } } }, true);
+  assert.equal(d.queue.then, 'Then type !join and the code from the page in chat');
+  const managed = { ...queue, managerSlot: 1, managerName: 'Leo' };
+  d = card({ kind: 'host', room: { queue: { ...managed, chatRead: true } } });
+  assert.equal(d.queue.then, 'Then type !join and the code from the page in Leo\'s chat');
+  d = card({ kind: 'host', room: { queue: { ...managed, chatRead: false } } }, true);
+  assert.equal(d.queue.then, 'Keep the page open: it joins by itself when it is your turn');
+  // A host before 1.4.5 only says whose Twitch chat
+  d = card({ kind: 'host', room: { queue: { ...managed, chatOf: 'leo_tv' } } });
+  assert.equal(d.queue.chat, true);
   // Any other guest: no card
   d = card({ kind: 'guest', ownName: 'Leo', room: { queue } });
   assert.deepEqual(d.queue, {});

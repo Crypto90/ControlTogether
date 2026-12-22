@@ -105,6 +105,7 @@ fun LivePanel(panel: LivePanelState) {
                 Text("Say once where your stream goes: Twitch, YouTube, TikTok or another service, one or several at the same time.",
                     color = Ct.textSoft, fontSize = 14.sp)
             places.forEach { p -> key(p.id) { PlaceRow(p, if (live && p.on) LiveStream.placesNow[p.id] else null, live, LiveStream.keys[p.id], onAir) } }
+            if (live && LiveStream.stage != null) ViewersChat { panel.open = false }
             if (live && Build.VERSION.SDK_INT >= 26) Previews(places)
             if (LiveStream.problem.isNotEmpty())
                 Text(LiveStream.problem, color = Sm.dangerText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -171,6 +172,25 @@ private fun PlaceRow(p: LivePlace, now: LivePlaceNow?, live: Boolean, keyAt: Lon
             Box(Modifier.padding(start = 8.dp).focusRing(focused, 13.dp)
                 .toggleable(p.on, interactionSource = interaction, indication = null, role = Role.Switch) { LiveStream.setPlaceOn(p.id, it) }
                 .semantics { contentDescription = "Stream to ${p.name}" }) { SmSwitchLook(p.on) }
+        }
+    }
+}
+
+/** The chat of every place in one, beside the game (LiveStream.openChat). */
+@Composable
+private fun ViewersChat(onOpened: () -> Unit) {
+    val context = LocalContext.current
+    val open = LiveStream.chatPage != null
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Chat", color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+            Text("What viewers write, beside the game", color = Ct.textDim, fontSize = 12.sp)
+        }
+        PanelButton(if (open) "Close" else "Open", if (open) PanelKind.Light else PanelKind.Ghost, icon = "chat", says = if (open) "Close the chat" else "Open the chat") {
+            if (open) LiveStream.closeChat() else {
+                LiveStream.openChat(context)
+                onOpened()
+            }
         }
     }
 }

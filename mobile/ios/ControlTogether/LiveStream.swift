@@ -107,6 +107,15 @@ final class LiveStream: ObservableObject {
     private var stopping = false
     private var callbacksSet = false
     private var twitchLogin = ""
+    /// One of the stream's chats is read (live.html's {type:'queue-chat'}), and our Twitch channel.
+    private var chatRead = false
+    private var chatLogin = ""
+    /// The viewers' chat beside the game (livechat.html), while it is open.
+    @Published private(set) var chatPage: LivePage?
+    /// Something is being written there: the controller belongs to it, not to the game.
+    private(set) var chatTyping = false { didSet { if chatTyping != oldValue { model?.chatTyping(chatTyping) } } }
+    /// The session's menu (or a panel of it) is open: it has the whole screen, and the chat waits.
+    @Published var chatWaits = false
     private var hudWants = false
     /// The size of the display on the device's screen (points), for the stream's display.
     var viewSize = CGSize(width: 1280, height: 720) {
@@ -268,6 +277,10 @@ final class LiveStream: ObservableObject {
         let login = twitchLogin
         guest?.withLiveHandle { ct_session_set_twitch($0, login) }
         host?.withLiveHandle { ct_host_set_twitch($0, login) }
+        // The viewer queue's "!join CODE" from the stream's chats
+        let channel = chatLogin, reads: Int32 = chatRead ? 1 : 0
+        guest?.withLiveHandle { ct_session_queue_chat($0, channel, reads) }
+        host?.withLiveHandle { ct_host_queue_chat($0, channel, reads) }
         model?.hud?.live(toldLive)
     }
 
@@ -608,6 +621,9 @@ final class LiveStream: ObservableObject {
         clearViewer()
         attachFeed()
         toldLive = false
+        chatRead = false
+        chatLogin = ""
+        closeChat()
         applyFlags()
     }
 
@@ -725,6 +741,7 @@ final class LiveStream: ObservableObject {
             // The leading page says what the following one draws, as long as there is one
             if parts[lead.other]?.page.ready == true { parts[lead]?.page.call("mirrorWanted", "true") }
             if part.board.alerts?.ready == true { part.page.call("alertsApart", "true") }
+            if part.picture.shape == lead && chatPage != nil { watchChat(true) }
         case "alerts-layer":
             part.board.alerts?.call("alertsLayer", liveQuote(m["data"] as? String ?? "{}"), liveScript(m["at"]))
         case "want":
@@ -770,6 +787,17 @@ final class LiveStream: ObservableObject {
             let ok = login.count >= 3 && login.count <= 25 && login.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
             twitchLogin = ok ? login : ""
             applyFlags()
+        // The merged chat: whether one is read, a viewer's "!join CODE", and all of it while it is open here
+        case "queue-chat":
+            chatRead = m["reads"] as? Bool ?? false
+            chatLogin = (m["twitch"] as? String ?? "").lowercased()
+            applyFlags()
+        case "queue-join":
+            let json = liveJson(m)
+            guest?.withLiveHandle { ct_session_queue_join($0, json) }
+            host?.withLiveHandle { ct_host_queue_join($0, json) }
+        case "chat": chatPage?.call("chatNow", liveJson(m))
+        case "chat-sent": chatPage?.call("chatSent", liveQuote(m["problem"] as? String ?? ""))
         default:
             break
         }
@@ -796,6 +824,11 @@ final class LiveStream: ObservableObject {
         case "golive": start()
         case "stoplive": stop()
         case "close": closeSettings()
+        case "chat-open":
+            // Settings give way to it, the app's own too
+            closeSettings()
+            model?.settingsOpen = false
+            openChat()
         case "alert-test": stage?.call("alertTest", liveQuote(m["kind"] as? String ?? "follow"))
         case "sound":
             LiveSound.shared.play(src: m["src"] as? String ?? "", volume: (m["volume"] as? NSNumber)?.doubleValue ?? 100,
@@ -813,6 +846,40 @@ final class LiveStream: ObservableObject {
         settingsPage = page
     }
 
+    // ---- the viewers' chat beside the game (docs/live-streaming.md, "One chat for every platform")
+
+    /// Opens it at the right of the game (under its picture, held upright); only while the stream's page is there.
+    func openChat() {
+        guard chatPage == nil, stage != nil else { return }
+        let page = LivePage(.chat)
+        page.onMessage = { [weak self] m in self?.chatMessage(m) }
+        chatPage = page
+    }
+
+    func closeChat() {
+        guard let page = chatPage else { return }
+        chatPage = nil
+        chatTyping = false
+        watchChat(false)
+        page.close()
+    }
+
+    /// The stream's page tells every message only while somebody looks.
+    private func watchChat(_ on: Bool) { stage?.call("chatDo", liveJson(["do": "watch", "on": on])) }
+
+    private func chatMessage(_ m: [String: Any]) {
+        switch m["type"] as? String ?? "" {
+        case "ready": watchChat(true)
+        case "chat-do": stage?.call("chatDo", liveJson(m))
+        case "chat-typing": chatTyping = m["on"] as? Bool ?? false
+        case "chat-settings":
+            if let page = settingsPage { page.js("location.hash='#chat'") } else { openSettings("chat") }
+        case "copy": UIPasteboard.general.string = m["text"] as? String ?? ""
+        case "close": closeChat()
+        default: break
+        }
+    }
+
     func closeSettings() {
         LiveWebPages.shared.look(false)
         settingsPage?.close()
@@ -823,8 +890,8 @@ final class LiveStream: ObservableObject {
     /// The settings page is one of Settings' pages (SettingsWeb.swift), not laid over everything.
     @Published private(set) var settingsEmbedded = false
 
-    /// The settings page as a page of the app's Settings (Live streaming, Stream scenes, Browser sources, Twitch, Alerts,
-    /// Viewer actions, Twitch elements): one for all seven, its hash says which. One laid over everything gives way to it.
+    /// The settings page as a page of the app's Settings (Live streaming, Stream scenes, Browser sources, Twitch, Chat,
+    /// Alerts, Viewer actions, Twitch elements): one for all eight, its hash says which. One laid over everything gives way to it.
     func embeddedSettings(hash: String) -> LivePage {
         if let page = settingsPage, settingsEmbedded { return page }
         closeSettings()

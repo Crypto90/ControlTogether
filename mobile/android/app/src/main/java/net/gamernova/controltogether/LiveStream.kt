@@ -73,6 +73,12 @@ object LiveStream {
     /** The live settings page, while it is open. */
     var settingsPage by liveState<LivePage?>(null)
         private set
+    /** The viewers' chat beside the game (livechat.html), while it is open. */
+    var chatPage by liveState<LivePage?>(null)
+        private set
+    /** Something is being written there: a keyboard belongs to it, not to the game. */
+    var chatTyping = false
+        private set
     /** The stream's page, while live: the leading one, which makes things happen. */
     var stage by liveState<LivePage?>(null)
         private set
@@ -167,6 +173,9 @@ object LiveStream {
     /** Stop was asked for: the engine may say "live" a moment longer, which is not told any more. */
     private var stopping = false
     private var twitchLogin = ""
+    /** One of the stream's chats is read (live.html's {type:'queue-chat'}), and our Twitch channel. */
+    private var chatRead = false
+    private var chatLogin = ""
     private var hudWants = false
     private var hud: WeakReference<HudWeb>? = null
     private var viewW = 1280.0
@@ -316,10 +325,12 @@ object LiveStream {
         guest?.withLiveHandle {
             LiveNative.sessionLive(it, on, leave)
             LiveNative.sessionTwitch(it, login)
+            LiveNative.sessionQueueChat(it, chatLogin, chatRead)
         }
         host?.withLiveHandle {
             LiveNative.hostLive(it, on, leave)
             LiveNative.hostTwitch(it, login)
+            LiveNative.hostQueueChat(it, chatLogin, chatRead)
         }
         hud?.get()?.live(on)
     }
@@ -677,6 +688,9 @@ object LiveStream {
         clearViewer()
         attachFeed()
         toldLive = false
+        chatRead = false
+        chatLogin = ""
+        closeChat()
         applyFlags()
     }
 
@@ -769,6 +783,7 @@ object LiveStream {
                 // The leading page says what the following one draws, as long as there is one
                 if (parts[1 - lead]?.page?.ready == true) parts[lead]?.page?.call("mirrorWanted", "true")
                 if (part.alerts?.ready == true) part.page?.call("alertsApart", "true")
+                if (part.picture.shape == lead && chatPage != null) watchChat(true)
             }
             "alerts-layer" -> part.alerts?.call("alertsLayer", JSONObject.quote(m.optString("data", "{}")), scriptOf(m.opt("at")))
             "want" -> {
@@ -809,6 +824,19 @@ object LiveStream {
                 twitchLogin = if (ok) login else ""
                 applyFlags()
             }
+            // The merged chat: whether one is read, a viewer's "!join CODE", and all of it while it is open here
+            "queue-chat" -> {
+                chatRead = m.optBoolean("reads")
+                chatLogin = m.optString("twitch").lowercase()
+                applyFlags()
+            }
+            "queue-join" -> {
+                val json = m.toString().toByteArray(Charsets.UTF_8)
+                guest?.withLiveHandle { LiveNative.sessionQueueJoin(it, json) }
+                host?.withLiveHandle { LiveNative.hostQueueJoin(it, json) }
+            }
+            "chat" -> chatPage?.call("chatNow", m.toString())
+            "chat-sent" -> chatPage?.call("chatSent", JSONObject.quote(m.optString("problem")))
         }
     }
 
@@ -850,6 +878,10 @@ object LiveStream {
             "golive" -> start()
             "stoplive" -> stop()
             "close" -> closeSettings()
+            "chat-open" -> {
+                if (!settingsEmbedded) closeSettings()
+                openChat(app)
+            }
             "alert-test" -> stage?.call("alertTest", JSONObject.quote(m.optString("kind", "follow")))
             "sound" -> LiveSound.play(m.optString("src"), m.optDouble("volume", 100.0), m.optBoolean("stream", false) && live, m.optBoolean("here", true))
             "viewer" -> press(m)
@@ -866,6 +898,42 @@ object LiveStream {
         settingsPage = page
     }
 
+    // ---- the viewers' chat beside the game (docs/live-streaming.md, "One chat for every platform")
+
+    /** Opens it over the right side of the game (its lower part, held upright); only while the stream's page is there. */
+    fun openChat(context: Context) {
+        if (chatPage != null || stage == null) return
+        val page = LivePage(context, stage = false, chat = true)
+        page.onMessage = { chatMessage(it) }
+        page.onGone = { if (chatPage === page) closeChat() }
+        chatPage = page
+    }
+
+    fun closeChat() {
+        val page = chatPage ?: return
+        chatPage = null
+        chatTyping = false
+        watchChat(false)
+        page.close()
+    }
+
+    /** The stream's page tells every message only while somebody looks. */
+    private fun watchChat(on: Boolean) = stage?.call("chatDo", JSONObject().put("do", "watch").put("on", on).toString())
+
+    private fun chatMessage(m: JSONObject) {
+        when (m.optString("type")) {
+            "ready" -> watchChat(true)
+            "chat-do" -> stage?.call("chatDo", m.toString())
+            "chat-typing" -> chatTyping = m.optBoolean("on")
+            "chat-settings" -> settingsPage?.js("location.hash='#chat'") ?: openSettings(app, "chat")
+            "copy" -> runCatching {
+                app.getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Chat", m.optString("text")))
+            }
+            "close" -> closeChat()
+        }
+    }
+
     fun closeSettings() {
         LiveWebPages.look(false)
         settingsPage?.close()
@@ -879,7 +947,7 @@ object LiveStream {
 
     /**
      * The settings page as a page of the app's Settings (Live streaming, Stream scenes, Browser sources,
-     * Twitch, Alerts, Viewer actions, Twitch elements): one for all seven, its hash says which. One laid
+     * Twitch, Chat, Alerts, Viewer actions, Twitch elements): one for all eight, its hash says which. One laid
      * over everything gives way to it.
      */
     fun embeddedSettings(context: Context, hash: String): LivePage {

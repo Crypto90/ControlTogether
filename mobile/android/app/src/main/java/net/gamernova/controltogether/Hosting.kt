@@ -129,7 +129,10 @@ data class HostQueue(
     val seats: Int = 1,
     /** 0: no limit, until Round over. */
     val turnMinutes: Int = 0,
+    val subscribersFirst: Boolean = true,
     val skipAbsent: Boolean = true,
+    /** Only who proved a name in the chat ("!join CODE"). */
+    val twitchOnly: Boolean = false,
     /** Newcomers may get in line. */
     val open: Boolean = true,
     /** For everybody from the queue: microphone, webcam, chat. */
@@ -158,7 +161,7 @@ data class HostQueue(
     /** A guest's copy: the host lets us run it for our stream (docs/viewer-queue.md, "A guest runs the queue"), and the host's name. */
     val remote: Boolean = false,
     val hostName: String = "",
-    /** Whose Twitch chat is read for "!join" ("" none: only the desktop app reads chat). */
+    /** Whose Twitch chat is read for "!join" ("" none). */
     val chatOf: String = "",
 ) {
     /** How many wait in line. */
@@ -171,6 +174,7 @@ data class HostQueue(
             return HostQueue(
                 on = o.optBoolean("on"), link = o.optString("link"), roomLink = o.optBoolean("roomLink"), error = o.optString("error"),
                 seats = o.optInt("seats", 1), turnMinutes = o.optInt("turnMinutes"), skipAbsent = o.optBoolean("skipAbsent", true),
+                subscribersFirst = o.optBoolean("subscribersFirst", true), twitchOnly = o.optBoolean("twitchOnly"),
                 open = o.optBoolean("open", true), mic = o.optBoolean("mic"), camera = o.optBoolean("camera"), chat = o.optBoolean("chat", true),
                 round = o.optInt("round"), roundStartedAgo = o.optLong("roundStartedAgo"), roundLeft = o.optLong("roundLeft"),
                 playing = list("playing"), line = list("line"), allowed = o.optBoolean("allowed"), why = o.optString("why"),
@@ -191,7 +195,7 @@ interface QueueRunner {
     /** The queue as the state said it last. */
     val queueNow: StateFlow<HostQueue>
     fun queueOn(on: Boolean)
-    /** How it works ({"seats", "turnMinutes", "skipAbsent", "open", "mic", "camera", "chat"}). */
+    /** How it works ({"seats", "turnMinutes", "subscribersFirst", "skipAbsent", "twitchOnly", "open", "mic", "camera", "chat"}). */
     fun queueSet(choices: JSONObject)
     fun queueRoundOver()
     fun queueKeepRound()
@@ -1057,7 +1061,7 @@ class HostShare(
         if (on) HostNative.queueSet(it, HostNative.utf8(hostKeep.queueJson()))
         HostNative.queueOn(it, on)
     }
-    /** How it works ({"seats", "turnMinutes", "skipAbsent", "open", "mic", "camera", "chat"}), kept for the next time ("open" not). */
+    /** How it works ({"seats", "turnMinutes", "subscribersFirst", "skipAbsent", "twitchOnly", "open", "mic", "camera", "chat"}), kept for the next time ("open" not). */
     override fun queueSet(choices: JSONObject) {
         hostKeep.keepQueue(choices)
         call { HostNative.queueSet(it, HostNative.utf8(choices.toString())) }

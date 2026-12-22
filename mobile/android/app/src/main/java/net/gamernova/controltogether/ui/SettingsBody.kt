@@ -95,7 +95,7 @@ internal fun SettingsPageBody(key: String) {
         "voice" -> VoiceGroups()
         "friends" -> FriendsGroup()
         "overlays" -> OverlaysGroup()
-        "live", "scenes", "sources", "twitch", "alerts", "actions", "elements" -> LivePageGroup(key)
+        "live", "scenes", "sources", "twitch", "chat", "alerts", "actions", "elements" -> LivePageGroup(key)
         "skins" -> SkinsGroup()
         "style" -> StyleGroup()
         "network" -> { NetworkGroup(); HostingGroup(); YourConnectionGroup(); AutomationGroup() }
@@ -438,7 +438,7 @@ private fun OverlaysGroup() {
     }
 }
 
-/** The live pages (Live streaming, Stream scenes, Browser sources, Twitch, Alerts, Viewer actions, Twitch elements): their page of livesettings.html. */
+/** The live pages (Live streaming, Stream scenes, Browser sources, Twitch, Chat, Alerts, Viewer actions, Twitch elements): their page of livesettings.html. */
 @Composable
 private fun LivePageGroup(key: String) {
     val context = LocalContext.current
@@ -449,6 +449,8 @@ private fun LivePageGroup(key: String) {
             "browser source web page overlay alerts goal chat widget obs url address sound streamelements streamlabs")
         "twitch" -> listOf("Twitch", "Log in with your channel, what the app may do there, and your stream in the room list.", "twitch",
             "twitch login channel account events room list")
+        "chat" -> listOf("Chat", "Everything your viewers write in one chat: how each platform comes in, and what the stream shows of it.", "chat",
+            "chat messages viewers twitch youtube tiktok merged sign links hidden words join queue write")
         "alerts" -> listOf("Alerts", "Which events show a card, its look and sound, how long each stays, and a test of each.", "alerts",
             "alerts follow sub cheer bits raid channel points sound test")
         "actions" -> listOf("Viewer actions", "Which button your viewers may press, for what, how long, and Stop all.", "actions",

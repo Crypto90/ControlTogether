@@ -1137,6 +1137,7 @@ class MainActivity : ComponentActivity() {
         Emotes.bringFriends = { runOnUiThread { openFriends() } }
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        besideChat()
         h.tv(tv)
         h.pressSounds(keep.pressSounds, keep.pressVolume)
         // Just talk: the lobby or the plain view, as the settings keep it
@@ -1169,6 +1170,7 @@ class MainActivity : ComponentActivity() {
         Emotes.hud = hw
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(hw.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        besideChat()
         hw.tv(tv)
         hw.pressSounds(keep.pressSounds, keep.pressVolume)
         h.display = hw
@@ -1219,6 +1221,18 @@ class MainActivity : ComponentActivity() {
         hud?.away(away)
         // The browser sources the player sees too, over it
         LiveWebPages.over(findViewById(android.R.id.content), away)
+        besideChat()
+    }
+
+    /** The display and the browser sources keep to the game's part of the screen while the viewers' chat has the rest. */
+    private fun besideChat() {
+        val px = (net.gamernova.controltogether.ui.LiveChatRoom.end.value * resources.displayMetrics.density).toInt()
+        LiveWebPages.beside(px)
+        val view = hud?.view ?: return
+        val at = view.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+        if (at.rightMargin == px) return
+        at.rightMargin = px
+        view.layoutParams = at
     }
 
     /** The Controller shape chosen in Controller skins, while a controller is held; else the one held. */
@@ -1845,16 +1859,22 @@ class MainActivity : ComponentActivity() {
                 if (friendsOpen && f != null)
                     net.gamernova.controltogether.ui.FriendsScreen(f, inGame = session != null, onClose = { friendsOpen = false })
                 // ---- Going live (LiveStream, ui/LiveUi.kt): the stream follows what plays, a viewer action is held on
-                // top of the controller (sendPad), its settings page and "Viewers see: …" come over everything, and
+                // top of the controller (sendPad), its settings page, the chat and "Viewers see: …" come over everything, and
                 // the display on the game picture steps back while those settings are open
                 net.gamernova.controltogether.ui.LiveHost(
                     session = session, console = consoleSession, host = hostShare, name = name.ifBlank { defaultName() },
                     game = { playingConsole?.let { pc -> found.values.firstOrNull { it.id.isNotEmpty() && it.id == pc.id } ?: found[pc.host] }?.running.orEmpty() },
                     relay = keep.relayMode != 0,
                     sendPad = { sendPad() },
+                    menuUp = menuFront,
                 )
                 val liveSettings = LiveStream.settingsPage
                 androidx.compose.runtime.LaunchedEffect(liveSettings) { syncAway() }
+                // The viewers' chat: opened from Settings too, which give way to it; the display keeps beside it
+                val viewersChat = LiveStream.chatPage
+                androidx.compose.runtime.LaunchedEffect(viewersChat) { if (viewersChat != null) settingsOpen = false }
+                val chatRoom = net.gamernova.controltogether.ui.LiveChatRoom.end
+                androidx.compose.runtime.LaunchedEffect(chatRoom, hud) { besideChat() }
                 // ---- end of Going live
                 // ---- The stream scenes' looks (LooksNotice.kt, LiveLooks.kt): this week's look's notice over the
                 // start screen only, never during a session, over another question, the intro or another page (nor
@@ -2459,7 +2479,7 @@ class MainActivity : ComponentActivity() {
                 dpadFinger = finger
                 sendExtras()
             }
-            if (r[0] and GuestNative.PADFX_MENU != 0 && !settingsOpen && looks == null && !pageUp && stopAsk == null && !liveSettingsUp)
+            if (r[0] and GuestNative.PADFX_MENU != 0 && !settingsOpen && looks == null && !pageUp && stopAsk == null && !liveSettingsUp && !chatFront)
                 playAsks.menuToggle++
             // A swipe goes on by itself
             if (r[0] and GuestNative.PADFX_AGAIN != 0) window.decorView.postDelayed(padAgain, 10)
@@ -2762,11 +2782,16 @@ class MainActivity : ComponentActivity() {
     /** The app's window has the focus (Controllers › Also when another window is in front). */
     private var inFront = true
     /** The session's menu (or a panel) is open over the game: the controller moves around it. */
-    private var menuFront = false
+    private var menuFront by mutableStateOf(false)
     /** Going live's settings are laid over everything (not one of Settings' pages). */
     private val liveSettingsUp get() = LiveStream.settingsPage != null && !LiveStream.settingsEmbedded
     /** Something the keys and the controller belong to is over the game: the menu, the stop question, going live's settings. */
-    private val gameBehind get() = menuFront || stopAsk != null || liveSettingsUp
+    private val gameBehind get() = menuFront || stopAsk != null || liveSettingsUp || chatFront
+    /**
+     * The viewers' chat beside the game has the keys: while something is written there, and on a TV, where nothing can
+     * be tapped. Else the game goes on under the controller.
+     */
+    private val chatFront get() = LiveStream.chatPage != null && (LiveStream.chatTyping || tv)
     /** Closing the stream: the question while it is asked. */
     private var stopAsk by mutableStateOf<net.gamernova.controltogether.ui.StopAsk?>(null)
     /** Reconnect by itself with one's own console: what it waits for (null: nothing). */

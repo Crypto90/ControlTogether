@@ -56,7 +56,7 @@ object HostNative {
 
     // A streamer's viewer queue (ctroom.h, docs/viewer-queue.md): on only with a relay (the state's queue "allowed")
     external fun queueOn(host: Long, on: Boolean)
-    /** How it works: any of {"seats","turnMinutes","skipAbsent","open","mic","camera","chat"} (JSON, UTF-8). */
+    /** How it works: any of {"seats","turnMinutes","subscribersFirst","skipAbsent","twitchOnly","open","mic","camera","chat"} (JSON, UTF-8). */
     external fun queueSet(host: Long, json: ByteArray)
     external fun queueRoundOver(host: Long)
     external fun queueKeepRound(host: Long)
@@ -146,12 +146,13 @@ class HostKeep(context: Context) {
 
     /**
      * The viewer queue's settings (ct_host_queue_set), kept for the next time: viewers at once, a turn's length
-     * (0 no limit), skip who isn't there, and what everybody from the queue may use. A phone reads no Twitch chat:
-     * nobody's Twitch name is proven, so "Only with a Twitch name" and "Subscribers first" are off.
+     * (0 no limit), subscribers first, skip who isn't there, only names proven in the chat, and what everybody from the
+     * queue may use.
      */
     fun queueJson(): String = org.json.JSONObject()
         .put("seats", prefs.getInt("queue_seats", 1)).put("turnMinutes", prefs.getInt("queue_turn_minutes", 0))
-        .put("skipAbsent", prefs.getBoolean("queue_skip_absent", true)).put("twitchOnly", false).put("subscribersFirst", false)
+        .put("skipAbsent", prefs.getBoolean("queue_skip_absent", true))
+        .put("twitchOnly", prefs.getBoolean("queue_twitch_only", false)).put("subscribersFirst", prefs.getBoolean("queue_subscribers_first", true))
         .put("mic", prefs.getBoolean("queue_mic", false)).put("camera", prefs.getBoolean("queue_camera", false))
         .put("chat", prefs.getBoolean("queue_chat", true)).toString()
 
@@ -159,7 +160,7 @@ class HostKeep(context: Context) {
     fun keepQueueOf(q: HostQueue) {
         val kept = org.json.JSONObject(queueJson())
         val now = org.json.JSONObject().put("seats", q.seats).put("turnMinutes", q.turnMinutes).put("skipAbsent", q.skipAbsent)
-            .put("mic", q.mic).put("camera", q.camera).put("chat", q.chat)
+            .put("mic", q.mic).put("camera", q.camera).put("chat", q.chat).put("subscribersFirst", q.subscribersFirst).put("twitchOnly", q.twitchOnly)
         if (now.keys().asSequence().any { kept.opt(it) != now.opt(it) }) keepQueue(now)
     }
 
@@ -168,6 +169,8 @@ class HostKeep(context: Context) {
         if (choices.has("seats")) e.putInt("queue_seats", choices.optInt("seats", 1))
         if (choices.has("turnMinutes")) e.putInt("queue_turn_minutes", choices.optInt("turnMinutes"))
         if (choices.has("skipAbsent")) e.putBoolean("queue_skip_absent", choices.optBoolean("skipAbsent", true))
+        if (choices.has("subscribersFirst")) e.putBoolean("queue_subscribers_first", choices.optBoolean("subscribersFirst", true))
+        if (choices.has("twitchOnly")) e.putBoolean("queue_twitch_only", choices.optBoolean("twitchOnly"))
         if (choices.has("mic")) e.putBoolean("queue_mic", choices.optBoolean("mic"))
         if (choices.has("camera")) e.putBoolean("queue_camera", choices.optBoolean("camera"))
         if (choices.has("chat")) e.putBoolean("queue_chat", choices.optBoolean("chat", true))

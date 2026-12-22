@@ -374,7 +374,7 @@ final class AppModel: ObservableObject {
     /// none while the session's menu has the controller, or another app is in front and the controller may not play then.
     private func sendExtras() {
         guard session != nil || consoleSession != nil else { return }
-        let quiet = menuHasPad || (!inFront && !PlaySettings.background)
+        let quiet = menuHasPad || chatHasPad || (!inFront && !PlaySettings.background)
         let held: [ct_touch] = quiet ? [] : pads.touches
         var t: [ct_touch] = Array(held.prefix(2))
         while t.count < 2 { t.append(ct_touch(id: -1, x: 0, y: 0)) }
@@ -1064,7 +1064,10 @@ final class AppModel: ObservableObject {
     }
     /// The session's menu or chat is in front of the game.
     var front = false {
-        didSet { syncAway() }
+        didSet {
+            syncAway()
+            if LiveStream.shared.chatWaits != front { LiveStream.shared.chatWaits = front }
+        }
     }
     private var hudWatch: [AnyCancellable] = []
 
@@ -1736,7 +1739,7 @@ final class AppModel: ObservableObject {
         // an idle controller; only the stream menu's buttons still count, to close the menu again
         let menu = menuHasPad
         focusInput(held, open: menu)
-        let quiet = menu || away
+        let quiet = menu || away || chatHasPad
         let out = padExtras(menu ? PadState(buttons: held.buttons & menuBits) : held).merged(quiet ? PadState() : LiveStream.shared.viewer)
         let toGame = quiet ? PadState() : out
         let kind = shownKind()
@@ -1803,6 +1806,13 @@ final class AppModel: ObservableObject {
     }
     /// The menu or the stop question has the controller.
     private var menuHasPad: Bool { menuFront || stopAsk != nil }
+    /// Something is written in the viewers' chat beside the game (LiveStream): the game gets nothing meanwhile.
+    private var chatHasPad = false
+    func chatTyping(_ on: Bool) {
+        chatHasPad = on
+        sendPad()
+        sendExtras()
+    }
     /// One's own console's Reconnect by itself: what it waits for (nil: nothing).
     @Published private(set) var reconnectNote: String?
     private var reconnectTask: Task<Void, Never>?
@@ -2005,11 +2015,11 @@ struct RootView: View {
             LiveLayer()
             if let console = model.consoleSession {
                 // A console woken in the room that stayed is a session of its own: its picture anew
-                ConsolePlayView(session: console, pads: model.pads).id(ObjectIdentifier(console))
+                ConsolePlayView(session: console, pads: model.pads).id(ObjectIdentifier(console)).besideLiveChat()
             } else if let session = model.session, !model.joinFromPage {
                 // Each session its own screen: joining again starts with nothing of the last one's (menu, turn notes);
                 // joined from the Join page, the page stays until we are in (HomeView)
-                PlayView(session: session, pads: model.pads, asks: model.playAsks).id(ObjectIdentifier(session))
+                PlayView(session: session, pads: model.pads, asks: model.playAsks).id(ObjectIdentifier(session)).besideLiveChat()
             } else {
                 HomeView()
             }
@@ -2032,11 +2042,12 @@ struct RootView: View {
                     .ownInfo(info) { model.ownInfo = nil }
                 }
             if let hud = model.hud {
-                HudLayer(web: hud)
+                HudLayer(web: hud).besideLiveChat()
             }
             // Browser sources on the player's own screen, over the display (LiveWebPages.swift)
             LiveHostedView(view: LiveWebPages.shared.screen)
                 .ignoresSafeArea()
+                .besideLiveChat()
                 .allowsHitTesting(false)
             // Hosting, over the game: the link to send while nobody is here yet, what helps when a friend could not get in
             if let place = model.friendCard, let h = model.hostShare {

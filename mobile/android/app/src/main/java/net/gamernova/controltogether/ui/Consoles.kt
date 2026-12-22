@@ -260,6 +260,9 @@ fun ConsolePlayScreen(
     val menuSeen = remember { intArrayOf(menuAsk) }
     // Not under the chat or the music in front: the menu would open behind them with the remote in it
     LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if ((playing || asleepRoom) && !chatOpen && !musicOpen) menu = !menu } }
+    // The viewers' chat opened (from the menu's Go live): the menu gives way to it
+    val viewersChat = net.gamernova.controltogether.LiveStream.chatPage
+    LaunchedEffect(viewersChat) { if (viewersChat != null) menu = false }
     LaunchedEffect(menu, chatOpen, musicOpen) { onFront(menu || chatOpen || musicOpen) }
     // Sharing stopped: its chat and music go with it
     LaunchedEffect(host) { if (host == null) { chatOpen = false; musicOpen = false } }
@@ -276,7 +279,7 @@ fun ConsolePlayScreen(
     // The renderer fits the picture into the 16:9 view (a friend's session may have left Zoom or Stretch)
     androidx.compose.runtime.SideEffect { net.gamernova.controltogether.Rendering.place("fit", 0f) }
     // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
-    Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(playing && !menu && !chatOpen && !musicOpen)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).besideLiveChat().gamePointer(playing && !menu && !chatOpen && !musicOpen)) {
         AndroidView(
             factory = { context ->
                 SurfaceView(context).apply {

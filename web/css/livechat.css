@@ -1,0 +1,257 @@
+/* SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL */
+
+/* The viewers' chat beside the game in the apps (livechat.html, js/live/chatwindow.js), the desktop's window. */
+
+html:has(body.livechat),
+body.livechat {
+  height: 100%;
+  overflow: hidden;
+}
+
+body.livechat {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+}
+
+body.livechat main {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+}
+
+body.livechat header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+body.livechat h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+body.livechat header button {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-soft);
+}
+
+#chat {
+  flex: 1;
+  min-height: 0;
+}
+
+.chatwin {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  --letters: 15px;
+}
+.chatwin[data-size="1"] { --letters: 18px; }
+.chatwin[data-size="2"] { --letters: 22px; }
+
+.chatwin button { cursor: pointer; }
+.chatwin :focus-visible,
+body.livechat header button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.chatwin-filters {
+  display: flex;
+  gap: 7px;
+}
+
+.chatwin-filter,
+.chatwin-size {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+.chatwin-filter img { width: 17px; height: 17px; }
+.chatwin-filter b { font-weight: 800; }
+.chatwin-filter .n { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.chatwin-filter.chosen { background: rgba(140, 82, 255, 0.26); border-color: var(--brand-from); }
+.chatwin-size { min-width: 44px; margin-left: auto; font-size: 15px; font-weight: 800; }
+
+.chatwin .is-follow { --mark: #8ff7ff; }
+.chatwin .is-sub { --mark: #d8c6ff; }
+.chatwin .is-gift { --mark: #ffb3e6; }
+.chatwin .is-paid { --mark: #ffd479; }
+.chatwin .is-raid { --mark: #b7f08a; }
+
+.chatwin-gift {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 9px 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--mark);
+  font-size: 14px;
+  font-weight: 700;
+}
+.chatwin-gift span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatwin-gift img { width: 18px; height: 18px; }
+
+.chatwin-middle {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.chatwin-list {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chatwin-line {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0 0 2px;
+  padding: 7px 10px 7px 11px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--letters);
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+}
+.chatwin-line img { flex: none; width: 1.15em; height: 1.15em; margin-top: 0.1em; }
+.chatwin-line .words { min-width: 0; margin-left: 3px; overflow-wrap: anywhere; }
+.chatwin-line b { margin-right: 0.5em; font-weight: 700; }
+.chatwin-line .what { color: var(--mark); }
+.chatwin-line.marked { background: rgba(255, 255, 255, 0.055); }
+.chatwin-line.marked::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--mark);
+}
+.chatwin-line.picked { background: rgba(140, 82, 255, 0.24); }
+.chatwin-line.big { box-shadow: inset 0 0 0 1.5px var(--good); }
+.chatwin-line.off { opacity: 0.5; }
+.chatwin-line.off .words { text-decoration: line-through; }
+
+.chatwin-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 20px;
+  color: var(--text-dim);
+  text-align: center;
+}
+.chatwin-empty p { margin: 0; max-width: 340px; color: var(--text-soft); font-size: 14px; font-weight: 600; }
+
+.chatwin-pill {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+}
+.chatwin-pill.primary { border-color: transparent; background: var(--button); }
+.chatwin-pill.light { border-color: transparent; background: var(--text); color: var(--text-on-light); }
+.chatwin-pill:disabled { opacity: 0.45; }
+.chatwin-newest { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); }
+.chatwin.choosing .chatwin-newest { display: none; }
+
+.chatwin-chosen {
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 15px;
+  background: var(--card-high);
+}
+.chatwin-chosen > b { display: block; margin-bottom: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); font-size: 13px; font-weight: 800; }
+.chatwin-chosen .pills { display: flex; flex-wrap: wrap; gap: 7px; }
+
+.chatwin-problem { margin: 0; color: #ffc2d1; font-size: 13px; font-weight: 700; }
+
+.chatwin-write { display: flex; gap: 8px; }
+.chatwin-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-field);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  /* Below 16 px an iPhone zooms the page in */
+  font-size: 16px;
+}
+.chatwin-field::placeholder { color: var(--text-dim); font-size: 14px; }
+.chatwin-send {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+.chatwin-send:disabled { opacity: 0.45; }
+
+/* A low window (a phone lying down, with the keyboard up too): the messages keep the room */
+@media (max-height: 480px) {
+  body.livechat main { position: relative; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
+  body.livechat header { position: absolute; top: 8px; right: 12px; z-index: 1; }
+  body.livechat h1 { display: none; }
+  .chatwin { gap: 7px; }
+  .chatwin-filters { padding-right: 96px; }
+  .chatwin-filter .n { display: none; }
+  .chatwin-filter { min-width: 42px; }
+  .chatwin-chosen { padding: 8px 10px; }
+  .chatwin-chosen > b { margin-bottom: 7px; }
+  .chatwin-chosen .pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .chatwin-chosen .pills .chatwin-pill { flex: none; padding: 0 12px; }
+  .chatwin.choosing .chatwin-gift,
+  .chatwin.choosing .chatwin-write { display: none; }
+}
+@media (max-height: 330px) {
+  .chatwin-gift { display: none; }
+}

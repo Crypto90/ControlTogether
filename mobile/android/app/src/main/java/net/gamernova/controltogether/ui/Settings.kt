@@ -165,6 +165,8 @@ internal val SettingsPageList = listOf(
         "How your controller looks to everybody in your sessions: on their game picture, in their stream and in OBS. A free colour, or one of the project's skins."),
     SettingsPageDef("twitch", "Play Together", "Twitch", "people",
         "Log in with your Twitch channel to show alerts for follows, subs, bits, raids, channel points and more, in your stream. The app talks to Twitch directly."),
+    SettingsPageDef("chat", "Play Together", "Chat", "chat",
+        "Everything your viewers write, from all places you stream to, in one chat. Each message carries the sign of its platform."),
     SettingsPageDef("alerts", "Play Together", "Alerts", "heart",
         "A card over your stream for every follow, sub, cheer, raid, channel point reward and more, one after the other, with a sound. Log in under Twitch; Test shows each one without it, and you hear it here."),
     SettingsPageDef("actions", "Play Together", "Viewer actions", "gamepad",

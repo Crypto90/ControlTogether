@@ -10,10 +10,11 @@
 //                      and the alerts, drawn by the desktop's own OBS pages (gui/res/overlay, copied
 //                      into the app as web/live/obs/ when it is built). The app lays it over the game
 //                      picture and encodes both into the stream. It exists while the player is live.
-//   livesettings.html  the settings of all seven desktop pages, opened from the app's Settings and from
+//   livesettings.html  the settings of all eight desktop pages, opened from the app's Settings and from
 //                      the session's menu.
+//   livechat.html      since 1.4.5: what the viewers write, from every platform, beside the game while live.
 //
-// Both pages post to the app with post() below (iOS: webkit.messageHandlers.ct, Android: CtNative.post)
+// The pages post to the app with post() below (iOS: webkit.messageHandlers.ct, Android: CtNative.post)
 // and the app calls the functions of window.ctLive. Nothing secret is ever logged by either side.
 //
 // ---- app -> page (window.ctLive.<name>(...)), both pages
@@ -42,7 +43,7 @@
 //   scene(id)               the player chose a scene in the app's menu ("game": none)
 //   gamePicture(base64)     a still of the game (JPEG, 640 x 360), every few seconds while wanted
 // ---- page -> app (post({type, ...}))
-//   {type:'ready', page: 'stage'|'settings'}
+//   {type:'ready', page: 'stage'|'settings'|'chat'}
 //   {type:'set', key, value}            keep a setting (the app passes it to every live page)
 //   {type:'secret', name, value}        keep a secret in the system's store: name "stream-key-twitch",
 //                                       "stream-key-custom" or "twitch" (the login as JSON); value ""
@@ -74,6 +75,31 @@
 //                                       fades out over 1.5 s); a single track loops
 //   {type:'viewer', buttons, ms}        a viewer action: these buttons (ct_pad bits) held for ms
 //   {type:'twitch-live', login}         live on Twitch and shown in the public room list ("" : not)
+// ---- the viewers' chat, since 1.4.5 (docs/live-streaming.md, "One chat for every platform"). live.html reads and keeps
+//      it; livechat.html only shows it, so the app carries it from one to the other
+//   live.html -> app
+//   {type:'queue-chat', reads: bool, twitch}  a chat is read, so "!join CODE" counts there (twitch: the channel's login,
+//                                       "" none): for the viewer queue of the room we host or run
+//                                       (ct_host_queue_chat, ct_session_queue_chat)
+//   {type:'queue-join', from, code, account, login, name, badges}  a viewer typed it: the message as it is to
+//                                       ct_host_queue_join or ct_session_queue_join
+//   {type:'chat', messages, counts, big, link, platforms}  while watched, at each change (ten times a second at most):
+//                                       the last 200 messages, one more count per platform, the key of the message
+//                                       shown big, the queue's link, and how each platform is
+//                                       {id, name, state: "off"|"connecting"|"on", line, writes}
+//                                       -> livechat.html's ctLive.chatNow(it)
+//   {type:'chat-sent', problem}         what was written went out ("") or why not -> ctLive.chatSent(problem)
+//   app -> live.html
+//   chatDo({do: 'watch', on})           livechat.html is there, or gone
+//   chatDo({do: 'big', key})  {do: 'hide', key, on}  {do: 'send', text}  {do: 'test'}   as livechat.html asks with
+//                                       {type:'chat-do', do, ...}: the message as it is
+//   livechat.html -> app
+//   {type:'chat-typing', on: bool}      something is written there: keys and controller are not the game's meanwhile
+//   {type:'copy', text}                 a message for the clipboard
+//   {type:'chat-settings'}              the settings at #chat
+//   {type:'close'}                      it goes
+//   livesettings.html -> app
+//   {type:'chat-open'}                  "Open the chat" on its page Chat (only while live): the settings give way to it
 //
 // ---- what the app serves under the pages' own address, besides the bundled web/ files
 //   /fonts/<file>                       web/fonts/<file>

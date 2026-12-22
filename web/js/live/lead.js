@@ -122,12 +122,19 @@ export function leading(o) {
   // YouTube's or TikTok's viewers wrote in the last ten minutes: there is a stream, wherever it is made
   let elsewhereTill = 0;
   let chatTimer = 0;
+  // The app has the chat open beside the game (livechat.html): it gets every message then
+  let watched = false;
   function chatShown() {
     clearTimeout(chatTimer);
     chatTimer = 0;
     const s = chatSettings();
     elements.setChat(chat.picture(s, 6), s.signs !== false, chat.big ? onStream(chat.big, s) : null, Date.now() < elsewhereTill);
-    post({ type: 'chat', messages: chat.list('all', 200), counts: chat.counts(), big: chat.big ? chat.big.key : '' });
+    if (!watched) return;
+    const on = twitch.state === 'logged_in';
+    const queue = ((session && session.room) || {}).queue || {};
+    post({ type: 'chat', messages: chat.list('all', 200), counts: chat.counts(), big: chat.big ? chat.big.key : '', link: queue.on && queue.link ? queue.link : '',
+      platforms: [{ id: 'twitch', name: 'Twitch', state: !on ? 'off' : twitch.events === 'on' ? 'on' : 'connecting', line: on ? twitch.login : '',
+        writes: on && twitch.canWrite }] });
   }
   /** A busy chat is drawn ten times a second at most. */
   const chatChanged = () => { chatTimer = chatTimer || setTimeout(chatShown, 100); };
@@ -141,10 +148,13 @@ export function leading(o) {
       if (j.from === 'twitch' || values('chat/join') !== false) post(Object.assign({ type: 'queue-join' }, j));
     },
   });
-  /** The chat's window: {do: 'hide', key, on}, {do: 'big', key}, {do: 'clear'}, {do: 'test'}, {do: 'send', text}. */
+  /** The chat beside the game: {do: 'watch', on}, {do: 'hide', key, on}, {do: 'big', key}, {do: 'clear'}, {do: 'test'}, {do: 'send', text}. */
   on('chatDo', (what) => {
     const w = typeof what === 'string' ? JSON.parse(what) : what || {};
-    if (w.do === 'hide') chat.hide(String(w.key), !!w.on);
+    if (w.do === 'watch') {
+      watched = !!w.on;
+      if (watched) chatShown();
+    } else if (w.do === 'hide') chat.hide(String(w.key), !!w.on);
     else if (w.do === 'big') chat.showBig(String(w.key || ''));
     else if (w.do === 'clear') ['twitch', 'youtube', 'tiktok'].forEach((from) => chat.clear(from));
     else if (w.do === 'send') twitch.sendChat(String(w.text || '')).then((problem) => post({ type: 'chat-sent', problem }));
@@ -222,6 +232,7 @@ export function leading(o) {
   }
 
   let roomSent = null;
+  let queueChatSent = '';
   let loggedIn = false;
   function twitchChanged() {
     const now = twitch.state === 'logged_in';
@@ -233,6 +244,16 @@ export function leading(o) {
     } else if (now) {
       elements.userId = twitch.userId;
     }
+    // The viewer queue's pages say in whose chat "!join CODE" is typed. Twitch counts while it is logged in: its
+    // connection comes back by itself, and the pages' code should not come and go with it
+    const queueChat = JSON.stringify([now, now ? twitch.login : '']);
+    if (queueChat !== queueChatSent) {
+      queueChatSent = queueChat;
+      post({ type: 'queue-chat', reads: now, twitch: now ? twitch.login : '' });
+      scenes.readsChat = now;
+      scenes.refresh();
+    }
+    chatChanged();
     // Live on Twitch and wanted in the public room list: the login, else ""
     const login = roomLogin(twitch.roomStream() || (elements.twitchLive && values('twitch/show_in_rooms') ? twitch.login : ''));
     if (login !== roomSent) {
@@ -294,6 +315,7 @@ export function leading(o) {
       session = s;
       scenes.session = s;
       scenes.refresh();
+      if (watched) chatChanged();
     },
     setState(s) {
       scenes.state = s;

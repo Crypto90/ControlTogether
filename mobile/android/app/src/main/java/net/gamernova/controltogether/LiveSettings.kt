@@ -48,6 +48,7 @@ object LiveSettings {
         "live/upright_webcams" to true,
         "live/upright_controllers" to true,
         "live/upright_queue" to true,
+        "live/upright_chat" to true,
         "live/upright_clear" to true,
         "live/upright_x" to 50,
         "live/upright_y" to 50,

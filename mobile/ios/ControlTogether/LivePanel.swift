@@ -99,6 +99,7 @@ struct LivePanelContent: View {
             ForEach(places) { p in
                 LivePlaceRow(place: p, now: live.live && p.on ? live.placesNow[p.id] : nil, live: live.live, keyAt: live.keys[p.id], onAir: onAir)
             }
+            if live.live && live.stage != nil { LiveViewersChat() }
             if live.live { LivePreviews(there: Set(on.map(\.shape))) }
             if !live.problem.isEmpty {
                 Text(live.problem).font(Ct.font(13, .bold)).foregroundColor(Sm.dangerText).fixedSize(horizontal: false, vertical: true)
@@ -186,6 +187,25 @@ private struct LivePlaceRow: View {
         noted += 1
         let mine = noted
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { if noted == mine { note = "" } }
+    }
+}
+
+/// The chat of every place in one, beside the game (LiveStream.openChat).
+private struct LiveViewersChat: View {
+    @ObservedObject private var live = LiveStream.shared
+
+    var body: some View {
+        let open = live.chatPage != nil
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Chat").font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
+                Text("What viewers write, beside the game").font(Ct.font(12)).foregroundColor(Ct.textDim)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            LivePanelButton(text: open ? "Close" : "Open", kind: open ? .light : .ghost, icon: "chat", says: open ? "Close the chat" : "Open the chat",
+                            id: "golive.chat") { if open { live.closeChat() } else { live.openChat() } }
+        }
+        .padding(.top, 2)
     }
 }
 

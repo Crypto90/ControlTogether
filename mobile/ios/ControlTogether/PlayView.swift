@@ -132,6 +132,8 @@ struct PlayView: View {
             applyRights(session.room?.rights ?? GuestRights())
         }
         .onChange(of: inFront) { model.front = $0 }
+        // The viewers' chat opened (from the menu's Go live): the menu gives way to it
+        .onReceive(LiveStream.shared.$chatPage) { if $0 != nil { menu = false } }
         // The menu open: the controller moves around it, the game gets nothing from it (App.swift)
         .onChange(of: menu || chatOpen) { model.menuFront = $0 }
         // Left from the menu: nothing of this screen stays in front for the next session's display

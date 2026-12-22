@@ -103,4 +103,10 @@ object LiveNative {
     external fun hostLive(handle: Long, live: Boolean, leaveOut: Boolean)
     external fun sessionTwitch(handle: Long, login: String)
     external fun hostTwitch(handle: Long, login: String)
+    /** One of the stream's chats is read here, for the viewer queue's "!join CODE"; the login: our Twitch channel, "" none. */
+    external fun sessionQueueChat(handle: Long, login: String, reads: Boolean)
+    external fun hostQueueChat(handle: Long, login: String, reads: Boolean)
+    /** A viewer typed it (live.html's {type:'queue-join'}, JSON in UTF-8). */
+    external fun sessionQueueJoin(handle: Long, json: ByteArray)
+    external fun hostQueueJoin(handle: Long, json: ByteArray)
 }
