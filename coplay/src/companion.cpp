@@ -132,13 +132,17 @@ void Companion::EndCode()
 	code.clear();
 }
 
-std::string Companion::Link(const std::string &page_url, const std::string &pairing, const std::string &meet) const
+std::string Companion::Link(const std::string &page_url, const std::string &pairing, const std::string &meet, const std::string &stun) const
 {
 	std::string link = page_url;
 	if(link.empty() || link.back() != '/')
 		link += '/';
 	link += "companion/#" + SecretToString(config.secret) + "?p=" + pairing;
-	return meet.empty() ? link : link + "&meet=" + meet;
+	if(!meet.empty())
+		link += "&meet=" + meet;
+	if(!stun.empty())
+		link += "&stun=" + stun;
+	return link;
 }
 
 void Companion::OnNotes(const std::vector<std::string> &texts)

@@ -106,8 +106,9 @@ class Companion
 		std::string NewCode();
 		/** No code works until the next one (the QR code is not shown any more). */
 		void EndCode();
-		/** "https://<page>/companion/#KEY?p=CODE", with meet= as in an invite where it is not the usual one. */
-		std::string Link(const std::string &page_url, const std::string &code, const std::string &meet = std::string()) const;
+		/** "https://<page>/companion/#KEY?p=CODE", with meet= and stun= as in a browser guest's link (WebInviteLink). */
+		std::string Link(const std::string &page_url, const std::string &code, const std::string &meet = std::string(),
+			const std::string &stun = std::string()) const;
 
 		void Allow(uint64_t peer, CompanionRights rights);
 		void Deny(uint64_t peer);
