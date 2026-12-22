@@ -11,7 +11,7 @@ import "../controls" as C
 C.SettingsPage {
     id: page
     title: qsTr("Chat")
-    description: qsTr("Everything your viewers write, from all places you stream to, in one chat. Each message carries the sign of its platform.")
+    description: qsTr("What your viewers write, in one chat. Each message carries the sign of its platform.")
 
     readonly property var chat: Chiaki.streamChat
     readonly property var values: chat.values

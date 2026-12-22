@@ -307,7 +307,7 @@ Rectangle {
                     Text {
                         width: parent.width
                         wrapMode: Text.WordWrap
-                        text: qsTr("What your viewers write, from every platform")
+                        text: qsTr("What your viewers write, in one chat")
                         color: C.Theme.textDim
                         font.pixelSize: 12
                     }
