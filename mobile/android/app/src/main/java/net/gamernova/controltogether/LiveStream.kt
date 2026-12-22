@@ -480,6 +480,30 @@ object LiveStream {
         main.post(waitForSession)
     }
 
+    /** The test (chat-check.sh): the chat beside the game with its test messages, once live, and the voice says something. */
+    fun testChat(context: Context) {
+        init(context)
+        var waited = 0
+        val open = object : Runnable {
+            override fun run() {
+                if (stage == null || !live) {
+                    if (waited++ < 180) main.postDelayed(this, 1000)
+                    return
+                }
+                openChat(context)
+                val from = android.os.SystemClock.elapsedRealtime()
+                main.postDelayed({
+                    stage?.call("chatDo", JSONObject().put("do", "test").toString())
+                    android.util.Log.i("ControlTogether", "live: the test's chat is open")
+                    LiveVoice.say(context, "Luna: that jump was close.", 100.0, true) {
+                        android.util.Log.i("ControlTogether", "live: the test's voice after ${android.os.SystemClock.elapsedRealtime() - from} ms: ${it.ifEmpty { "heard" }}")
+                    }
+                }, 3000)
+            }
+        }
+        main.post(open)
+    }
+
     /** The test: whether each page's stage (the display, scenes and alerts) is as large as its picture, to the log. */
     private fun measure() {
         for (p in parts.filterNotNull()) for (page in listOfNotNull(p.page, p.alerts))

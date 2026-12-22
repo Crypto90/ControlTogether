@@ -2055,11 +2055,12 @@ class MainActivity : ComponentActivity() {
     private fun readLink(intent: Intent?) {
         if (Automation.read(this, intent, automationHooks)) return // join, share this device, play one's own
         if (intent?.getBooleanExtra("friends_check", false) == true) FriendsNotify.testCheck(this) // the tests' way in
-        // The tests' way in: live to this address, and to this one with the upright picture, and a browser source in it. Any
+        // The tests' way in: live to this address, and to this one with the upright picture, a browser source in it, and the chat. Any
         // app of the device can open this one, so it counts only where a computer opened it (LiveStream.testsMay())
-        if (intent != null && listOf("live_test", "live_test_upright", "live_source").any { intent.hasExtra(it) } && LiveStream.testsMay()) {
+        if (intent != null && listOf("live_test", "live_test_upright", "live_source", "live_chat").any { intent.hasExtra(it) } && LiveStream.testsMay()) {
             LiveStream.test(intent.getStringExtra("live_test"), intent.getStringExtra("live_test_upright"), intent.getIntExtra("live_seconds", 12))
             intent.getStringExtra("live_source")?.let { LiveStream.init(this); LiveWebPages.test(it) }
+            if (intent.hasExtra("live_chat")) LiveStream.testChat(this)
         }
         // A friends' notification (FriendsNotify): Friends open at its chat, once
         intent?.getStringExtra(FriendsNotify.EXTRA_CHAT)?.let { chat ->
