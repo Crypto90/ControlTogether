@@ -1198,7 +1198,7 @@ struct HostMusicSection: View {
             let s = music.state
             if s.dj != 0 {
                 HStack(spacing: 10) {
-                    CoverArt(image: music.friendCovers[s.djNow.cover].flatMap { UIImage(data: $0) }, size: 44, radius: 9)
+                    CoverArt(image: music.friendCovers[s.djNow.cover].flatMap { UIImage(others: $0) }, size: 44, radius: 9)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Now playing · \(s.djName)").font(Ct.font(11, .heavy)).foregroundColor(Ct.headingSoft)
                         Text(s.djNow.title.isEmpty ? "Music" : s.djNow.title).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)

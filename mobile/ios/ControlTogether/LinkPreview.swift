@@ -101,7 +101,7 @@ enum LinkPreview {
 
     /// The preview's picture: within 400 x 225, a JPEG of at most 48 KB.
     static func thumbnail(_ data: Data) -> Data? {
-        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
+        guard let image = UIImage(others: data), image.size.width > 0, image.size.height > 0 else { return nil }
         var scale = min(1, min(400 / image.size.width, 225 / image.size.height))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -270,7 +270,7 @@ struct EmbedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let data = pictures[embed.image], let image = UIImage(data: data) {
+            if let data = pictures[embed.image], let image = UIImage(others: data) {
                 Image(uiImage: image).resizable().scaledToFill().frame(maxWidth: compact ? 260 : .infinity)
                     .frame(height: compact ? 90 : 120).clipped().cornerRadius(8)
             }

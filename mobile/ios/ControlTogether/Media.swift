@@ -155,7 +155,7 @@ struct CamTile: View {
     var onTap: (() -> Void)?
 
     var body: some View {
-        if let image = UIImage(data: jpeg) {
+        if let image = UIImage(others: jpeg) {
             ZStack(alignment: .bottomLeading) {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: 128, height: 96).clipped()
                     .scaleEffect(x: mirror ? -1 : 1, y: 1)
@@ -181,7 +181,7 @@ struct BigCam: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Color.black.opacity(0.92).ignoresSafeArea()
-            if let jpeg, let image = UIImage(data: jpeg) {
+            if let jpeg, let image = UIImage(others: jpeg) {
                 Image(uiImage: image).resizable().scaledToFit()
                     .scaleEffect(x: mirror ? -1 : 1, y: 1)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -308,7 +308,7 @@ struct MusicCard: View {
             HStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 8).fill(Ct.cardHigh)
-                    if let data = session.blobs[m.cover], let image = UIImage(data: data) {
+                    if let data = session.blobs[m.cover], let image = UIImage(others: data) {
                         Image(uiImage: image).resizable().scaledToFill()
                     } else {
                         Text("♪").foregroundColor(Ct.headingSoft)

@@ -120,7 +120,7 @@ enum Rooms {
         var request = URLRequest(url: u, timeoutInterval: 8)
         request.setValue("ControlTogether-iOS", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200, data.count < 512 * 1024, let image = UIImage(data: data) else { return nil }
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count < 512 * 1024, let image = UIImage(others: data) else { return nil }
         pictures.setObject(image, forKey: address as NSString)
         return image
     }

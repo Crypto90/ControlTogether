@@ -909,7 +909,7 @@ struct PlayerTile: View {
         let tile = ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 10).fill(Sm.tile)
             AvatarView(player: p, blobs: pictures, size: 40).frame(maxWidth: .infinity).padding(.top, 11)
-            if let data = info.cam, let image = UIImage(data: data) {
+            if let data = info.cam, let image = UIImage(others: data) {
                 Image(uiImage: image).resizable().scaledToFill()
                     .scaleEffect(x: info.mirror ? -1 : 1, y: 1)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
