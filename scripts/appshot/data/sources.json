@@ -1,6 +1,6 @@
 [
   { "id": "demoalerts", "overlay": "alerts", "title": "Alerts", "where": "upright", "page": [1080, 1920], "wide": [0, 0, 1080, 1920], "upright": [0, 0, 1080, 1920] },
-  { "id": "demogoals", "overlay": "goals", "title": "Goals", "where": "both", "page": [600, 300], "wide": [40, 740, 600, 300], "upright": [500, 990, 540, 270] },
-  { "id": "demotrain", "address": "https://overlays.example.com/sub-train", "title": "Sub train", "where": "wide", "page": [1100, 220], "wide": [780, 40, 1100, 220], "upright": [100, 200, 880, 176], "volume": 80 },
+  { "id": "demogoals", "overlay": "goals", "title": "Goals", "where": "wide", "page": [600, 300], "wide": [40, 740, 600, 300], "upright": [500, 990, 540, 270] },
+  { "id": "demotrain", "address": "https://overlays.example.com/sub-train", "title": "Sub train", "where": "both", "page": [1100, 220], "wide": [780, 40, 1100, 220], "upright": [290, 740, 500, 100], "volume": 80 },
   { "id": "demochat", "overlay": "chat", "title": "Chat", "where": "screen", "page": [480, 700], "wide": [40, 60, 420, 612], "upright": [40, 200, 480, 700] }
 ]
