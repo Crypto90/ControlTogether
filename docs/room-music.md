@@ -102,10 +102,10 @@ level of the game sound.
   reads the current file 20 ms at a time on a thread of its own (FFmpeg, `sounddecoder.cpp`),
   encodes it as the room's music (Opus, 128 kbit/s) and hands it to the room as a shared
   program's sound is; the host's own app hears it through `RoomMusicPlayer` as the guests do.
-  Tags and covers (JPEG, PNG or WebP) are read in the background; a cover goes to the room as a
-  square JPEG of at most 320×320 and 48 KB. What comes from another player is shown only if its
-  first bytes say it is a picture of at most 1024 pixels a side (`coplay/imagecheck.h`), as every
-  picture in the room.
+  Tags and covers (JPEG or PNG; WebP only with Qt's WebP plugin, which is in none of the project's
+  builds) are read in the background; a cover goes to the room as a square JPEG of at most 320×320
+  and 48 KB. What comes from another player is shown only if its first bytes say it is a picture of
+  at most 1024 pixels a side (`coplay/imagecheck.h`), as every picture in the room.
 - **What plays** (`PacketType::MusicNow`, 0x2E, host to everybody): kind (a program's sound or
   files), playing, a number for each track started, position and length, title, artist, album,
   the cover as a blob, its place in the list, whether guests may control it and play their own,
