@@ -25,7 +25,6 @@ const ROLES = ['', 'only look', 'stream and chat', 'everything'];
 
 const REFUSED = {
   code: ['This code was used already', 'Every code works once, for ten minutes. Show a new one in the app under Settings › Companion and scan it.'],
-  token: ['This device is not known any more', 'It was removed at the app. Scan a new code there under Settings › Companion.'],
   forgotten: ['This device is not known any more', 'It was removed at the app. Scan a new code there under Settings › Companion.'],
   denied: ['The app said no', 'Whoever sits at the app did not let this device in.'],
   full: ['No more devices', 'Six can be connected at once. Close the companion on another one.'],
@@ -89,12 +88,15 @@ export class CompanionApp {
     // The code is good for one device: out of the address, so that neither a bookmark nor a shared link has it
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
     if (link) {
-      // Scanned again it comes in as the device it is; the code is for the case that the app does not know it any more
+      // Scanned again it comes in as the device it is; the code is for the case that the app does not know it any more,
+      // and then only after a press here: a link of somebody else does not take the place of the app this device knows
       const kept = this.known.find(link.secret);
       this.connect(Object.assign({}, link, kept ? { id: kept.id, token: kept.token, app: kept.app } : {}));
     } else if (this.known.list.length) {
       this.connect(Object.assign(KnownApps.options(this.known.list[0]), { app: this.known.list[0].app }));
     } else {
+      if (this.link) this.link.end();
+      this.link = null;
       this.state = ['new', ''];
       this.changed('app');
     }
@@ -433,18 +435,22 @@ export class CompanionApp {
       for (const step of ['Open ControlTogether on the device you play on.', 'Go to Settings › Companion. In a browser it is the button Companion.', 'Scan the code there with this device’s camera.']) steps.append(el('li', '', step));
       card.append(steps);
     } else if (state === 'waiting') {
-      words('Say yes at the app', `ControlTogether asks there whether this ${this.device.kind === 'computer' ? 'window' : this.device.kind} may come in.`);
-      card.append(el('i', 'c-wait'));
+      words('Say yes at the app', `ControlTogether asks there whether this ${this.device.kind === 'computer' ? 'window' : this.device.kind} may come in, and names this number:`);
+      card.append(el('b', 'c-number', why), el('i', 'c-wait'));
+    } else if (state === 'unknown') {
+      const code = !!this.to.code;
+      const [title, text] = why === 'version' ? REFUSED.version : ['This device is not known there',
+        `Was it removed at the app? Then ${code ? 'connect it as a new device' : 'scan a new code there under Settings › Companion'}. If not, this goes on by itself.`];
+      words(title, text);
+      if (code) card.append(button('c-button go', 'Connect as a new device', () => this.link.anew()));
+      card.append(button('c-button', 'Forget this app', () => {
+        this.forget();
+        this.open(); // to the next one it knows
+      }));
     } else if (state === 'refused') {
       const [title, text] = REFUSED[why] || NOT_FOUND;
       words(title, text);
       if (!REFUSED[why] || why === 'full') card.append(button('c-button go', 'Try again', () => this.connect(this.to)));
-      if (why === 'token') {
-        card.append(button('c-button', 'Forget this app', () => {
-          this.forget();
-          this.open(); // to the next one it knows
-        }));
-      }
     } else {
       words(`Connecting to ${name}`, state === 'lost' ? 'It is not reachable right now. This goes on by itself.' : 'A moment.');
       card.append(el('i', 'c-wait'));

@@ -88,6 +88,15 @@ std::string CompanionProof(const std::string &known, const std::string &random, 
 	return Base64UrlEncode(proof.data(), proof.size());
 }
 
+std::string CompanionNumber(const std::string &proof)
+{
+	std::vector<uint8_t> raw;
+	if(!Base64UrlDecode(proof, raw) || raw.size() < 2)
+		return std::string();
+	const unsigned n = (static_cast<unsigned>(raw[0]) << 8 | raw[1]) % 100;
+	return std::string(1, static_cast<char>('0' + n / 10)) + static_cast<char>('0' + n % 10);
+}
+
 Companion::Companion(const CompanionConfig &config, const CompanionCallbacks &callbacks)
 	: config(config), callbacks(callbacks), devices(config.devices)
 {
@@ -327,6 +336,7 @@ void Companion::OnHello(uint64_t peer, const std::string &text)
 		if(p.name.empty())
 			p.name = "Companion"; // somebody has to be asked about
 		p.kind = lines[6] == "phone" || lines[6] == "tablet" ? lines[6] : "computer";
+		p.number = CompanionNumber(proof);
 	}
 	SendPieces(peer, "app\n" + proof);
 }
@@ -336,7 +346,7 @@ void Companion::OnSecret(uint64_t peer, const std::string &text)
 	const std::vector<std::string> lines = Lines(text);
 	const std::string secret = lines.size() == 2 && lines[0] == "secret" ? lines[1] : std::string();
 	const std::string mark = CompanionTokenMark(secret);
-	std::string id, name, kind;
+	std::string id, name, kind, number;
 	bool by_token = false, right = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -348,6 +358,7 @@ void Companion::OnSecret(uint64_t peer, const std::string &text)
 		id = p.id;
 		name = p.name;
 		kind = p.kind;
+		number = p.number;
 		if(by_token)
 			right = std::any_of(devices.begin(), devices.end(), [&](const CompanionDevice &d) { return d.id == id && SameText(d.mark, mark); });
 		else if(Now() < code_until && SameText(code, secret))
@@ -361,10 +372,13 @@ void Companion::OnSecret(uint64_t peer, const std::string &text)
 	if(!right)
 		return Refuse(peer, by_token ? "token" : "code");
 	if(by_token)
-		return LetIn(peer, id, secret);
+	{
+		LetIn(peer, id, secret);
+		return;
+	}
 	SendPieces(peer, "wait");
 	if(callbacks.on_ask)
-		callbacks.on_ask(peer, name, kind);
+		callbacks.on_ask(peer, name, kind, number);
 }
 
 void Companion::Refuse(uint64_t peer, const char *why)
@@ -377,7 +391,7 @@ void Companion::Refuse(uint64_t peer, const char *why)
 	p.since = Now();
 }
 
-void Companion::LetIn(uint64_t peer, const std::string &id, const std::string &token)
+bool Companion::LetIn(uint64_t peer, const std::string &id, const std::string &token)
 {
 	CompanionDevice device;
 	const char *no = nullptr;
@@ -385,7 +399,7 @@ void Companion::LetIn(uint64_t peer, const std::string &id, const std::string &t
 		std::lock_guard<std::mutex> lock(mutex);
 		auto it = peers.find(peer);
 		if(it == peers.end())
-			return; // gone in the meantime
+			return false; // gone in the meantime
 		// As it is now: it may have been forgotten since it was looked at
 		const auto d = std::find_if(devices.begin(), devices.end(), [&](const CompanionDevice &known) { return known.id == id; });
 		if(d == devices.end())
@@ -400,10 +414,14 @@ void Companion::LetIn(uint64_t peer, const std::string &id, const std::string &t
 		}
 	}
 	if(no)
-		return Refuse(peer, no);
+	{
+		Refuse(peer, no);
+		return false;
+	}
 	SendPieces(peer, "ok\n" + device.id + "\n" + token + "\n" + RightsText(device.rights));
 	if(callbacks.on_open)
 		callbacks.on_open(peer, device);
+	return true;
 }
 
 void Companion::Allow(uint64_t peer, CompanionRights rights)
@@ -431,7 +449,15 @@ void Companion::Allow(uint64_t peer, CompanionRights rights)
 		return Refuse(peer, "full"); // and nothing is kept of it: it may ask again
 	if(callbacks.on_devices)
 		callbacks.on_devices();
-	LetIn(peer, device.id, token);
+	if(LetIn(peer, device.id, token))
+		return;
+	// Others came in between, or it went: nobody has this token
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		devices.erase(std::remove_if(devices.begin(), devices.end(), [&](const CompanionDevice &d) { return d.id == device.id; }), devices.end());
+	}
+	if(callbacks.on_devices)
+		callbacks.on_devices();
 }
 
 void Companion::Deny(uint64_t peer)

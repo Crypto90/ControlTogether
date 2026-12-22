@@ -30,6 +30,8 @@
  *   page  "secret", the token or the code
  *   app   "wait" (somebody has to allow it here), or "ok", its id, its token, its rights
  *
+ * While it waits both show CompanionNumber(): somebody else who saw the code has another one on their screen.
+ *
  * Instead of any of the app's: "no" and why ("version", "code", "token", "denied", "full"). After "ok" the
  * text is the app's (JSON, docs/companion.md).
  */
@@ -84,6 +86,9 @@ std::string CompanionTokenMark(const std::string &token);
 std::string CompanionProof(const std::string &known, const std::string &random, const std::array<uint8_t, kWebFingerprintSize> &app,
 	const std::array<uint8_t, kWebFingerprintSize> &device);
 
+/** Two digits of a proof, for the question here and the screen of the device it is about. */
+std::string CompanionNumber(const std::string &proof);
+
 struct CompanionConfig
 {
 	Secret secret{};
@@ -100,8 +105,8 @@ struct CompanionConfig
 /** All of them come from threads of the companion, one at a time for each peer, and never under a lock of it. */
 struct CompanionCallbacks
 {
-	/** A device with a right code waits for Allow() or Deny(). */
-	std::function<void(uint64_t peer, const std::string &name, const std::string &kind)> on_ask;
+	/** A device with a right code waits for Allow() or Deny(); `number` stands on its screen. */
+	std::function<void(uint64_t peer, const std::string &name, const std::string &kind, const std::string &number)> on_ask;
 	/** It is in. Whoever handles this later asks Who() again: by then it may be forgotten, or gone. */
 	std::function<void(uint64_t peer, const CompanionDevice &device)> on_open;
 	std::function<void(uint64_t peer, const std::string &text)> on_message;
@@ -156,6 +161,7 @@ class Companion
 			bool by_token = false;
 			std::string name;
 			std::string kind;
+			std::string number;
 			std::string id; // of the device: what it said, and what it is once it is in
 		};
 
@@ -170,7 +176,8 @@ class Companion
 		void OnClosed(uint64_t peer);
 		void Refuse(uint64_t peer, const char *why);
 		bool SendPieces(uint64_t peer, const std::string &text);
-		void LetIn(uint64_t peer, const std::string &id, const std::string &token);
+		/** False: it is not in, it was told why or is gone. */
+		bool LetIn(uint64_t peer, const std::string &id, const std::string &token);
 		/** How many are in, with the mutex. */
 		size_t In() const;
 		uint64_t Now() const;

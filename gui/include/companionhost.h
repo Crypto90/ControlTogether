@@ -143,7 +143,7 @@ class CompanionHost : public QObject
 		struct Asking
 		{
 			uint64_t peer = 0;
-			QString name, kind;
+			QString name, kind, number;
 			/** The question before was about another device, a moment ago. */
 			bool another = false;
 		};
@@ -155,7 +155,7 @@ class CompanionHost : public QObject
 		void Stop();
 		void NewLink();
 		void KeepDevices();
-		void OnAsk(quint64 peer, const QString &name, const QString &kind);
+		void OnAsk(quint64 peer, const QString &name, const QString &kind, const QString &number);
 		/** Takes the first one's question away; false if this is no answer to it. */
 		bool Answered(const QString &peer);
 		void NextQuestion();

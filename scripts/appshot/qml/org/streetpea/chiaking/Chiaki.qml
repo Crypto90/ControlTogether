@@ -381,7 +381,7 @@ BackendBase {
         property bool supported: true
         property string problem: ""
         property string link: "https://play.controltogether.com/companion/#an-example"
-        property var asking: Qt.application.arguments.includes("companion=ask") ? ({ peer: "1", name: "Nova’s phone", kind: "phone", another: false }) : ({})
+        property var asking: Qt.application.arguments.includes("companion=ask") ? ({ peer: "1", name: "Nova’s phone", kind: "phone", number: "47", another: false }) : ({})
         property int here: 1
         property var devices: [
             { id: "a", name: "Alex’s tablet", kind: "tablet", rights: 3, here: true },

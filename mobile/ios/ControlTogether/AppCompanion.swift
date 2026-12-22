@@ -38,9 +38,9 @@ final class AppCompanion: ObservableObject {
 
     /// Settings › Companion while it is on the screen: it asks the question itself.
     private weak var page: CompanionWeb?
-    /// Who opened the code and waits for a word; `another`: the question before was about another device, a moment ago.
+    /// Who opened the code and waits for a word; `number` stands on its screen; `another`: the question before was about another device, a moment ago.
     private struct Asking: Equatable {
-        var peer = "", name = "", kind = "", another = false
+        var peer = "", name = "", kind = "", number = "", another = false
     }
     private var asking: Asking?
     private var askShown: Asking?
@@ -168,7 +168,8 @@ final class AppCompanion: ObservableObject {
         stateJson = text
         page?.state(text)
         asking = (o["asking"] as? [String: Any]).map {
-            Asking(peer: $0["peer"] as? String ?? "", name: $0["name"] as? String ?? "", kind: $0["kind"] as? String ?? "", another: $0["another"] as? Bool ?? false)
+            Asking(peer: $0["peer"] as? String ?? "", name: $0["name"] as? String ?? "", kind: $0["kind"] as? String ?? "",
+                   number: $0["number"] as? String ?? "", another: $0["another"] as? Bool ?? false)
         }
         ask()
         let now = (o["here"] as? NSNumber)?.intValue ?? 0
@@ -182,23 +183,29 @@ final class AppCompanion: ObservableObject {
      */
     private func ask() {
         guard let a = asking, page == nil else {
-            if askShown != nil { DialogCenter.shared.hide("companion.ask") }
-            askShown = nil
+            hideAsk()
             return
         }
         if askShown == a { return }
+        hideAsk()
         askShown = a
         let who = a.kind == "phone" ? "A phone" : a.kind == "tablet" ? "A tablet" : "A computer"
         let allow: (Int) -> Void = { [weak self] rights in self?.say(["do": "allow", "peer": a.peer, "rights": rights]) }
         var spec = DialogSpec(title: "“\(a.name)” wants to be a companion\(a.another ? " too" : "")",
-                              text: "\(a.another ? "Another device. " : "")\(who) opened the code from this screen. What may it do?")
+                              text: "\(a.another ? "Another device. " : "")\(who) opened the code from this screen. Does it show the number \(a.number)? Then say what it may do.")
         spec.icon = a.kind == "phone" || a.kind == "tablet" ? a.kind : "monitor"
         spec.kicker = "Companion"
         spec.secondary = "Not at all"
         spec.onSecondary = { allow(0) }
         spec.onDismiss = { allow(0) }
         spec.pieces = AnyView(CompanionAskChoices(allow: allow))
-        DialogCenter.shared.show("companion.ask", spec)
+        DialogCenter.shared.show("companion.ask." + a.peer, spec)
+    }
+
+    /// Each question is a box of its own: Circle's answer is set as a box appears, for the device it is about.
+    private func hideAsk() {
+        if let shown = askShown { DialogCenter.shared.hide("companion.ask." + shown.peer) }
+        askShown = nil
     }
 
     private func seenCame(_ now: Set<String>) {

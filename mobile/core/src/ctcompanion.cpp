@@ -124,7 +124,7 @@ struct ct_companion
 	struct Asking
 	{
 		uint64_t peer = 0;
-		std::string name, kind;
+		std::string name, kind, number;
 		bool another = false; // the question before was about another device, a moment ago
 	};
 	struct Press
@@ -247,7 +247,8 @@ struct ct_companion
 		}
 		const std::string now = Text(Obj({ { "on", Bool(on) }, { "problem", Str(Problem()) }, { "link", Str(link) }, { "qr", Str(Drawn()) },
 			{ "asking", waiting.empty() ? Json() : Obj({ { "peer", Str(std::to_string(waiting.front().peer)) },
-				{ "name", Str(waiting.front().name) }, { "kind", Str(waiting.front().kind) }, { "another", Bool(waiting.front().another) } }) },
+				{ "name", Str(waiting.front().name) }, { "kind", Str(waiting.front().kind) },
+				{ "number", Str(waiting.front().number) }, { "another", Bool(waiting.front().another) } }) },
 			{ "here", Num(static_cast<double>(peers.size())) }, { "devices", Arr(std::move(devices)) } }));
 		if(now == state_now)
 			return;
@@ -338,9 +339,9 @@ struct ct_companion
 				});
 			};
 			CompanionCallbacks callbacks;
-			callbacks.on_ask = [this, here](uint64_t peer, const std::string &name, const std::string &kind) {
-				here([this, peer, name, kind] {
-					waiting.push_back({ peer, name, kind, asked_at != Clock::time_point {} && Clock::now() < asked_at + kAnother });
+			callbacks.on_ask = [this, here](uint64_t peer, const std::string &name, const std::string &kind, const std::string &number) {
+				here([this, peer, name, kind, number] {
+					waiting.push_back({ peer, name, kind, number, asked_at != Clock::time_point {} && Clock::now() < asked_at + kAnother });
 					// The code was used: a fresh one for the next device
 					if(is_pairing)
 						NewLink();

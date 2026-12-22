@@ -1723,8 +1723,8 @@ static int RunCompanion(const Options &o)
 	};
 	CompanionCallbacks cb;
 	cb.on_log = [](const std::string &text) { std::printf("%s\n", text.c_str()); };
-	cb.on_ask = [&](uint64_t peer, const std::string &name, const std::string &kind) {
-		std::printf("asks: %s (%s), allowed everything\n", name.c_str(), kind.c_str());
+	cb.on_ask = [&](uint64_t peer, const std::string &name, const std::string &kind, const std::string &number) {
+		std::printf("asks: %s (%s), it shows %s, allowed everything\n", name.c_str(), kind.c_str(), number.c_str());
 		companion->Allow(peer, CompanionRights::Everything);
 	};
 	cb.on_open = [&](uint64_t peer, const CompanionDevice &device) {

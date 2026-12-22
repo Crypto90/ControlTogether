@@ -98,7 +98,7 @@ export class CompanionHost {
     this.pairs = false;
     this.link = '';
     this.renew = 0;
-    this.asking = []; // {peer, name, kind, another}
+    this.asking = []; // {peer, name, kind, number, another}
     this.asked = -Infinity; // when the last question ended
     this.letting = 0; // said yes to, and not in yet
     this.peers = new Map(); // peer -> {id, rights, see, sent: Map(name -> {value, at}), chatSent}
@@ -227,8 +227,8 @@ export class CompanionHost {
     if (this.room) return;
     const make = this.o.room || ((o, h) => new CompanionRoom(o, h));
     const room = make({ secret: this.secret, meetUrl: this.o.meetUrl, devices: this.known }, {
-      ask: (peer, name, kind) => {
-        this.asking.push({ peer, name, kind, another: this.now() < this.asked + ANOTHER_MS });
+      ask: (peer, name, kind, number = '') => {
+        this.asking.push({ peer, name, kind, number, another: this.now() < this.asked + ANOTHER_MS });
         // The code was used: a fresh one for the next device
         if (this.pairs) this.newLink();
         this.tell();

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CompanionLink, Joiner, appProof, hello, parseLink, pieces } from '../../web/js/companion/link.js';
+import { CompanionLink, Joiner, appNumber, appProof, hello, parseLink, pieces } from '../../web/js/companion/link.js';
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -44,6 +44,8 @@ test('the app shows that it is the one, as the core makes it', async () => {
   assert.ok(read('coplay/test/tests.cpp').includes(`proof == "${proof}"`), proof);
   assert.notEqual(proof, await appProof('the code', '0123456789abcdef', device, app));
   assert.equal(await appProof('', '0123456789abcdef', app, device), '');
+  assert.ok(read('coplay/test/tests.cpp').includes(`CompanionNumber(proof) == "${appNumber(proof)}"`));
+  assert.deepEqual([appNumber('AAAA'), appNumber('')], ['00', '']);
 });
 
 test('nobody but the app that showed it is the one gets the code or the token', () => {
@@ -75,21 +77,32 @@ test('nobody but the app that showed it is the one gets the code or the token', 
   b.take('app\nanother proof');
   assert.deepEqual([b.seen, b.said], [['lost'], []]);
   b.link.end();
-  b = make({ token: 'tok', id: 'id' });
-  b.take('no\ntoken');
-  assert.deepEqual(b.seen, ['refused token']);
+  for (const no of ['token', 'full', 'denied', 'version']) {
+    b = make({ token: 'tok', id: 'id' });
+    b.take(`no\n${no}`);
+    assert.deepEqual([b.seen, b.said, b.link.ended, b.link.token], [[no === 'version' ? 'unknown version' : 'unknown token'], [], false, 'tok']);
+    b.link.end();
+  }
   b = make({ token: 'tok', id: 'id' });
   b.take('app\nthe proof');
   assert.deepEqual(b.said, ['secret\ntok']);
   b.take('no\ntoken');
   assert.deepEqual(b.seen, ['refused forgotten']);
 
-  // Scanned again it comes in as the device it is; not known any more, it asks with the new code
+  // Scanned again it comes in as the device it is; not known any more, it asks with the new code, after a press here:
+  // somebody with an old picture can make a link with a code of their own
   b = make({ token: 'tok', id: 'id', code: 'the code' });
   b.take('no\ntoken');
-  assert.deepEqual([b.seen, b.connects], [[], 2]);
+  assert.deepEqual([b.seen, b.connects, b.link.token], [['unknown token'], 1, 'tok']);
+  b.link.anew();
+  assert.deepEqual([b.connects, b.link.token], [2, '']);
   b.take('app\nthe proof');
   assert.deepEqual(b.said, ['secret\nthe code']);
+  // The app itself says that it forgot this device: no press is needed
+  b = make({ token: 'tok', id: 'id', code: 'the code' });
+  b.take('app\nthe proof');
+  b.take('no\ntoken');
+  assert.deepEqual([b.seen, b.connects, b.link.token], [[], 2, '']);
 });
 
 test('the link of the QR code', () => {
@@ -150,6 +163,22 @@ test('the answers of the app, and what is tried again', (t) => {
   other.start();
   other.take('no\ncode');
   assert.equal(seen.at(-1), 'refused code');
+});
+
+test('a device that is not known goes on trying, without a word', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const seen = [];
+  const link = new CompanionLink({ token: 'tok', id: 'id' }, { state: (name) => seen.push(name), welcome() {}, message() {} });
+  let quiet = 0;
+  link.connect = () => { if (link.quiet) quiet++; };
+  link.start();
+  link.take('no\ntoken');
+  t.mock.timers.tick(10000);
+  assert.deepEqual([seen, quiet], [['unknown'], 1]);
+  // The real one answers
+  link.take('app\nx', 'x', () => {});
+  link.take('ok\nid\ntok\nlook');
+  assert.deepEqual([seen, link.quiet], [['unknown', 'open'], false]);
 });
 
 /** What the desktop app offers (gui/src/appcompanion.cpp), and what the page knows. */

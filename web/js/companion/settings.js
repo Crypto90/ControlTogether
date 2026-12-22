@@ -5,7 +5,7 @@
 // Settings (companionsettings.html, settingsapp.js) and in the page's own settings (host.js there). It shows the state
 // it is given and says what is pressed:
 //
-//   state     {on, problem, link, qr, asking: {peer, name, kind, another} | null, here, devices: [{id, name, kind, rights, here}]}
+//   state     {on, problem, link, qr, asking: {peer, name, kind, number, another} | null, here, devices: [{id, name, kind, rights, here}]}
 //             (mobile/core/include/ctcompanion.h)
 //   say(m)    {do: 'on', on} {do: 'pairing', on} {do: 'allow', peer, rights} {do: 'rights', id, rights}
 //             {do: 'rename', id, name} {do: 'forget', id}
@@ -46,7 +46,7 @@ export function askCard(asking, say, me = 'the app') {
   const head = el('div', 'ask-head');
   const words = el('div', 'ask-words');
   words.append(el('b', '', `“${asking.name}” wants to be a companion${asking.another ? ' too' : ''}`),
-    el('small', '', `${asking.another ? 'Another device. ' : ''}${kindWords(asking.kind)} opened the code from this screen. What may it do?`));
+    el('small', '', `${asking.another ? 'Another device. ' : ''}${kindWords(asking.kind)} opened the code from this screen. Does it show the number ${asking.number}? Then say what it may do.`));
   head.append(icon(kindIcon(asking.kind), 30), words, pill('danger', 'Not at all', '', () => answer(0)));
   const answers = el('div', 'ask-answers');
   // The fourth is the button on top; on a phone it stands here, with the others

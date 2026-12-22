@@ -173,6 +173,7 @@ struct App
 		const std::string piece = "\x03" + text;
 		Way().on_message(peer, reinterpret_cast<const uint8_t *>(piece.data()), piece.size());
 	}
+	std::string shown; // the number on the last page that said Hello()
 	/** The way in, with the first known device's id for a token; the app shows that it is the one before it gets the secret. */
 	void Hello(uint64_t peer, const std::string &how, const std::string &with, const std::string &name = "Tablet")
 	{
@@ -181,7 +182,10 @@ struct App
 		Say(peer, "hello\n1\n" + how + "\n" + (token ? Id(0) : "") + "\n0123456789abcdef\n" + name + "\ntablet");
 		const std::vector<std::string> got = Got(peer);
 		if(got == std::vector<std::string> { "app\n" + coplay::CompanionProof(token ? coplay::CompanionTokenMark(with) : with, "0123456789abcdef", {}, {}) })
+		{
+			shown = coplay::CompanionNumber(got[0].substr(4));
 			Say(peer, "secret\n" + with);
+		}
 		else
 		{
 			std::lock_guard<std::mutex> lock(air->mutex);
@@ -264,7 +268,7 @@ static void Pairs()
 	CHECK(a.Of("qr").rfind("\"<svg ", 0) == 0 && a.Of("qr").find("</svg>\"") != std::string::npos);
 	const std::string first = a.Code();
 	a.Hello(1, "code", first, "Mika's tablet");
-	CHECK(a.Of("asking") == R"({"peer":"1","name":"Mika's tablet","kind":"tablet","another":false})");
+	CHECK(a.shown.size() == 2 && a.Of("asking") == R"({"peer":"1","name":"Mika's tablet","kind":"tablet","number":")" + a.shown + R"(","another":false})");
 	// The picture on the screen has a fresh code at once: the first one is used up
 	CHECK(!a.Code().empty() && a.Code() != first);
 	a.Answer(0);
@@ -367,7 +371,7 @@ static void Questions()
 	ct_companion_allow(a.c, "1", 3);
 	ct_companion_allow(a.c, "2", 3);
 	Wait();
-	CHECK(a.Of("here") == "1" && a.Of("asking") == R"({"peer":"2","name":"iPhone","kind":"tablet","another":true})");
+	CHECK(a.Of("here") == "1" && a.Of("asking") == R"({"peer":"2","name":"iPhone","kind":"tablet","number":")" + a.shown + R"(","another":true})");
 	a.Answer(0);
 	CHECK(a.Of("here") == "1" && a.Of("asking") == "null");
 	// It goes away while it is asked about

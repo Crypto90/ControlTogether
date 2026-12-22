@@ -12,7 +12,7 @@ import * as P from '../../web/js/proto.js';
 import { CompanionHost, EVERYTHING, LOOK, STREAM, needs, partNew } from '../../web/js/companion/host.js';
 import { CompanionRoom, companionLink } from '../../web/js/companion/hostroom.js';
 import { guestCan, guestLook } from '../../web/js/companion/guestparts.js';
-import { Joiner, appProof, hello, parseLink, pieces, tokenMark } from '../../web/js/companion/link.js';
+import { Joiner, appNumber, appProof, hello, parseLink, pieces, tokenMark } from '../../web/js/companion/link.js';
 import { qrModules, qrSvg } from '../../web/js/companion/qr.js';
 import { HUD_KEYS, HUD_PRESETS, PresetSettings } from '../../web/js/presets.js';
 
@@ -141,6 +141,7 @@ class Phone {
     await until(() => this.got.length || this.pc.closed);
     if (!this.got.length || !this.got[0].startsWith('app\n')) return;
     // Both certificates are the same here (sdp())
+    this.number = appNumber(this.got[0].slice(4));
     this.proved = this.got.shift() === `app\n${await appProof(first.token ? await tokenMark(first.token) : first.code, random, FINGERPRINT, FINGERPRINT)}`;
     this.say(`secret\n${first.token || first.code}`);
   }
@@ -153,10 +154,11 @@ class Phone {
 test('the room: one code lets one device in, its token again and again', async () => {
   const point = paper();
   const { noteKey } = await meet.deriveSession(SECRET);
+  let number = '';
   const seen = [];
   let kept = [];
   const make = (devices) => new CompanionRoom({ secret: SECRET, meetUrl: 'x', devices, visit: point.visit, peer: point.peer, certificate: async () => ({}) }, {
-    ask: (peer, name, kind) => seen.push(['ask', peer, name, kind]),
+    ask: (peer, name, kind, shown) => { number = shown; seen.push(['ask', peer, name, kind]); },
     open: (peer, d) => seen.push(['open', peer, d.name, d.rights]),
     message: (peer, text) => seen.push(['message', text]),
     closed: (peer) => seen.push(['closed', peer]),
@@ -170,6 +172,7 @@ test('the room: one code lets one device in, its token again and again', async (
   await phone.come(point, noteKey, { code, name: 'Mika’s phone', kind: 'phone' });
   await until(() => seen.length === 1);
   assert.deepEqual(seen[0].slice(2), ['Mika’s phone', 'phone']);
+  assert.ok(number && number === phone.number); // the one on its screen
   assert.deepEqual(phone.got, ['wait']);
   assert.ok(phone.proved);
   assert.ok(phone.pc.candidates[0].includes(NAME));
@@ -277,8 +280,8 @@ test('the room is open only while somebody can come in, and long enough for the 
   assert.equal(b.rooms.length, 0);
   b.host.pairing(true);
   assert.ok(b.state.link.includes('p=CODE1') && b.state.qr.startsWith('<svg'));
-  b.room().h.ask('p1', 'Phone', 'phone');
-  assert.deepEqual(b.state.asking, { peer: 'p1', name: 'Phone', kind: 'phone', another: false });
+  b.room().h.ask('p1', 'Phone', 'phone', '47');
+  assert.deepEqual(b.state.asking, { peer: 'p1', name: 'Phone', kind: 'phone', number: '47', another: false });
   assert.ok(b.state.link.includes('p=CODE2'), 'a fresh code for the next one');
   // The window is closed before the answer: the question stays, and so does the room until the phone is in
   b.host.pairing(false);
@@ -319,7 +322,7 @@ test('an answer is for the one the question was about, and a second click for no
   say(undefined, EVERYTHING);
   assert.equal(b.state.asking.peer, 'mine');
   say('mine', EVERYTHING);
-  assert.deepEqual(b.state.asking, { peer: 'theirs', name: 'iPhone', kind: 'phone', another: true });
+  assert.deepEqual(b.state.asking, { peer: 'theirs', name: 'iPhone', kind: 'phone', number: '', another: true });
   say('mine', EVERYTHING);
   say('theirs', EVERYTHING);
   assert.equal(b.state.asking.peer, 'theirs');

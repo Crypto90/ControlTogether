@@ -175,7 +175,7 @@ QVariantMap CompanionHost::asking() const
 		return QVariantMap();
 	const Asking &a = waiting.first();
 	return { { QStringLiteral("peer"), QString::number(a.peer) }, { QStringLiteral("name"), a.name }, { QStringLiteral("kind"), a.kind },
-		{ QStringLiteral("another"), a.another } };
+		{ QStringLiteral("number"), a.number }, { QStringLiteral("another"), a.another } };
 }
 
 QVariantList CompanionHost::devices() const
@@ -252,8 +252,8 @@ void CompanionHost::Apply()
 			}, Qt::QueuedConnection);
 		};
 		coplay::CompanionCallbacks callbacks;
-		callbacks.on_ask = [this, here](uint64_t peer, const std::string &name, const std::string &kind) {
-			here([this, peer, n = QString::fromStdString(name), k = QString::fromStdString(kind)] { OnAsk(peer, n, k); });
+		callbacks.on_ask = [this, here](uint64_t peer, const std::string &name, const std::string &kind, const std::string &number) {
+			here([this, peer, n = QString::fromStdString(name), k = QString::fromStdString(kind), z = QString::fromStdString(number)] { OnAsk(peer, n, k, z); });
 		};
 		callbacks.on_open = [this, here](uint64_t peer, const coplay::CompanionDevice &) { here([this, peer] { OnOpen(peer); }); };
 		callbacks.on_message = [this, here](uint64_t peer, const std::string &text) {
@@ -325,9 +325,9 @@ void CompanionHost::NewLink()
 	emit linkChanged();
 }
 
-void CompanionHost::OnAsk(quint64 peer, const QString &name, const QString &kind)
+void CompanionHost::OnAsk(quint64 peer, const QString &name, const QString &kind, const QString &number)
 {
-	waiting.append({ peer, name, kind, asked_at >= 0 && Now() < asked_at + kAnotherMs });
+	waiting.append({ peer, name, kind, number, asked_at >= 0 && Now() < asked_at + kAnotherMs });
 	// The code was used: a fresh one for the next device
 	if(is_pairing)
 		NewLink();

@@ -7,7 +7,7 @@
 import { base64UrlEncode } from '../bytes.js';
 import * as meet from '../meet.js';
 import { STUN_SERVERS } from '../reach.js';
-import { COMPANION_VERSION, Joiner, appProof, pieces, randomText, tokenMark } from './link.js';
+import { COMPANION_VERSION, Joiner, appNumber, appProof, pieces, randomText, tokenMark } from './link.js';
 
 export const CODE_MS = 10 * 60 * 1000;
 /** Connected at once; one more is told "full". */
@@ -172,7 +172,7 @@ export class CompanionRoom {
     const make = this.o.peer || ((config) => new RTCPeerConnection(config));
     const pc = make({ iceServers, certificates: [this.certificate] });
     const p = { stage: 'coming', since: this.now(), pc, dc: null, side: null, active: true, ways: new Set(),
-      joiner: new Joiner(MOST_FIRST), certificate: offer.fingerprint, by: '', name: '', kind: '', device: '' };
+      joiner: new Joiner(MOST_FIRST), certificate: offer.fingerprint, by: '', name: '', kind: '', number: '', device: '' };
     this.peers.set(id, p);
     const early = [];
     pc.onicecandidate = (e) => {
@@ -269,6 +269,7 @@ export class CompanionRoom {
     const proof = await appProof(known, random, this.fingerprint, p.certificate);
     if (this.peers.get(id) !== p) return undefined;
     p.stage = 'named';
+    p.number = appNumber(proof);
     this.say(p, `app\n${proof}`);
     return undefined;
   }
@@ -289,7 +290,7 @@ export class CompanionRoom {
     p.stage = 'asking';
     p.since = this.now();
     this.say(p, 'wait');
-    this.h.ask(id, p.name, p.kind);
+    this.h.ask(id, p.name, p.kind, p.number);
     return undefined;
   }
 

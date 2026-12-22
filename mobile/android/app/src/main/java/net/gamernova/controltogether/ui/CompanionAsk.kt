@@ -36,11 +36,11 @@ import net.gamernova.controltogether.AppCompanion
 fun CompanionAsk() {
     val asks = AppCompanion.asking ?: return
     if (AppCompanion.page != null) return
-    val (_, name, kind, another) = asks
+    val (_, name, kind, number, another) = asks
     val who = when (kind) { "phone" -> "A phone"; "tablet" -> "A tablet"; else -> "A computer" }
     CtDialog(DialogSpec(
         title = "“$name” wants to be a companion${if (another) " too" else ""}",
-        text = "${if (another) "Another device. " else ""}$who opened the code from this screen. What may it do?",
+        text = "${if (another) "Another device. " else ""}$who opened the code from this screen. Does it show the number $number? Then say what it may do.",
         kind = DialogKind.Question, icon = if (kind == "phone" || kind == "tablet") kind else "monitor", kicker = "Companion",
         primary = null, onPrimary = {}, secondary = "Not at all", onSecondary = { AppCompanion.allow(asks, 0) }, onDismiss = { AppCompanion.allow(asks, 0) },
     )) {

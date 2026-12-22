@@ -306,6 +306,12 @@ Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 	MigrateLegacyFrameMixerSetting(&settings, &placebo_settings, &profiles);
 }
 
+/** The companion's room and devices (companionhost.h) are this computer's: a file that gets around does not have them, and brings none. */
+static bool StaysHere(const QString &key)
+{
+	return key.startsWith(QLatin1String("companion/"));
+}
+
 void Settings::ExportSettings(QString filepath)
 {
 	// append ini if not already added
@@ -323,7 +329,10 @@ void Settings::ExportSettings(QString filepath)
     QStringList keys = settings.allKeys();
     for( QStringList::iterator i = keys.begin(); i != keys.end(); i++ )
     {
-        settings_backup.setValue( *i, settings.value( *i ) );
+        if(StaysHere(*i))
+            settings_backup.remove(*i); // of a file saved over
+        else
+            settings_backup.setValue( *i, settings.value( *i ) );
     }
 	// set hw decoder to auto since it's recommended and a platform specific decoder could cause a crash if imported on another platform
 	settings_backup.setValue("settings/hw_decoder", "auto");
@@ -373,7 +382,15 @@ void Settings::ImportSettings(QString filepath)
 	QString profile = settings_backup.value("settings/this_profile").toString();
 	if(profile.isEmpty())
 	{
+		QVariantMap own;
+		for(const QString &key : settings.allKeys())
+		{
+			if(StaysHere(key))
+				own.insert(key, settings.value(key));
+		}
 		settings.clear();
+		for(auto i = own.cbegin(); i != own.cend(); ++i)
+			settings.setValue(i.key(), i.value());
 		SaveRegisteredHosts();
 		SaveHiddenHosts();
 		SaveManualHosts();
@@ -381,7 +398,8 @@ void Settings::ImportSettings(QString filepath)
 		QStringList keys = settings_backup.allKeys();
 		for( QStringList::iterator i = keys.begin(); i != keys.end(); i++ )
 		{
-			settings.setValue( *i, settings_backup.value( *i ) );
+			if(!StaysHere(*i))
+				settings.setValue( *i, settings_backup.value( *i ) );
 		}
 		MigrateLegacyFrameMixerSetting(&settings, &placebo_settings, nullptr, true);
 		SetCurrentProfile(std::move(profile));
@@ -397,7 +415,8 @@ void Settings::ImportSettings(QString filepath)
 		QStringList keys = settings_backup.allKeys();
 		for( QStringList::iterator i = keys.begin(); i != keys.end(); i++ )
 		{
-			profile_settings.setValue( *i, settings_backup.value( *i ) );
+			if(!StaysHere(*i))
+				profile_settings.setValue( *i, settings_backup.value( *i ) );
 		}
 		MigrateLegacyFrameMixerSetting(&profile_settings, &placebo_settings, nullptr, true);
 		SetCurrentProfile(std::move(profile));

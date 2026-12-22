@@ -61,8 +61,8 @@ Rectangle {
 
                 Label {
                     Layout.fillWidth: true
-                    text: (card.asking.another ? qsTr("Another device. %1 opened the code from this screen. What may it do?")
-                                               : qsTr("%1 opened the code from this screen. What may it do?")).arg(card.kindWords)
+                    text: (card.asking.another ? qsTr("Another device. %1 opened the code from this screen. Does it show the number %2? Then say what it may do.")
+                                               : qsTr("%1 opened the code from this screen. Does it show the number %2? Then say what it may do.")).arg(card.kindWords).arg(card.asking.number || "")
                     wrapMode: Text.WordWrap
                     font.pixelSize: 13
                     color: C.Theme.textSoft

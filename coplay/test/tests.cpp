@@ -9486,11 +9486,18 @@ struct TestCompanion
 			return std::unique_ptr<WebGateway>(new FakeGateway(web));
 		};
 		CompanionCallbacks cb;
-		cb.on_ask = [this](uint64_t peer, const std::string &name, const std::string &kind) { Note("ask " + std::to_string(peer) + " " + name + " " + kind); };
+		cb.on_ask = [this](uint64_t peer, const std::string &name, const std::string &kind, const std::string &shown) {
+			number = shown;
+			Note("ask " + std::to_string(peer) + " " + name + " " + kind);
+		};
 		cb.on_open = [this](uint64_t peer, const CompanionDevice &d) { Note("open " + std::to_string(peer) + " " + d.name); };
 		cb.on_message = [this](uint64_t peer, const std::string &text) { Note("text " + std::to_string(peer) + " " + std::to_string(text.size()) + " " + text.substr(0, 20)); };
 		cb.on_closed = [this](uint64_t peer) { Note("closed " + std::to_string(peer)); };
-		cb.on_devices = [this] { Note("devices " + std::to_string(c->Devices().size())); };
+		cb.on_devices = [this] {
+			Note("devices " + std::to_string(c->Devices().size()));
+			if(meanwhile)
+				std::exchange(meanwhile, nullptr)();
+		};
 		c = std::make_unique<Companion>(config, cb);
 	}
 
@@ -9517,6 +9524,9 @@ struct TestCompanion
 	}
 	static constexpr const char *kRandom = "0123456789abcdef";
 	bool proved = false; // the app showed the last Hello() that it is the one
+	std::string number; // of the last question here
+	std::string shown; // on the last page that said Hello()
+	std::function<void()> meanwhile; // once, while the app keeps its devices
 	std::map<uint64_t, std::vector<std::string>> before; // what a page got while it said hello
 	/** The way in as the page goes it; it tells its secret also to an app that proved nothing. */
 	void Hello(uint64_t peer, const std::string &how, const std::string &with, const std::string &name = "Tablet", const std::string &id = std::string())
@@ -9528,7 +9538,10 @@ struct TestCompanion
 		proved = got.size() == 1 && got[0] == "app\n" + CompanionProof(how == "token" ? CompanionTokenMark(with) : with, kRandom,
 			mine.Answers().fingerprint, FakeGateway::Certificate(peer));
 		if(got.size() == 1 && got[0].compare(0, 4, "app\n") == 0)
+		{
+			shown = CompanionNumber(got[0].substr(4));
 			Say(peer, "secret\n" + with);
+		}
 		else
 			before[peer] = got;
 	}
@@ -9581,6 +9594,7 @@ TEST(companion_pairs_once_and_comes_back_by_its_token)
 	// The right one waits for the word here, says nothing to the app before it, and works once
 	t.Hello(3, "code", code, "Mika's tablet");
 	CHECK(t.Got(3) == S{"wait"} && t.proved);
+	CHECK(t.number.size() == 2 && t.number == t.shown);
 	t.Say(3, "{\"do\":\"end\"}");
 	CHECK(!t.c->Send(3, "{}"));
 	CHECK(t.Said() == S{"ask 3 Mika's tablet tablet"});
@@ -9681,6 +9695,19 @@ TEST(companion_keeps_strangers_and_oversized_messages_out)
 	CHECK(t.Said() == S{"ask 31 Tablet tablet"});
 	t.c->Allow(31, CompanionRights::Everything);
 	CHECK(t.Got(31) == (S{"wait", "no\nfull"}) && t.Said().empty() && t.c->Devices().size() == 1);
+	// The sixth comes in between the yes and the way in, or the one who waited goes: nobody has that token
+	t.web->callbacks.on_closed(20);
+	t.Hello(32, "code", t.c->NewCode());
+	t.Said();
+	t.meanwhile = [&t, token, id] { t.Hello(33, "token", token, "Tablet", id); };
+	t.c->Allow(32, CompanionRights::Everything);
+	CHECK(t.Got(32) == (S{"wait", "no\nfull"}) && t.c->Devices().size() == 1);
+	CHECK(t.Said() == (S{"devices 2", "open 33 Tablet", "devices 1"}));
+	t.web->callbacks.on_closed(21);
+	t.Hello(34, "code", t.c->NewCode());
+	t.meanwhile = [&t] { t.web->callbacks.on_closed(34); };
+	t.c->Allow(34, CompanionRights::Everything);
+	CHECK(t.c->Devices().size() == 1 && t.c->Devices()[0].id == id);
 }
 
 TEST(companion_shows_that_it_is_the_app_first)
@@ -9697,6 +9724,7 @@ TEST(companion_shows_that_it_is_the_app_first)
 	CHECK(proof != CompanionProof("the code", "0123456789abcdef", app, between) && proof != CompanionProof("the code", "0123456789abcdef", between, device));
 	CHECK(proof != CompanionProof("the cod", "0123456789abcdef", app, device) && proof != CompanionProof("the code", "0123456789abcdee", app, device));
 	CHECK(CompanionProof("", "0123456789abcdef", app, device).empty());
+	CHECK(CompanionNumber(proof) == "72" && CompanionNumber("AAAA") == "00" && CompanionNumber("").empty());
 
 	TestCompanion t;
 	using S = std::vector<std::string>;

@@ -133,6 +133,7 @@ struct Bench
 		piece += text;
 		air->callbacks.on_message(peer, reinterpret_cast<const uint8_t *>(piece.constData()), static_cast<size_t>(piece.size()));
 	}
+	QString shown; // the number on the last page that said Hello()
 	/** The way in, with the first known device's id for a token; the app shows that it is the one before it gets the secret. */
 	void Hello(uint64_t peer, const QByteArray &how, const QByteArray &with, const QByteArray &name = "Tablet")
 	{
@@ -143,7 +144,10 @@ struct Bench
 		const std::string secret = with.toStdString();
 		std::vector<std::string> got = Got(peer);
 		if(got == std::vector<std::string> { "app\n" + coplay::CompanionProof(token ? coplay::CompanionTokenMark(secret) : secret, "0123456789abcdef", {}, {}) })
+		{
+			shown = QString::fromStdString(coplay::CompanionNumber(got[0].substr(4)));
 			Say(peer, "secret\n" + with);
+		}
 		else
 		{
 			std::lock_guard<std::mutex> lock(air->mutex);
@@ -223,6 +227,7 @@ static void Pairs()
 	b.Hello(1, "code", first, "Mika's tablet");
 	CHECK(b.host->asking().value(QStringLiteral("name")).toString() == QLatin1String("Mika's tablet"));
 	CHECK(b.host->asking().value(QStringLiteral("kind")).toString() == QLatin1String("tablet"));
+	CHECK(b.host->asking().value(QStringLiteral("number")).toString() == b.shown);
 	// The picture on the screen has a fresh code at once: the first one is used up
 	CHECK(b.Code() != first && !b.Code().isEmpty());
 	b.Answer(0);

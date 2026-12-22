@@ -83,8 +83,8 @@ object AppCompanion : CompanionNative.Listener {
     /** What the settings page shows (ct_companion_callbacks.state). */
     var stateJson = "{}"
         private set
-    /** Who opened the code and waits for a word; `another`: the question before was about another device, a moment ago. */
-    data class Asking(val peer: String, val name: String, val kind: String, val another: Boolean)
+    /** Who opened the code and waits for a word; `number` stands on its screen; `another`: the question before was about another device, a moment ago. */
+    data class Asking(val peer: String, val name: String, val kind: String, val number: String, val another: Boolean)
 
     var asking by mutableStateOf<Asking?>(null)
         private set
@@ -173,7 +173,7 @@ object AppCompanion : CompanionNative.Listener {
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return
         main.post {
             stateJson = text
-            asking = o.optJSONObject("asking")?.let { Asking(it.optString("peer"), it.optString("name"), it.optString("kind"), it.optBoolean("another")) }
+            asking = o.optJSONObject("asking")?.let { Asking(it.optString("peer"), it.optString("name"), it.optString("kind"), it.optString("number"), it.optBoolean("another")) }
             page?.state(text)
             val now = o.optInt("here")
             if ((now > 0) != (here > 0)) watch(now > 0)
