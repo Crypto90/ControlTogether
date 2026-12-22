@@ -257,6 +257,10 @@ export const DEFAULTS = {
   links: false,         // links on the stream
   join: true,           // !join of the viewer queue from every chat; off: from Twitch's alone
   blocked: '',          // the alerts' blocked words
+  voice: false,         // a voice reads them out (ReadAloud)
+  voice_stream: true,   // the viewers hear it too
+  voice_events: false,  // only follows, gifts and subs
+  voice_volume: 80,
 };
 
 /** A message as the stream may show it; null when it may not. */
@@ -271,13 +275,14 @@ export function onStream(m, settings) {
   return Object.assign({}, m, { name: starred(m.name, words), text });
 }
 
-/** What a voice says of a message: never an address, a command or a row of the same signs. */
+/** What a voice says of a message: never an address, a command (a voice has its own, in brackets) or a row of the same signs. */
 export function spoken(m, settings) {
   const seen = onStream(m, Object.assign({}, settings, { links: false, events: true }));
   if (!seen) return '';
-  const text = seen.text.replace(/\*+|…/g, ' ').replace(/([^0-9])\1{3,}/g, '$1$1$1').replace(/\s+/g, ' ').trim();
-  const name = seen.name.replace(/[_*]+/g, ' ').trim();
-  if (m.kind === 'say') return text ? name + ' says: ' + text : '';
+  const said = (t) => t.replace(/[*[\]{}<>|\\`~^…]+/g, ' ').replace(/([^0-9])\1{3,}/g, '$1$1$1').replace(/\s+/g, ' ').trim();
+  const text = said(seen.text);
+  const name = said(seen.name.replace(/_/g, ' '));
+  if (m.kind === 'say') return text ? name + ': ' + text : '';
   return name + ' ' + m.what + (text ? ': ' + text : '');
 }
 
@@ -387,6 +392,55 @@ export class StreamChat {
 
   clear(from) {
     return this.remove({ from });
+  }
+}
+
+/** The voice is never further behind than this: a busy chat is not read to its end. */
+const ALOUD_MAX = 4;
+const ALOUD_OLD_MS = 30000;
+
+/** Which of a chat's messages a voice reads, one after the other: the app says them and asks for the next. */
+export class ReadAloud {
+  constructor(chat) {
+    this.chat = chat;
+    this.waiting = [];
+    this.now = '';
+  }
+
+  /** A new message; true when it is to be read. Never the streamer's own. */
+  came(m, settings) {
+    const s = Object.assign({}, DEFAULTS, settings);
+    if (!s.voice || (s.voice_events && m.kind === 'say') || m.badges.indexOf('broadcaster') >= 0 || !spoken(m, s)) return false;
+    this.waiting.push({ key: m.key, kind: m.kind, at: m.at });
+    // Too many: the oldest plain message goes first, a gift is read if it can be
+    while (this.waiting.length > ALOUD_MAX) {
+      const first = this.waiting.map((w) => w.kind).indexOf('say');
+      this.waiting.splice(first < 0 ? 0 : first, 1);
+    }
+    return true;
+  }
+
+  /** What to say now, '' for nothing: not what was hidden or taken away meanwhile, nor what is long past. */
+  next(settings, now) {
+    const s = Object.assign({}, DEFAULTS, settings);
+    if (!s.voice) this.waiting = [];
+    this.now = '';
+    while (this.waiting.length) {
+      const w = this.waiting.shift();
+      const m = this.chat.find(w.key);
+      const text = m && now - w.at < ALOUD_OLD_MS ? spoken(m, s) : '';
+      if (text) {
+        this.now = w.key;
+        return text;
+      }
+    }
+    return '';
+  }
+
+  /** Whether the one it reads now may still be heard: hidden or deleted, the voice stops in the middle of it. */
+  still(settings) {
+    const m = this.now ? this.chat.find(this.now) : null;
+    return !!m && !!spoken(m, settings);
   }
 }
 

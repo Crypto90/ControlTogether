@@ -191,6 +191,72 @@ C.SettingsPage {
     }
 
     C.SettingsGroup {
+        title: qsTr("Read out loud")
+
+        C.SettingsRow {
+            title: qsTr("Read messages out loud")
+            subtitle: page.values.voice && page.chat.voiceProblem ? page.chat.voiceProblem
+                    : qsTr("In this computer's own voice, one after the other. Commands, links and hidden words are left out, and a busy chat is not read to its end.")
+            keywords: qsTr("voice speech tts read aloud messages speak")
+            switchItem: voice
+            C.Toggle {
+                id: voice
+                Accessible.name: qsTr("Read messages out loud")
+                checked: !!page.values.voice
+                onToggled: page.chat.set("voice", checked)
+            }
+        }
+
+        C.SettingsRow {
+            sub: true
+            visible: voice.checked
+            title: qsTr("Your viewers hear it too")
+            keywords: qsTr("voice speech tts stream viewers")
+            switchItem: voiceStream
+            C.Toggle {
+                id: voiceStream
+                Accessible.name: qsTr("Your viewers hear the voice too")
+                checked: page.values.voice_stream !== false
+                onToggled: page.chat.set("voice_stream", checked)
+            }
+        }
+
+        C.SettingsRow {
+            sub: true
+            visible: voice.checked
+            title: qsTr("Only gifts, subs and follows")
+            subtitle: qsTr("For a busy chat: what viewers write is left to you to read.")
+            keywords: qsTr("voice gifts follows subs only")
+            switchItem: voiceEvents
+            C.Toggle {
+                id: voiceEvents
+                Accessible.name: qsTr("Read only gifts, subs and follows")
+                checked: !!page.values.voice_events
+                onToggled: page.chat.set("voice_events", checked)
+            }
+        }
+
+        C.SettingsRow {
+            sub: true
+            visible: voice.checked
+            title: qsTr("Volume")
+            keywords: qsTr("voice volume loudness")
+            textMinimum: 120
+            C.ValueSlider {
+                Layout.preferredWidth: 230
+                valueWidth: 48
+                Accessible.name: qsTr("Volume of the voice")
+                from: 0
+                to: 100
+                stepSize: 5
+                value: page.values.voice_volume || 0
+                valueText: qsTr("%1 %").arg(Math.round(value))
+                onMoved: page.chat.set("voice_volume", Math.round(value))
+            }
+        }
+    }
+
+    C.SettingsGroup {
         title: qsTr("With your viewers")
 
         C.SettingsRow {

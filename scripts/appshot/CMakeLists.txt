@@ -15,7 +15,7 @@ add_executable(appshot ../intro/filmshot.cpp providers.cpp ../../gui/src/qmlsvgp
 	# the browser sources' list; the pages themselves are drawings (qml/QtWebEngine)
 	../../gui/src/websources.cpp ../../gui/include/websources.h
 	# the viewers' chat, with chat.js as in the app
-	../../gui/src/streamchat.cpp ../../gui/include/streamchat.h ../../gui/src/streamchatjs.qrc)
+	../../gui/src/streamchat.cpp ../../gui/include/streamchat.h ../../gui/src/chatvoice.cpp ../../gui/include/chatvoice.h ../../gui/src/streamchatjs.qrc)
 set_target_properties(appshot PROPERTIES AUTOMOC ON AUTORCC ON)
 # QT_QML_DEBUG: the QML profiler may attach (qmlprofiler, only when asked with -qmljsdebugger; bench.sh PROFILE=)
 target_compile_definitions(appshot PRIVATE FILMSHOT_HOOK QT_QML_DEBUG CHIAKI_HAVE_WEBENGINE)

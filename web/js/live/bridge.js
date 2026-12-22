@@ -89,7 +89,9 @@
 //                                       {id, name, state: "off"|"connecting"|"on", line, writes}
 //                                       -> livechat.html's ctLive.chatNow(it)
 //   {type:'chat-sent', problem}         what was written went out ("") or why not -> ctLive.chatSent(problem)
+//   {type:'voice', text, volume: 0..100, stream: bool}  read out loud, here and (stream) for the viewers; "" leaves off
 //   app -> live.html
+//   voiceDone(problem)                  it was heard to its end, or why this device cannot ("" fine)
 //   chatDo({do: 'watch', on})           livechat.html is there, or gone
 //   chatDo({do: 'big', key})  {do: 'hide', key, on}  {do: 'send', text}  {do: 'test'}   as livechat.html asks with
 //                                       {type:'chat-do', do, ...}: the message as it is

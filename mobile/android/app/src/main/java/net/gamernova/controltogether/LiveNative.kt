@@ -88,6 +88,8 @@ object LiveNative {
      * `shapes` the pictures whose places hear it (as for pcm, or 0), `here` whether this device plays it too. A PAGE_*.
      */
     external fun page(source: String, message: String, gain: Float, shapes: Int, here: Boolean): Int
+    /** The voice that reads the chat (LiveVoice.kt), in pieces at the pace it is heard: `gain`, `shapes` and `here` as for page(). */
+    external fun voice(pcm: ShortArray, frames: Int, channels: Int, rate: Int, gain: Float, shapes: Int, here: Boolean)
     /** What they play on this device now, 48 kHz stereo; false once none has played for a few seconds. */
     external fun pagesHere(pcm: ShortArray, frames: Int): Boolean
     external fun levels(game: Int, voices: Int, mic: Int)

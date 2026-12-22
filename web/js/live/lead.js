@@ -11,7 +11,7 @@ import { LiveAlerts } from './alerts.js';
 import { TwitchElements } from './elements.js';
 import { TwitchClient } from './twitch.js';
 import { ViewerActions } from './actions.js';
-import { DEFAULTS as CHAT, StreamChat, onStream, readTwitch, samples } from './chat.js';
+import { DEFAULTS as CHAT, ReadAloud, StreamChat, onStream, readTwitch, samples } from './chat.js';
 import { roomLogin } from './text.js';
 import { readPlaces } from './places.js';
 import { chosenLook } from './lookpacks.js';
@@ -132,21 +132,55 @@ export function leading(o) {
     if (!watched) return;
     const on = twitch.state === 'logged_in';
     const queue = ((session && session.room) || {}).queue || {};
-    post({ type: 'chat', messages: chat.list('all', 200), counts: chat.counts(), big: chat.big ? chat.big.key : '', link: queue.on && queue.link ? queue.link : '',
+    post({ type: 'chat', voice: values('chat/voice') ? voiceProblem : '', messages: chat.list('all', 200), counts: chat.counts(), big: chat.big ? chat.big.key : '', link: queue.on && queue.link ? queue.link : '',
       platforms: [{ id: 'twitch', name: 'Twitch', state: !on ? 'off' : twitch.events === 'on' ? 'on' : 'connecting', line: on ? twitch.login : '',
         writes: on && twitch.canWrite }] });
   }
   /** A busy chat is drawn ten times a second at most. */
-  const chatChanged = () => { chatTimer = chatTimer || setTimeout(chatShown, 100); };
+  const chatChanged = () => {
+    chatTimer = chatTimer || setTimeout(chatShown, 100);
+    // Hidden, deleted by a moderator or switched off while it is being read
+    if (reading && !(values('chat/voice') && aloud.still(chatSettings()))) {
+      post({ type: 'voice', text: '' });
+      voiceOver();
+    }
+  };
   const chat = new StreamChat({
     changed: chatChanged,
     came: (m) => {
       if (m.from !== 'twitch') elsewhereTill = Date.now() + 600000;
       if (m.kind === 'say' && !m.badges.includes('broadcaster')) alerts.onChatMessage();
+      if (aloud.came(m, chatSettings())) readNext();
     },
     join: (j) => {
       if (j.from === 'twitch' || values('chat/join') !== false) post(Object.assign({ type: 'queue-join' }, j));
     },
+  });
+  // The voice: one text at a time, the app says it and tells when it was heard
+  const aloud = new ReadAloud(chat);
+  let reading = 0;
+  let voiceProblem = '';
+  let pauseTimer = 0;
+  function readNext() {
+    if (reading || pauseTimer) return;
+    const s = chatSettings();
+    const text = aloud.next(s, Date.now());
+    if (!text) return;
+    post({ type: 'voice', text, volume: Number(s.voice_volume) || 0, stream: s.voice_stream !== false });
+    // Whatever becomes of it, the next one gets its turn
+    reading = setTimeout(voiceOver, 90000);
+  }
+  function voiceOver() {
+    clearTimeout(reading);
+    reading = 0;
+    clearTimeout(pauseTimer);
+    pauseTimer = setTimeout(() => { pauseTimer = 0; readNext(); }, 350);
+  }
+  on('voiceDone', (problem) => {
+    if (reading) voiceOver();
+    if (String(problem || '') === voiceProblem) return;
+    voiceProblem = String(problem || '');
+    chatChanged();
   });
   /** The chat beside the game: {do: 'watch', on}, {do: 'hide', key, on}, {do: 'big', key}, {do: 'clear'}, {do: 'test'}, {do: 'send', text}. */
   on('chatDo', (what) => {

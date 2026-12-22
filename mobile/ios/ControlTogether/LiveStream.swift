@@ -613,6 +613,7 @@ final class LiveStream: ObservableObject {
         LiveWebPages.shared.scene(up: false)
         decoder?.stop()
         LiveSound.shared.stop()
+        LiveVoice.shared.stop()
         stage = nil
         applyWants()
         sceneShown = "game"
@@ -798,6 +799,11 @@ final class LiveStream: ObservableObject {
             host?.withLiveHandle { ct_host_queue_join($0, json) }
         case "chat": chatPage?.call("chatNow", liveJson(m))
         case "chat-sent": chatPage?.call("chatSent", liveQuote(m["problem"] as? String ?? ""))
+        // The voice reads a message out loud, or leaves off ("")
+        case "voice":
+            LiveVoice.shared.say(m["text"] as? String ?? "", volume: (m["volume"] as? NSNumber)?.doubleValue ?? 80, stream: m["stream"] as? Bool ?? true) { [weak self] problem in
+                self?.stage?.call("voiceDone", liveQuote(problem))
+            }
         default:
             break
         }

@@ -13,8 +13,10 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <cstdint>
 #include <functional>
 
+class ChatVoice;
 class QNetworkAccessManager;
 class QNetworkReply;
 
@@ -47,6 +49,8 @@ class StreamChat : public QObject
 	Q_PROPERTY(QVariantList platforms READ platforms NOTIFY platformsChanged)
 	/** The chat's window is open (StreamChatWindow.qml). */
 	Q_PROPERTY(bool window READ window WRITE setWindow NOTIFY windowChanged)
+	/** Why the voice cannot read the messages out loud here; empty when it can. */
+	Q_PROPERTY(QString voiceProblem READ voiceProblem NOTIFY voiceProblemChanged)
 	/** Why the last own message did not get out; empty when it did. */
 	Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
 
@@ -66,6 +70,9 @@ class StreamChat : public QObject
 		/** Sends a text into a platform's chat; `done` gets an empty text, or what went wrong. */
 		using Sender = std::function<void(const QString &text, std::function<void(const QString &problem)> done)>;
 
+		/** What the voice says, in pieces as it is heard: 16 bit stereo at `gain`; `streamed`: the viewers hear it too. */
+		using VoiceSink = std::function<void(const int16_t *pcm, size_t frames, int rate, float gain, bool streamed)>;
+
 		explicit StreamChat(Keep keep, QObject *parent = nullptr);
 		~StreamChat() override;
 
@@ -77,6 +84,7 @@ class StreamChat : public QObject
 		QVariantMap big() const;
 		QVariantList platforms() const;
 		QString problem() const { return last_problem; }
+		QString voiceProblem() const;
 		bool window() const { return window_open; }
 		void setWindow(bool open);
 
@@ -106,6 +114,10 @@ class StreamChat : public QObject
 		bool Signs() const { return map.value(QStringLiteral("signs")).toBool(); }
 		/** YouTube's or TikTok's viewers wrote in the last ten minutes: there is a stream, wherever it is made. */
 		bool Elsewhere() const { return elsewhere.isActive(); }
+		/** Where the voice that reads the chat (chatvoice.h) goes; without it nothing is read. */
+		void SetVoiceSink(VoiceSink sink) { voice_sink = std::move(sink); }
+		/** For tests: the voice, to give it another sound than the computer's. */
+		ChatVoice *Voice() { return voice; }
 		/** For tests: where TikNova is looked for first. */
 		void SetTiknovaPort(int first, int count) { first_port = first; port_count = count; }
 
@@ -115,6 +127,7 @@ class StreamChat : public QObject
 		void platformsChanged();
 		void problemChanged();
 		void windowChanged();
+		void voiceProblemChanged();
 		void valuesChanged();
 		void Joined(const StreamChat::Join &join);
 		/** A viewer wrote something (not the streamer): the chat's sound. */
@@ -140,6 +153,10 @@ class StreamChat : public QObject
 		QJSValue parse;
 		QJSValue module;
 		QJSValue chat;
+		/** Which messages the voice reads (chat.js, ReadAloud). */
+		QJSValue aloud;
+		ChatVoice *voice;
+		VoiceSink voice_sink;
 		QString shown_from = QStringLiteral("all");
 		QTimer soon;
 		QTimer elsewhere;

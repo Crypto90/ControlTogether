@@ -2,6 +2,8 @@
 
 #include "streamchat.h"
 
+#include "chatvoice.h"
+
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -9,6 +11,8 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+
+#include <algorithm>
 
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
@@ -28,7 +32,11 @@ double Now()
 /** The settings and what they are when nobody chose; the picture's are chat.js' DEFAULTS. */
 const struct { const char *key; bool unset; } kSwitches[] = {
 	{ "signs", true }, { "events", true }, { "links", false }, { "join", true }, { "tiknova", true },
+	{ "voice", false }, { "voice_stream", true }, { "voice_events", false },
 };
+
+/** How loud the voice is, percent. */
+constexpr int kVoiceVolume = 80;
 
 /** The window's own, as text. */
 const struct { const char *key, *unset; } kTexts[] = { { "size", "0" }, { "window_at", "" } };
@@ -50,6 +58,7 @@ StreamChat::StreamChat(Keep keep, QObject *parent)
 		const QString key = QLatin1String(s.key), unset = QLatin1String(s.unset);
 		map.insert(key, this->keep.read ? this->keep.read(QStringLiteral("chat/") + key, unset).toString() : unset);
 	}
+	map.insert(QStringLiteral("voice_volume"), std::clamp(this->keep.read ? this->keep.read(QStringLiteral("chat/voice_volume"), kVoiceVolume).toInt() : kVoiceVolume, 0, 100));
 	connect(&map, &QQmlPropertyMap::valueChanged, this, &StreamChat::set);
 
 	parse = engine.globalObject().property(QStringLiteral("JSON")).property(QStringLiteral("parse"));
@@ -59,6 +68,16 @@ StreamChat::StreamChat(Keep keep, QObject *parent)
 	chat = module.property(QStringLiteral("StreamChat")).callAsConstructor({ engine.newObject() });
 	if(chat.isError())
 		qCWarning(chiakiGui).noquote() << "Chat:" << chat.toString();
+
+	aloud = module.property(QStringLiteral("ReadAloud")).callAsConstructor({ chat });
+	voice = new ChatVoice([this]() { return Call(aloud, "next", { SettingsJs(), Now() }).toString(); },
+		[this](const int16_t *pcm, size_t frames, int rate) {
+			// The level of the alerts' sounds (LiveAlerts, Gain())
+			const double level = map.value(QStringLiteral("voice_volume")).toInt() / 100.0;
+			if(voice_sink)
+				voice_sink(pcm, frames, rate, static_cast<float>(level * level), map.value(QStringLiteral("voice_stream")).toBool());
+		}, this);
+	connect(voice, &ChatVoice::problemChanged, this, &StreamChat::voiceProblemChanged);
 
 	soon.setSingleShot(true);
 	soon.setInterval(100);
@@ -119,6 +138,8 @@ void StreamChat::Came(const QJSValue &m)
 	const auto text = [&m](const char *key) { return m.property(QLatin1String(key)).toString(); };
 	if(text("from") != QLatin1String("twitch"))
 		elsewhere.start();
+	if(voice_sink && (wanted || window_open) && Call(aloud, "came", { m, SettingsJs() }).toBool())
+		voice->Look();
 	if(text("kind") != QLatin1String("say"))
 		return;
 	const QStringList badges = m.property(QStringLiteral("badges")).toVariant().toStringList();
@@ -131,9 +152,17 @@ void StreamChat::Came(const QJSValue &m)
 		emit Wrote();
 }
 
+QString StreamChat::voiceProblem() const
+{
+	return voice->problem();
+}
+
 void StreamChat::Changed()
 {
 	messages_fresh = false;
+	// Hidden, deleted by a moderator or switched off while it is being read
+	if(voice->Busy() && (!map.value(QStringLiteral("voice")).toBool() || !Call(aloud, "still", { SettingsJs() }).toBool()))
+		voice->Skip();
 	if(!soon.isActive())
 		soon.start();
 }
@@ -239,6 +268,14 @@ void StreamChat::set(const QString &key, const QVariant &value)
 		map.insert(key, text);
 		if(keep.write)
 			keep.write(QStringLiteral("chat/") + key, text);
+		return;
+	}
+	if(key == QLatin1String("voice_volume"))
+	{
+		const int volume = std::clamp(value.toInt(), 0, 100);
+		map.insert(key, volume);
+		if(keep.write)
+			keep.write(QStringLiteral("chat/") + key, volume);
 		return;
 	}
 	bool known = false;

@@ -406,8 +406,8 @@ object LiveWebPages {
 
     @Volatile private var speaking = false
 
-    /** The pages' sound on this device: a player of its own that is there only while one of them plays. */
-    private fun speaker() {
+    /** The pages' sound on this device, and the chat's voice (LiveVoice): a player of its own, there only while one of them plays. */
+    @Synchronized fun speaker() {
         if (speaking) return
         speaking = true
         thread(name = "ct-live-pages-speaker") {

@@ -23,6 +23,7 @@ export function liveDefaults() {
     'sources/list': '',
     // The viewers' chat of every platform (js/live/chat.js, DEFAULTS); its blocked words are the alerts'
     'chat/signs': CHAT.signs, 'chat/events': CHAT.events, 'chat/links': CHAT.links, 'chat/join': CHAT.join, 'chat/size': '0',
+    'chat/voice': CHAT.voice, 'chat/voice_stream': CHAT.voice_stream, 'chat/voice_events': CHAT.voice_events, 'chat/voice_volume': CHAT.voice_volume,
     // Twitch (TwitchClient)
     'twitch/login': '', 'twitch/user_id': '', 'twitch/show_in_rooms': false,
     // Viewer actions (ViewerActions)

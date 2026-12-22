@@ -681,6 +681,7 @@ object LiveStream {
         stage = null
         LiveNative.stopSound()
         LiveSound.stop()
+        LiveVoice.stop()
         applyWants()
         sceneShown = "game"
         sceneChosen = "game"
@@ -837,6 +838,10 @@ object LiveStream {
             }
             "chat" -> chatPage?.call("chatNow", m.toString())
             "chat-sent" -> chatPage?.call("chatSent", JSONObject.quote(m.optString("problem")))
+            // The voice reads a message out loud, or leaves off ("")
+            "voice" -> LiveVoice.say(app, m.optString("text"), m.optDouble("volume", 80.0), m.optBoolean("stream", true)) { problem ->
+                stage?.call("voiceDone", JSONObject.quote(problem))
+            }
         }
     }
 

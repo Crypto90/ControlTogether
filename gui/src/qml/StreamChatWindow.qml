@@ -514,10 +514,10 @@ Window {
         }
 
         Text {
-            visible: win.chat.problem.length > 0
+            visible: text.length > 0
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: win.chat.problem
+            text: win.chat.problem || (win.chat.values.voice ? win.chat.voiceProblem : "")
             font.pixelSize: 13
             font.weight: Font.Bold
             color: "#ffc2d1"

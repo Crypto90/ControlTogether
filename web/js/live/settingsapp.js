@@ -267,7 +267,7 @@ function twitchPage() {
 
 // ------------------------------------------------------------------ Chat (js/live/chatpage.js)
 
-const chatPage = () => makeChatPage({ values, bind, post, openPage, switchOf, badge, twitch,
+const chatPage = () => makeChatPage({ values, bind, post, openPage, switchOf, sliderOf, badge, twitch,
   live: () => ['connecting', 'live', 'reconnecting'].includes(status.state) });
 
 /** "Twitch is not connected", with a way to the Twitch page. */

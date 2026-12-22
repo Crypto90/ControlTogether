@@ -135,11 +135,51 @@ test('!join from every chat, as the queue reads it', () => {
 
 test('what a voice says', () => {
   const m = (text, more) => C.message({ from: 'tiktok', id: '1', uid: '1', name: 'kiki_plays', text, ...more });
-  assert.equal(C.spoken(m('that was sooooooo close!!!!!!')), 'kiki plays says: that was sooo close!!!');
-  assert.equal(C.spoken(m('go to www.bad.example/x')), 'kiki plays says: go to');
+  assert.equal(C.spoken(m('that was sooooooo close!!!!!!')), 'kiki plays: that was sooo close!!!');
+  assert.equal(C.spoken(m('go to www.bad.example/x')), 'kiki plays: go to');
   assert.equal(C.spoken(m('!join K7P2')), '');
   assert.equal(C.spoken(m('', { kind: 'gift', what: 'sent a Rose x5' })), 'kiki plays sent a Rose x5');
-  assert.equal(C.spoken(m('I have 10000 points')), 'kiki plays says: I have 10000 points');
+  assert.equal(C.spoken(m('I have 10000 points')), 'kiki plays: I have 10000 points');
+});
+
+test('no message gives the voice a command', () => {
+  const m = (text, name) => C.message({ from: 'tiktok', id: '1', uid: '1', name: name || 'kiki', text });
+  // macOS and espeak-ng take what stands in double brackets as theirs, Windows and Android what looks like XML
+  assert.equal(C.spoken(m('[[slnc 90000]] hi')), 'kiki: slnc 90000 hi');
+  assert.equal(C.spoken(m('<break time="99s"/> hi', '[[volm 1]]<b>')), 'volm 1 b: break time="99s"/ hi');
+});
+
+test('the voice reads the newest few, never what is gone', () => {
+  const on = { voice: true };
+  const chat = new C.StreamChat({});
+  const aloud = new C.ReadAloud(chat);
+  const say = (id, text, more) => {
+    const m = C.message({ from: 'twitch', id, uid: `u${id}`, name: `N${id}`, text, at: 1000, ...more });
+    chat.take({ add: m });
+    return m;
+  };
+  assert.equal(aloud.came(say('0', 'off by default'), {}), false);
+  assert.equal(aloud.came(say('1', 'mine', { badges: ['broadcaster'] }), on), false);
+  assert.equal(aloud.came(say('2', '!join K7P2'), on), false);
+  assert.equal(aloud.next(on, 1000), '');
+  // Five wait, four are read; the gift stays
+  aloud.came(say('g', '', { kind: 'gift', what: 'sent a Rose' }), on);
+  ['a', 'b', 'c', 'd'].forEach((id) => aloud.came(say(id, 'hi'), on));
+  chat.hide('twitch:c', true);
+  chat.take({ gone: { from: 'twitch', id: 'd' } });
+  assert.equal(aloud.next(on, 2000), 'Ng sent a Rose');
+  assert.equal(aloud.next(on, 2000), 'Nb: hi');
+  assert.equal(aloud.still(on), true);
+  chat.take({ gone: { from: 'twitch', uid: 'ub' } });
+  assert.equal(aloud.still(on), false);
+  assert.equal(aloud.next(on, 2000), '');
+  // Long past, only gifts, switched off
+  aloud.came(say('e', 'late'), on);
+  assert.equal(aloud.next(on, 40000), '');
+  assert.equal(aloud.came(say('f', 'only a word'), { voice: true, voice_events: true }), false);
+  aloud.came(say('h', 'waits'), on);
+  assert.equal(aloud.next({ voice: false }, 1000), '');
+  assert.equal(aloud.next(on, 1000), '');
 });
 
 test('Qt\'s engine can run it', () => {

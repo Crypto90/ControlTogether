@@ -49,6 +49,9 @@ set(SOURCE_FILES
 	src/streamchatjs.qrc
 	include/streamchat.h
 	src/streamchat.cpp
+	include/chatvoice.h
+	src/chatvoice.cpp
+	include/outsideenvironment.h
 	include/overlayserver.h
 	src/overlayserver.cpp
 	include/controllermanager.h
@@ -682,7 +685,8 @@ if(COPLAY_ENABLE_TESTS)
 	target_link_libraries(uprightpicture-test PkgConfig::LIBPLACEBO)
 	set_target_properties(uprightpicture-test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 	# The merged chat (test/streamchat.cpp): the phones' chat.js in Qt's engine, and TikNova's feed from a server of its own
-	add_executable(streamchat-test "${CMAKE_SOURCE_DIR}/test/streamchat.cpp" include/streamchat.h src/streamchat.cpp src/streamchatjs.qrc)
+	add_executable(streamchat-test "${CMAKE_SOURCE_DIR}/test/streamchat.cpp" include/streamchat.h src/streamchat.cpp
+		include/chatvoice.h src/chatvoice.cpp src/streamchatjs.qrc)
 	target_include_directories(streamchat-test PRIVATE include)
 	target_link_libraries(streamchat-test Qt::Core Qt::Network Qt::Qml)
 	set_target_properties(streamchat-test PROPERTIES AUTOMOC ON AUTORCC ON)

@@ -7,7 +7,7 @@ import { group, pill, row } from '../setparts.js';
 
 /**
  * @param {{values: function(string): any, bind: function(function(): void): void, post: function(object): void, openPage: function(string): void,
- *   switchOf: function, badge: function, twitch: object, live: function(): boolean}} o the settings page's own (settingsapp.js)
+ *   switchOf: function, sliderOf: function, badge: function, twitch: object, live: function(): boolean}} o the settings page's own (settingsapp.js)
  */
 export function chatPage(o) {
   const { bind, post, openPage, switchOf, twitch } = o;
@@ -31,6 +31,16 @@ export function chatPage(o) {
   const open = pill('primary', 'Open the chat', 'chat', () => post({ type: 'chat-open' }));
   bind(() => { open.disabled = !o.live(); });
 
+  // Read out loud: the rest of it only while it is on
+  const more = [
+    row({ sub: true, title: 'Your viewers hear it too', switch: switchOf('chat/voice_stream', 'Your viewers hear the voice too') }),
+    row({ sub: true, title: 'Only gifts, subs and follows', subtitle: 'For a busy chat: what viewers write is left to you to read.',
+      switch: switchOf('chat/voice_events', 'Read only gifts, subs and follows') }),
+    row({ sub: true, title: 'Volume', controls: [o.sliderOf('chat/voice_volume', 'Volume of the voice',
+      { min: 0, max: 100, step: 5, format: (v) => `${Math.round(v)} %` })] }),
+  ];
+  bind(() => { more.forEach((r) => { r.hidden = !o.values('chat/voice'); }); });
+
   return {
     title: 'Chat',
     text: 'Everything your viewers write, from all places you stream to, in one chat. Each message carries the sign of its platform.',
@@ -48,6 +58,11 @@ export function chatPage(o) {
           switch: switchOf('chat/links', 'Show links on the stream') }),
         row({ title: 'Hidden words', subtitle: 'The same list as for the alerts: a message with one of them stays off the stream.',
           controls: [pill('ghost', 'Alerts', '', () => openPage('alerts'))] }),
+      ]),
+      group('Read out loud', [
+        row({ title: 'Read messages out loud', subtitle: 'In this device\'s own voice, one after the other. Commands, links and hidden words are left out, and a busy chat is not read to its end.',
+          switch: switchOf('chat/voice', 'Read messages out loud') }),
+        ...more,
       ]),
       group('With your viewers', [
         row({ title: '!join from every chat', subtitle: 'Viewers get in line for your viewer queue from TikTok\'s and YouTube\'s chat as well. Twitch\'s always counts.',

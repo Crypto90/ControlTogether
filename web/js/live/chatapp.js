@@ -34,8 +34,14 @@ on('settings', (all) => {
   settings.load(all);
   if (!win) make();
 });
+let voiceProblem = '';
 on('chatNow', (now) => {
   waiting = now;
+  // This device cannot read out loud
+  if (win && (now.voice || '') !== voiceProblem) {
+    voiceProblem = now.voice || '';
+    win.setProblem(voiceProblem);
+  }
   if (win) win.show(now);
 });
 on('chatSent', (problem) => {

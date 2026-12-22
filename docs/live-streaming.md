@@ -120,6 +120,11 @@ held upright). One platform or all; the last gift stays on top. Choose a message
 few seconds, to **hide** it there, to send that viewer **the viewer queue's link**, or to copy it; the field below
 writes to Twitch. *Try it with test messages* fills it without a single viewer.
 
+**Read out loud** (off until you want it): the device's own voice reads the messages, one after the other, for you and, if
+you like, for your viewers; or only the gifts, subs and follows. Commands, links and hidden words are never read, a
+message you hide or a moderator deletes stops in the middle, and in a busy chat only the newest few are read. Which voice
+it is, the system's own settings say; on Linux it is espeak-ng, which many systems have.
+
 `!join` and the code of the [viewer queue](viewer-queue.md) count in every one of these chats.
 
 ## What goes into the stream
@@ -245,7 +250,10 @@ all is given up after three tries, with the reason in the stream menu.
   them may show on the stream, `!join`, the message shown big, the test messages. The apps for computers run it in a
   `QJSEngine` (`gui/src/streamchat.cpp`, `gui/src/streamchatjs.qrc`), so it may use nothing of a browser and no newer
   JavaScript than Qt's (`test/web/streamchat.test.mjs` and `test/streamchat.cpp` watch over both).
-  `gui/src/qml/StreamChatWindow.qml` is the window, `gui/src/qml/scenes/ChatLines.qml` the upright picture's lines.
+  `gui/src/chatvoice.cpp` is the voice: macOS' `say`, Windows' SAPI or espeak-ng make a message into sound, which goes
+  into the stream's mix and to this computer in pieces, as a browser source's does. (Siri's voices give their sound to
+  nobody; a Mac set to one is read to by another voice of its language.) `streamchat-test --say <text> <file.wav>` lets
+  you hear it. `gui/src/qml/StreamChatWindow.qml` is the window, `gui/src/qml/scenes/ChatLines.qml` the upright picture's lines.
 - `gui/src/voicechat.cpp`: the voices as heard, without whoever asked to be left out,
   and the own microphone, handed to the engine.
 
@@ -299,7 +307,8 @@ console or game computer, and while hosting, with the desktop's settings, words 
 - **The merged chat** (as "One chat for every platform" above) is read by the stream's page, while live, with the same
   `web/js/live/chat.js`. `web/livechat.html` shows it beside the game (`web/js/live/chatwindow.js` draws it): the app
   carries it from one page to the other. `!join` and whether a chat is read go to the core (`ct_host_queue_join()`,
-  `ct_session_queue_join()`, and `…_queue_chat()`). Not there: TikTok through TikNova, which answers only on its own
+  `ct_session_queue_join()`, and `…_queue_chat()`). The voice is the system's (`LiveVoice.kt`, `LiveVoice.swift`), its
+  sound goes through `ct_live_voice()`. Not there: TikTok through TikNova, which answers only on its own
   computer.
 - **The core** (`mobile/core/include/ctlive.h`, `src/ctlive.cpp`, `src/ctlive_rtmp.cpp`): the
   stream's sound mix on a steady clock and the sender (FLV over RTMP or RTMPS with OpenSSL, the

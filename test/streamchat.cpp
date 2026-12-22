@@ -4,10 +4,12 @@
 // feed from a server here that answers as TikNova does, what the picture gets, !join from both. What chat.js itself
 // decides is tested in test/web/streamchat.test.mjs.
 
+#include "chatvoice.h"
 #include "streamchat.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLoggingCategory>
@@ -15,7 +17,9 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 
 Q_LOGGING_CATEGORY(chiakiGui, "chiaki.gui", QtInfoMsg);
 
@@ -83,9 +87,52 @@ static QJsonObject Written(const char *id, const char *who, const char *text)
 		{ "badges", QJsonArray{ QJsonObject{ { "set_id", "subscriber" } } } } };
 }
 
+/** `--say <text> <file.wav>`: this computer's own voice, to be listened to. */
+static int Say(const QString &text, const QString &path)
+{
+	const std::atomic<bool> cancel{ false };
+	ChatVoice::Speech made;
+	QString problem;
+	QElapsedTimer timer;
+	timer.start();
+	if(!ChatVoice::System(text, cancel, &made, &problem))
+	{
+		std::printf("no voice: %s\n", qPrintable(problem));
+		return 1;
+	}
+	int64_t loudest = 0;
+	for(const int16_t v : made.pcm)
+		loudest = std::max<int64_t>(loudest, std::abs(static_cast<int>(v)));
+	std::printf("%.2f s at %d Hz, loudest %d of 32767, made in %d ms\n", static_cast<double>(made.pcm.size()) / 2 / made.rate, made.rate,
+		static_cast<int>(loudest), static_cast<int>(timer.elapsed()));
+	QFile file(path);
+	if(!file.open(QIODevice::WriteOnly))
+		return 1;
+	const uint32_t bytes = static_cast<uint32_t>(made.pcm.size() * 2), rate = static_cast<uint32_t>(made.rate);
+	struct { char riff[4]; uint32_t size; char wave[8]; uint32_t sixteen; uint16_t pcm, channels; uint32_t rate, second; uint16_t block, bits; char data[4]; uint32_t length; } head;
+	std::memcpy(head.riff, "RIFF", 4);
+	std::memcpy(head.wave, "WAVEfmt ", 8);
+	std::memcpy(head.data, "data", 4);
+	head.size = bytes + 36;
+	head.sixteen = 16;
+	head.pcm = 1;
+	head.channels = 2;
+	head.rate = rate;
+	head.second = rate * 4;
+	head.block = 4;
+	head.bits = 16;
+	head.length = bytes;
+	static_assert(sizeof(head) == 44);
+	file.write(reinterpret_cast<const char *>(&head), sizeof(head));
+	file.write(reinterpret_cast<const char *>(made.pcm.data()), bytes);
+	return loudest > 1000 ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
 	QCoreApplication app(argc, argv);
+	if(argc == 4 && std::strcmp(argv[1], "--say") == 0)
+		return Say(QString::fromUtf8(argv[2]), QString::fromUtf8(argv[3]));
 	QVariantMap kept;
 	StreamChat::Keep keep{ [&kept](const QString &key, const QVariant &unset) { return kept.value(key, unset); },
 		[&kept](const QString &key, const QVariant &value) { kept.insert(key, value); } };
@@ -172,6 +219,79 @@ int main(int argc, char **argv)
 	CHECK(chat.messages().isEmpty());
 	chat.test();
 	CHECK(WaitFor([&]() { return chat.counts().value("all").toInt() == 6; }, 9000));
+
+	std::printf("read out loud\n");
+	{
+		QVariantMap mine;
+		StreamChat read({ [&mine](const QString &key, const QVariant &unset) { return mine.value(key, unset); },
+			[&mine](const QString &key, const QVariant &value) { mine.insert(key, value); } });
+		read.set("tiknova", false);
+		size_t frames = 0;
+		float gain = 0;
+		bool streamed = false;
+		QStringList said;
+		int makes_ms = 0;
+		read.SetVoiceSink([&](const int16_t *pcm, size_t n, int rate, float level, bool stream) {
+			CHECK(rate == 16000 && n > 0 && pcm[0] == 1000);
+			frames += n;
+			gain = level;
+			streamed = stream;
+		});
+		read.Voice()->SetMaker([&](const QString &text, const std::atomic<bool> &cancel, ChatVoice::Speech *out, QString *problem) {
+			QMetaObject::invokeMethod(&read, [&said, text]() { said << text; }, Qt::QueuedConnection);
+			for(int i = 0; i < makes_ms && !cancel; i++)
+				QThread::msleep(1);
+			if(text.contains("nothing"))
+			{
+				*problem = "no voice";
+				return false;
+			}
+			out->rate = 16000;
+			out->pcm.assign(16000 / 5 * 2, 1000);
+			return true;
+		});
+		read.OnTwitchEvent("channel.chat.message", Written("v1", "77", "before it was on"));
+		read.set("voice", true);
+		read.OnTwitchEvent("channel.chat.message", Written("v2", "77", "nobody streams"));
+		CHECK(!WaitFor([&]() { return !said.isEmpty(); }, 100));
+		read.SetWanted(true);
+		read.OnTwitchEvent("channel.chat.message", Written("v3", "77", "one"));
+		read.OnTwitchEvent("channel.chat.message", Written("v4", "77", "two"));
+		CHECK(WaitFor([&]() { return frames == 6400; }, 3000));
+		CHECK(said == QStringList({ "Luna: one", "Luna: two" }));
+		CHECK(std::fabs(gain - 0.64f) < 0.001f && streamed);
+		// At the pace it is heard, not at once; deleted in the middle, it stops there
+		read.set("voice_stream", false);
+		read.set("voice_volume", 50);
+		CHECK(mine.value("chat/voice_volume").toInt() == 50 && mine.value("chat/voice").toBool());
+		CHECK(WaitFor([&]() { return !read.Voice()->Busy(); }, 1000));
+		frames = 0;
+		read.OnTwitchEvent("channel.chat.message", Written("v5", "77", "three"));
+		CHECK(WaitFor([&]() { return frames > 0; }, 3000) && frames < 3200 && !streamed && std::fabs(gain - 0.25f) < 0.001f);
+		read.hide("twitch:v5", true);
+		CHECK(!read.Voice()->Busy());
+		const size_t then = frames;
+		CHECK(!WaitFor([&]() { return frames != then; }, 300));
+		// Switched off while it is still being made
+		makes_ms = 300;
+		read.OnTwitchEvent("channel.chat.message", Written("v6", "77", "four"));
+		CHECK(WaitFor([&]() { return said.size() == 4; }, 3000));
+		read.set("voice", false);
+		CHECK(!WaitFor([&]() { return frames != then; }, 500));
+		makes_ms = 0;
+		read.set("voice", true);
+		read.OnTwitchEvent("channel.chat.message", Written("v7", "77", "nothing"));
+		CHECK(WaitFor([&]() { return read.voiceProblem() == "no voice"; }, 3000));
+		read.OnTwitchEvent("channel.chat.message", Written("v8", "77", "again"));
+		CHECK(WaitFor([&]() { return read.voiceProblem().isEmpty() && frames != then; }, 3000));
+	}
+	// A WAV that was written as the voice spoke: its length is not known in it
+	{
+		QByteArray wav("RIFF\xff\xff\xff\x7fWAVEfmt \x10\0\0\0\1\0\1\0\x22\x56\0\0\x44\xac\0\0\2\0\x10\0data\xff\xff\xff\x7f\1\0\2\0\3", 49);
+		ChatVoice::Speech speech;
+		CHECK(ChatVoice::ReadWav(wav, &speech) && speech.rate == 22050 && speech.pcm == std::vector<int16_t>({ 1, 1, 2, 2 }));
+		CHECK(!ChatVoice::ReadWav(wav.left(40), &speech) && !ChatVoice::ReadWav("RIFF", &speech) && !ChatVoice::ReadWav(QByteArray(60, 'x'), &speech));
+	}
 
 	std::printf("%d checks, %d failed\n", checks, failed);
 	return failed ? 1 : 0;

@@ -612,6 +612,18 @@ JNIEXPORT jint JNICALL LFN(page)(JNIEnv *env, jobject, jstring source, jstring m
 	return ct_live_page(Str(env, source).c_str(), text.data(), text.size(), gain, static_cast<unsigned>(shapes), here ? 1 : 0);
 }
 
+/** The voice that reads the chat (ctlive.h ct_live_voice). */
+JNIEXPORT void JNICALL LFN(voice)(JNIEnv *env, jobject, jshortArray pcm, jint frames, jint channels, jint rate, jfloat gain, jint shapes, jboolean here)
+{
+	if(!pcm || frames <= 0 || channels <= 0 || static_cast<jlong>(frames) * channels > env->GetArrayLength(pcm))
+		return;
+	jshort *p = env->GetShortArrayElements(pcm, nullptr);
+	if(!p)
+		return;
+	ct_live_voice(reinterpret_cast<const int16_t *>(p), static_cast<size_t>(frames), channels, rate, gain, static_cast<unsigned>(shapes), here ? 1 : 0);
+	env->ReleaseShortArrayElements(pcm, p, JNI_ABORT);
+}
+
 /** What they play on this device now: `frames` of 48 kHz stereo, always all of them. False once none has played for a few seconds. */
 JNIEXPORT jboolean JNICALL LFN(pagesHere)(JNIEnv *env, jobject, jshortArray pcm, jint frames)
 {

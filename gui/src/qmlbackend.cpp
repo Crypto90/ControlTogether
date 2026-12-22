@@ -625,6 +625,11 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
         [settings = settings](const QString &key, const QVariant &value) { settings->SetValue(key, value); } }, this);
     connect(twitch, &TwitchClient::Event, stream_chat, &StreamChat::OnTwitchEvent);
     twitch_elements->SetChat(stream_chat);
+    stream_chat->SetVoiceSink([this, settings = settings](const int16_t *pcm, size_t frames, int rate, float gain, bool streamed) {
+        if (streamed)
+            live::Engine::Get().PushPage("chat-voice", pcm, frames, rate, gain, live::kEveryShape);
+        page_sounds->Play("chat-voice", pcm, frames, rate, gain, settings->GetAudioOutDevice());
+    });
     connect(stream_chat, &StreamChat::Wrote, live_alerts, &LiveAlerts::OnStreamChat);
     connect(stream_chat, &StreamChat::Joined, this, [this](const StreamChat::Join &j) {
         if (!session)
