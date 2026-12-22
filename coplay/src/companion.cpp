@@ -1,0 +1,458 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#include "coplay/companion.h"
+
+#include <algorithm>
+#include <chrono>
+
+#include "coplay/invite.h"
+#include "coplay/protocol.h"
+
+namespace coplay {
+
+namespace {
+
+constexpr uint8_t kFirst = 1;
+constexpr uint8_t kLast = 2;
+constexpr size_t kPiece = 1100; // of the text in one message of the channel
+constexpr size_t kMaxSeen = 64;
+constexpr uint64_t kIdleMs = 10000; // connected, and no word of who it is
+
+std::string RandomText(size_t bytes)
+{
+	std::vector<uint8_t> raw(bytes);
+	if(!RandomBytes(raw.data(), raw.size()))
+		return std::string();
+	return Base64UrlEncode(raw.data(), raw.size());
+}
+
+/** Takes as long for a wrong text as for a right one. */
+bool SameText(const std::string &a, const std::string &b)
+{
+	if(a.empty() || a.size() != b.size())
+		return false;
+	unsigned char differ = 0;
+	for(size_t i = 0; i < a.size(); i++)
+		differ |= static_cast<unsigned char>(a[i] ^ b[i]);
+	return differ == 0;
+}
+
+std::vector<std::string> Lines(const std::string &text)
+{
+	std::vector<std::string> out;
+	size_t from = 0;
+	while(out.size() < 8)
+	{
+		const size_t end = text.find('\n', from);
+		out.push_back(text.substr(from, end == std::string::npos ? std::string::npos : end - from));
+		if(end == std::string::npos)
+			break;
+		from = end + 1;
+	}
+	return out;
+}
+
+const char *RightsText(CompanionRights rights)
+{
+	switch(rights)
+	{
+		case CompanionRights::Everything:
+			return "everything";
+		case CompanionRights::Stream:
+			return "stream";
+		case CompanionRights::Look:
+			break;
+	}
+	return "look";
+}
+
+} // namespace
+
+Companion::Companion(const CompanionConfig &config, const CompanionCallbacks &callbacks)
+	: config(config), callbacks(callbacks), devices(config.devices)
+{
+	WebGateway::Callbacks wc;
+	wc.on_open = [this](uint64_t peer) { // it says hello first
+		std::lock_guard<std::mutex> lock(mutex);
+		peers[peer].since = Now();
+	};
+	wc.on_message = [this](uint64_t peer, const uint8_t *data, size_t size) { OnMessage(peer, data, size); };
+	wc.on_closed = [this](uint64_t peer) { OnClosed(peer); };
+	wc.on_answers_changed = [this]() { OnAnswers(); };
+	wc.on_log = [this](const std::string &text) {
+		if(this->callbacks.on_log)
+			this->callbacks.on_log(text);
+	};
+	web = config.web_factory ? config.web_factory(config.web, wc) : CreateWebGateway(config.web, wc);
+	if(!web || !config.meet.Enabled())
+		return;
+	// The room is no session: the day's counts leave out one that goes on (MeetTally::again)
+	MeetConfig meet = config.meet;
+	meet.continues = true;
+	auto w = std::make_unique<MeetWorker>(meet, config.secret, MeetRole::Host, nullptr,
+		[this](const std::vector<std::string> &texts) { OnNotes(texts); });
+	MeetNote note;
+	note.role = MeetRole::Host;
+	RandomBytes(reinterpret_cast<uint8_t *>(&note.peer_id), sizeof(note.peer_id));
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		worker = std::move(w);
+	}
+	worker->SetNote(note); // from here on it asks: the first notes find everything in place
+}
+
+Companion::~Companion()
+{
+	if(worker)
+		worker->Stop();
+	web.reset(); // its thread has ended: nobody calls OnAnswers() any more
+	worker.reset();
+}
+
+uint64_t Companion::Now() const
+{
+	if(config.now_ms)
+		return config.now_ms();
+	return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+std::string Companion::NewCode()
+{
+	std::string fresh = RandomText(9);
+	std::lock_guard<std::mutex> lock(mutex);
+	code = fresh;
+	code_until = Now() + kCompanionCodeMs;
+	return code;
+}
+
+void Companion::EndCode()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	code.clear();
+}
+
+std::string Companion::Link(const std::string &page_url, const std::string &pairing, const std::string &meet) const
+{
+	std::string link = page_url;
+	if(link.empty() || link.back() != '/')
+		link += '/';
+	link += "companion/#" + SecretToString(config.secret) + "?p=" + pairing;
+	return meet.empty() ? link : link + "&meet=" + meet;
+}
+
+void Companion::OnNotes(const std::vector<std::string> &texts)
+{
+	for(const std::string &text : texts)
+	{
+		WebOffer offer;
+		if(!OpenWebOffer(config.secret, text, offer))
+			continue;
+		{
+			// A note stays at the meeting point for half a minute and is seen again and again
+			std::lock_guard<std::mutex> lock(mutex);
+			if(std::find(seen.begin(), seen.end(), offer.peer_id) != seen.end())
+				continue;
+			seen.push_back(offer.peer_id);
+			if(seen.size() > kMaxSeen)
+				seen.erase(seen.begin());
+		}
+		Sweep();
+		web->Offer(offer);
+	}
+}
+
+void Companion::Sweep()
+{
+	std::vector<uint64_t> out;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		for(auto it = peers.begin(); it != peers.end();)
+		{
+			const bool idle = it->second.stage == Peer::Stage::New || it->second.stage == Peer::Stage::Refused;
+			if(!idle || Now() < it->second.since + kIdleMs)
+			{
+				++it;
+				continue;
+			}
+			out.push_back(it->first);
+			it = peers.erase(it);
+		}
+	}
+	for(uint64_t peer : out)
+		web->Close(peer);
+}
+
+void Companion::OnAnswers()
+{
+	if(!worker)
+		return;
+	WebAnswers answers = web->Answers();
+	std::string text;
+	while(!answers.answers.empty() && !SealWebAnswers(config.secret, answers, text))
+		answers.answers.pop_back();
+	if(answers.answers.empty())
+		text.clear();
+	worker->SetExtraNote(text);
+}
+
+void Companion::OnMessage(uint64_t peer, const uint8_t *data, size_t size)
+{
+	if(size < 1)
+		return;
+	std::string whole;
+	bool too_long = false;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = peers.find(peer);
+		if(it == peers.end() || it->second.stage == Peer::Stage::Refused)
+			return;
+		Peer &p = it->second;
+		if(data[0] & kFirst)
+		{
+			p.in.clear();
+			p.in_message = true;
+		}
+		if(!p.in_message)
+			return;
+		// Who is not in yet has nothing long to say
+		too_long = p.in.size() + size - 1 > (p.stage == Peer::Stage::In ? kCompanionMaxIn : 1024);
+		if(!too_long)
+		{
+			p.in.append(reinterpret_cast<const char *>(data + 1), size - 1);
+			if(!(data[0] & kLast))
+				return;
+			whole.swap(p.in);
+			p.in_message = false;
+		}
+	}
+	if(too_long)
+	{
+		web->Close(peer);
+		OnClosed(peer);
+		return;
+	}
+	OnText(peer, whole);
+}
+
+void Companion::OnText(uint64_t peer, const std::string &text)
+{
+	Peer::Stage stage;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = peers.find(peer);
+		if(it == peers.end())
+			return;
+		stage = it->second.stage;
+	}
+	if(stage == Peer::Stage::New)
+		OnHello(peer, text);
+	else if(stage == Peer::Stage::In && callbacks.on_message)
+		callbacks.on_message(peer, text);
+}
+
+void Companion::OnHello(uint64_t peer, const std::string &text)
+{
+	const std::vector<std::string> lines = Lines(text);
+	if(lines.size() < 6 || lines[0] != "hello" || lines[1] != std::to_string(kCompanionVersion))
+		return Refuse(peer, "version");
+	const std::string name = TruncateUtf8(CleanInviteName(lines[4]), kCompanionMaxName);
+	const std::string kind = lines[5] == "phone" || lines[5] == "tablet" ? lines[5] : "computer";
+	if(lines[2] == "token")
+	{
+		CompanionDevice device;
+		size_t in = 0;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			for(const CompanionDevice &d : devices)
+			{
+				if(SameText(d.token, lines[3]))
+					device = d;
+			}
+			for(const auto &entry : peers)
+				in += entry.second.stage == Peer::Stage::In ? 1 : 0;
+		}
+		if(device.id.empty())
+			return Refuse(peer, "token");
+		if(in >= kCompanionMaxConnected)
+			return Refuse(peer, "full");
+		return LetIn(peer, device);
+	}
+	bool right;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		right = !code.empty() && Now() < code_until && SameText(code, lines[3]);
+		if(right)
+		{
+			code.clear(); // once
+			Peer &p = peers[peer];
+			p.stage = Peer::Stage::Asking;
+			p.name = name;
+			p.kind = kind;
+		}
+	}
+	if(!right)
+		return Refuse(peer, "code");
+	SendPieces(peer, "wait");
+	if(callbacks.on_ask)
+		callbacks.on_ask(peer, name, kind);
+}
+
+void Companion::Refuse(uint64_t peer, const char *why)
+{
+	SendPieces(peer, std::string("no\n") + why);
+	std::lock_guard<std::mutex> lock(mutex);
+	Peer &p = peers[peer];
+	p = Peer();
+	p.stage = Peer::Stage::Refused; // the page closes, or Sweep() does
+	p.since = Now();
+}
+
+void Companion::LetIn(uint64_t peer, const CompanionDevice &device)
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = peers.find(peer);
+		if(it == peers.end())
+			return; // gone in the meantime
+		it->second.stage = Peer::Stage::In;
+		it->second.id = device.id;
+	}
+	SendPieces(peer, "ok\n" + device.id + "\n" + device.token + "\n" + RightsText(device.rights));
+	if(callbacks.on_open)
+		callbacks.on_open(peer, device);
+}
+
+void Companion::Allow(uint64_t peer, CompanionRights rights)
+{
+	CompanionDevice device;
+	device.id = RandomText(6);
+	device.token = RandomText(24);
+	device.rights = rights;
+	if(device.id.empty() || device.token.empty())
+		return Deny(peer);
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = peers.find(peer);
+		if(it == peers.end() || it->second.stage != Peer::Stage::Asking)
+			return;
+		device.name = it->second.name;
+		device.kind = it->second.kind;
+		devices.push_back(device);
+	}
+	if(callbacks.on_devices)
+		callbacks.on_devices();
+	LetIn(peer, device);
+}
+
+void Companion::Deny(uint64_t peer)
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = peers.find(peer);
+		if(it == peers.end() || it->second.stage != Peer::Stage::Asking)
+			return;
+	}
+	Refuse(peer, "denied");
+}
+
+bool Companion::Send(uint64_t peer, const std::string &text)
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = peers.find(peer);
+		if(it == peers.end() || it->second.stage != Peer::Stage::In)
+			return false;
+	}
+	return text.size() <= kCompanionMaxOut && SendPieces(peer, text);
+}
+
+bool Companion::SendPieces(uint64_t peer, const std::string &text)
+{
+	if(!web)
+		return false;
+	std::vector<uint8_t> piece;
+	size_t from = 0;
+	do
+	{
+		const size_t n = std::min(kPiece, text.size() - from);
+		piece.assign(1, static_cast<uint8_t>((from == 0 ? kFirst : 0) | (from + n == text.size() ? kLast : 0)));
+		piece.insert(piece.end(), text.begin() + static_cast<std::ptrdiff_t>(from), text.begin() + static_cast<std::ptrdiff_t>(from + n));
+		if(!web->Send(peer, piece.data(), piece.size()))
+			return false;
+		from += n;
+	} while(from < text.size());
+	return true;
+}
+
+size_t Companion::Waiting(uint64_t peer)
+{
+	return web ? web->Buffered(peer) : 0;
+}
+
+void Companion::OnClosed(uint64_t peer)
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = peers.find(peer);
+		if(it == peers.end())
+			return;
+		const bool known = it->second.stage == Peer::Stage::Asking || it->second.stage == Peer::Stage::In;
+		peers.erase(it);
+		if(!known)
+			return;
+	}
+	if(callbacks.on_closed)
+		callbacks.on_closed(peer);
+}
+
+std::vector<CompanionDevice> Companion::Devices()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return devices;
+}
+
+void Companion::SetRights(const std::string &id, CompanionRights rights)
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = std::find_if(devices.begin(), devices.end(), [&](const CompanionDevice &d) { return d.id == id; });
+		if(it == devices.end() || it->rights == rights)
+			return;
+		it->rights = rights;
+	}
+	if(callbacks.on_devices)
+		callbacks.on_devices();
+}
+
+void Companion::Forget(const std::string &id)
+{
+	std::vector<uint64_t> out;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = std::find_if(devices.begin(), devices.end(), [&](const CompanionDevice &d) { return d.id == id; });
+		if(it == devices.end())
+			return;
+		devices.erase(it);
+		for(const auto &entry : peers)
+		{
+			if(entry.second.stage == Peer::Stage::In && entry.second.id == id)
+				out.push_back(entry.first);
+		}
+	}
+	for(uint64_t peer : out)
+	{
+		SendPieces(peer, "no\ntoken");
+		web->Close(peer);
+		OnClosed(peer);
+	}
+	if(callbacks.on_devices)
+		callbacks.on_devices();
+}
+
+MeetState Companion::State()
+{
+	return worker ? worker->State() : MeetState::Off;
+}
+
+} // namespace coplay

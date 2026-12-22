@@ -33,6 +33,7 @@
 #include <coplay/ownership.h>
 #include <coplay/video.h>
 #include <coplay/web.h>
+#include <coplay/companion.h>
 #include <coplay/viewerqueue.h>
 
 #include <algorithm>
@@ -9447,6 +9448,223 @@ struct WebTestHost
 
 	size_t Count(uint64_t peer, PacketType type) { return Sent(peer, type).size(); }
 };
+
+/** The companion's side of the app with a stand-in gateway and meeting point; the test is the page. */
+struct TestCompanion
+{
+	FakeMeetingPoint point;
+	std::shared_ptr<FakeGateway::Shared> web = std::make_shared<FakeGateway::Shared>();
+	std::atomic<uint64_t> now{1000};
+	std::mutex mutex;
+	std::vector<std::string> said; // what the app was told, in order
+	CompanionConfig config;
+	std::unique_ptr<Companion> c;
+
+	explicit TestCompanion(std::vector<CompanionDevice> devices = {})
+	{
+		config.secret = GenerateSecret();
+		config.meet = TestMeet(point, {});
+		config.devices = std::move(devices);
+		config.now_ms = [this] { return now.load(); };
+		config.web_factory = [this](const WebConfig &, const WebGateway::Callbacks &cb) {
+			web->callbacks = cb;
+			return std::unique_ptr<WebGateway>(new FakeGateway(web));
+		};
+		CompanionCallbacks cb;
+		cb.on_ask = [this](uint64_t peer, const std::string &name, const std::string &kind) { Note("ask " + std::to_string(peer) + " " + name + " " + kind); };
+		cb.on_open = [this](uint64_t peer, const CompanionDevice &d) { Note("open " + std::to_string(peer) + " " + d.name); };
+		cb.on_message = [this](uint64_t peer, const std::string &text) { Note("text " + std::to_string(peer) + " " + std::to_string(text.size()) + " " + text.substr(0, 20)); };
+		cb.on_closed = [this](uint64_t peer) { Note("closed " + std::to_string(peer)); };
+		cb.on_devices = [this] { Note("devices " + std::to_string(c->Devices().size())); };
+		c = std::make_unique<Companion>(config, cb);
+	}
+
+	void Note(const std::string &text)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		said.push_back(text);
+	}
+	std::vector<std::string> Said()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return std::exchange(said, {});
+	}
+	void Open(uint64_t peer) { web->callbacks.on_open(peer); }
+	void Say(uint64_t peer, const std::string &text, size_t piece = 1000)
+	{
+		for(size_t from = 0; from == 0 || from < text.size(); from += piece)
+		{
+			const std::string part = text.substr(from, piece);
+			std::vector<uint8_t> data(1, static_cast<uint8_t>((from == 0 ? 1 : 0) | (from + piece >= text.size() ? 2 : 0)));
+			data.insert(data.end(), part.begin(), part.end());
+			web->callbacks.on_message(peer, data.data(), data.size());
+		}
+	}
+	void Hello(uint64_t peer, const std::string &how, const std::string &with, const std::string &name = "Tablet")
+	{
+		Open(peer);
+		Say(peer, "hello\n1\n" + how + "\n" + with + "\n" + name + "\ntablet");
+	}
+	/** The messages this page got since the last call. */
+	std::vector<std::string> Got(uint64_t peer)
+	{
+		std::vector<std::string> out;
+		std::lock_guard<std::mutex> lock(web->mutex);
+		for(const auto &piece : web->sent[peer])
+		{
+			if(piece[0] & 1)
+				out.emplace_back();
+			CHECK(!out.empty() && piece.size() <= 1200);
+			out.back().append(piece.begin() + 1, piece.end());
+		}
+		web->sent[peer].clear();
+		return out;
+	}
+	bool Closed(uint64_t peer)
+	{
+		std::lock_guard<std::mutex> lock(web->mutex);
+		return std::find(web->closed.begin(), web->closed.end(), peer) != web->closed.end();
+	}
+};
+
+TEST(companion_pairs_once_and_comes_back_by_its_token)
+{
+	TestCompanion t;
+	using S = std::vector<std::string>;
+	// Nobody gets in without a code, nor with a wrong one
+	t.Hello(1, "code", "");
+	CHECK(t.Got(1) == S{"no\ncode"});
+	const std::string code = t.c->NewCode();
+	CHECK(t.c->Link("https://example.org/play", code) == "https://example.org/play/companion/#" + SecretToString(t.config.secret) + "?p=" + code);
+	t.Hello(2, "code", std::string(code.size(), 'A'));
+	CHECK(t.Got(2) == S{"no\ncode"});
+	CHECK(t.Said().empty());
+
+	// The right one waits for the word here, says nothing to the app before it, and works once
+	t.Hello(3, "code", code, "Nico's tablet");
+	CHECK(t.Got(3) == S{"wait"});
+	t.Say(3, "{\"do\":\"end\"}");
+	CHECK(!t.c->Send(3, "{}"));
+	CHECK(t.Said() == S{"ask 3 Nico's tablet tablet"});
+	t.Hello(4, "code", code);
+	CHECK(t.Got(4) == S{"no\ncode"});
+	t.c->Allow(3, CompanionRights::Stream);
+	t.c->Allow(3, CompanionRights::Everything); // a second click counts for nothing
+	CHECK(t.Said() == (S{"devices 1", "open 3 Nico's tablet"}));
+	const CompanionDevice device = t.c->Devices()[0];
+	CHECK(device.rights == CompanionRights::Stream && device.kind == "tablet" && device.token.size() == 32);
+	CHECK(t.Got(3) == S{"ok\n" + device.id + "\n" + device.token + "\nstream"});
+
+	// Messages both ways, long ones in pieces
+	t.Say(3, std::string(5000, 'x'));
+	CHECK(t.Said() == S{"text 3 5000 xxxxxxxxxxxxxxxxxxxx"});
+	const std::string state(300000, 'y');
+	CHECK(t.c->Send(3, state));
+	CHECK(t.Got(3) == S{state});
+	CHECK(t.c->Send(3, ""));
+	CHECK(t.Got(3) == S{""});
+
+	// Gone and back, also after the app was started anew; another token does not work
+	t.web->callbacks.on_closed(3);
+	CHECK(t.Said() == S{"closed 3"});
+	CHECK(!t.c->Send(3, "{}"));
+	TestCompanion later({device});
+	later.Hello(9, "token", device.token);
+	CHECK(later.Said() == S{"open 9 Nico's tablet"});
+	later.Hello(10, "token", std::string(32, 'b'));
+	CHECK(later.Got(10) == S{"no\ntoken"});
+	// Forgotten: out at once, and the token is worth nothing
+	later.Got(9);
+	later.c->SetRights(device.id, CompanionRights::Look);
+	CHECK(later.c->Devices()[0].rights == CompanionRights::Look);
+	later.c->Forget(device.id);
+	CHECK(later.Got(9) == S{"no\ntoken"});
+	CHECK(later.Closed(9));
+	CHECK(later.Said() == (S{"devices 1", "closed 9", "devices 0"}));
+	later.Hello(11, "token", device.token);
+	CHECK(later.Got(11) == S{"no\ntoken"});
+}
+
+TEST(companion_keeps_strangers_and_oversized_messages_out)
+{
+	TestCompanion t;
+	using S = std::vector<std::string>;
+	// The code runs out, and ends with the QR code
+	std::string code = t.c->NewCode();
+	t.now += kCompanionCodeMs;
+	t.Hello(1, "code", code);
+	CHECK(t.Got(1) == S{"no\ncode"});
+	code = t.c->NewCode();
+	t.c->EndCode();
+	t.Hello(2, "code", code);
+	CHECK(t.Got(2) == S{"no\ncode"});
+	// Another version, no hello, bytes of nothing
+	t.Open(3);
+	t.Say(3, "hello\n2\ncode\nx\ny\nphone");
+	CHECK(t.Got(3) == S{"no\nversion"});
+	t.Open(4);
+	t.Say(4, "{}");
+	CHECK(t.Got(4) == S{"no\nversion"});
+	const uint8_t middle[] = {0, 'x'};
+	t.Open(5);
+	t.web->callbacks.on_message(5, middle, 0);
+	t.web->callbacks.on_message(5, middle, sizeof(middle));
+	CHECK(t.Got(5).empty());
+	// A stranger has nothing long to say
+	t.Say(5, std::string(3000, 'x'));
+	CHECK(t.Closed(5));
+	// Denied; and who is in and sends too much is out
+	t.Hello(6, "code", t.c->NewCode());
+	t.c->Deny(6);
+	CHECK(t.Got(6) == (S{"wait", "no\ndenied"}));
+	t.Hello(7, "code", t.c->NewCode());
+	t.c->Allow(7, CompanionRights::Everything);
+	t.Said();
+	t.Say(7, std::string(kCompanionMaxIn + 1, 'x'));
+	CHECK(t.Closed(7));
+	CHECK(t.Said() == S{"closed 7"});
+	// Six at once
+	const std::string token = t.c->Devices()[0].token;
+	for(uint64_t peer = 20; peer < 20 + kCompanionMaxConnected; peer++)
+		t.Hello(peer, "token", token);
+	CHECK(t.Said().size() == kCompanionMaxConnected);
+	t.Hello(30, "token", token);
+	CHECK(t.Got(30) == S{"no\nfull"});
+	CHECK(t.Said().empty());
+}
+
+TEST(net_companion_is_found_at_the_meeting_point)
+{
+	TestCompanion t;
+	const std::string room = MeetRoomId(t.config.secret);
+	CHECK(WaitFor([&] { return t.c->State() == MeetState::Ok; }, 4000));
+	t.Open(77); // connected, and never says who it is
+	t.now += 11000;
+	WebOffer offer = SampleOffer();
+	std::string text;
+	CHECK(SealWebOffer(t.config.secret, offer, text));
+	HttpPost post = t.point.Post();
+	// Its answer stands there for the page, and the silent one is let go of
+	CHECK(WaitFor([&] {
+		HttpRequest request;
+		request.url = "https://meet.test/psrpt_meet.php";
+		request.body = MeetRequestBody(room, offer.peer_id, MeetRole::Guest, text);
+		HttpResponse response;
+		MeetReply reply;
+		if(!post(request, response, nullptr) || !ParseMeetReply(response.body, reply, nullptr))
+			return false;
+		for(const std::string &note : reply.notes)
+		{
+			WebAnswers answers;
+			if(OpenWebAnswers(t.config.secret, note, answers))
+				return answers.answers.size() == 1 && answers.answers[0].peer_id == offer.peer_id;
+		}
+		return false;
+	}, 4000));
+	CHECK(t.Closed(77));
+	std::lock_guard<std::mutex> lock(t.web->mutex);
+	CHECK(t.web->offers.size() == 1);
+}
 
 TEST(net_browser_is_led_to_the_host_by_the_meeting_point)
 {
