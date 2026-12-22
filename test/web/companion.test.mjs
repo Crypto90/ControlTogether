@@ -119,3 +119,15 @@ test('the example names only parts the app has', () => {
 test('the signs of the platforms are the app\'s', () => {
   for (const file of readdirSync(new URL('../../web/img/platforms/', import.meta.url))) assert.equal(read(`web/img/platforms/${file}`), read(`gui/res/twitch/${file}`), file);
 });
+
+test('the settings page says what the desktop\'s says, and the core knows its words', () => {
+  const page = read('web/js/companion/settings.js');
+  const plain = (text) => text.replace(/&quot;|"|“|”|’|'/g, '');
+  const desktop = plain(read('gui/src/qml/settings/CompanionPage.qml') + read('gui/src/qml/CompanionAsk.qml') + read('gui/src/companionhost.cpp'));
+  const words = [...page.slice(page.indexOf('export const RIGHTS'), page.indexOf('const kindIcon')).matchAll(/'([A-Z][^']+)'/g)].map((m) => m[1]);
+  assert.ok(words.length > 12);
+  for (const w of words) assert.ok(desktop.includes(plain(w)), w);
+  const core = read('mobile/core/src/ctcompanion.cpp');
+  const takes = core.slice(core.indexOf('void ct_companion_page('), core.indexOf('void ct_companion_look('));
+  for (const [, what] of page.slice(page.indexOf('export function askCard')).matchAll(/do: '([a-z]+)'/g)) assert.ok(takes.includes(`"${what}"`), what);
+});

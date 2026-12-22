@@ -41,7 +41,7 @@ typedef struct ct_companion_callbacks
 	/*
 	 * For the settings page and the question, whenever it changes:
 	 * {"on","problem" ("" none, "build", "meet" the meeting point is off, "page" no address of the web page),
-	 *  "link" (the QR code's, "" while there is none),
+	 *  "link" (the QR code's, "" while there is none), "qr" (that code, drawn: SVG text),
 	 *  "asking":{"name","kind"} or null (who waits for ct_companion_allow()),
 	 *  "here" (how many are connected),
 	 *  "devices":[{"id","name","kind" ("phone", "tablet", "computer"),"rights","here"}]}
@@ -84,6 +84,13 @@ void ct_companion_allow(ct_companion *companion, int rights);
 void ct_companion_set_rights(ct_companion *companion, const char *id, int rights);
 void ct_companion_rename(ct_companion *companion, const char *id, const char *name);
 void ct_companion_forget(ct_companion *companion, const char *id);
+
+/*
+ * A message of the settings page (web/companionsettings.html, web/js/companion/settings.js), which shows the
+ * state as it is: {"do":"on","on"}, {"do":"pairing","on"}, {"do":"allow","rights"}, {"do":"rights","id","rights"},
+ * {"do":"rename","id","name"}, {"do":"forget","id"}; the same as the calls above.
+ */
+void ct_companion_page(ct_companion *companion, const char *json);
 
 /*
  * What is, while the state's "here" is not 0: every quarter of a second, and at once after something a

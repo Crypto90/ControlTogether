@@ -102,6 +102,9 @@
 //   {type:'close'}                      it goes
 //   livesettings.html -> app
 //   {type:'chat-open'}                  "Open the chat" on its page Chat (only while live): the settings give way to it
+// ---- the companion, since 1.4.6 (docs/companion.md): companion.js says its messages, both ways
+//   app -> live.html   companion({do:'watch', on}), companion({do:'press', press, what, with})
+//   live.html -> app   {type:'companion', parts, can, messages}, {type:'companion-done', press, error}
 //
 // ---- what the app serves under the pages' own address, besides the bundled web/ files
 //   /fonts/<file>                       web/fonts/<file>

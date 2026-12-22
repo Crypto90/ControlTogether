@@ -7,6 +7,7 @@
 #include "ctcompanion.h"
 #include "ctcompanion_internal.h"
 #include "ctjson.h"
+#include "ctlive.h"
 #include "ctroom.h"
 
 #include <coplay/companion.h>
@@ -155,6 +156,7 @@ struct ct_companion
 	uint64_t last_press = 0;
 	std::map<uint64_t, Press> presses;
 	std::string seen_now;
+	std::string drawn_of, drawn;
 	std::string state_now;
 	std::string kept_now;
 	Json look;
@@ -204,6 +206,19 @@ struct ct_companion
 		return !web_factory && !WebGuestsSupported() ? "build" : !meet.Enabled() ? "meet" : page.empty() ? "page" : "";
 	}
 
+	/** The QR code of the link as SVG, "" while there is none. */
+	const std::string &Drawn()
+	{
+		if(link != drawn_of)
+		{
+			drawn_of = link;
+			std::string svg(link.empty() ? 0 : 128 * 1024, '\0');
+			svg.resize(link.empty() ? 0 : ct_qr_svg(link.c_str(), &svg[0], svg.size()));
+			drawn = std::move(svg);
+		}
+		return drawn;
+	}
+
 	void Tell()
 	{
 		std::vector<Json> devices;
@@ -213,7 +228,7 @@ struct ct_companion
 			devices.push_back(Obj({ { "id", Str(d.id) }, { "name", Str(d.name) }, { "kind", Str(d.kind) },
 				{ "rights", Num(static_cast<int>(d.rights)) }, { "here", Bool(in) } }));
 		}
-		const std::string now = Text(Obj({ { "on", Bool(on) }, { "problem", Str(Problem()) }, { "link", Str(link) },
+		const std::string now = Text(Obj({ { "on", Bool(on) }, { "problem", Str(Problem()) }, { "link", Str(link) }, { "qr", Str(Drawn()) },
 			{ "asking", waiting.empty() ? Json() : Obj({ { "name", Str(waiting.front().name) }, { "kind", Str(waiting.front().kind) } }) },
 			{ "here", Num(static_cast<double>(peers.size())) }, { "devices", Arr(std::move(devices)) } }));
 		if(now == state_now)
@@ -717,6 +732,29 @@ void ct_companion_forget(ct_companion *c, const char *id)
 {
 	if(c && id)
 		c->Do([c, id = std::string(id)] { c->Forget(id); });
+}
+
+void ct_companion_page(ct_companion *c, const char *json)
+{
+	Json m;
+	if(!c || !json || !Read(json, m) || m.type != Json::Object)
+		return;
+	const std::string what = TextOf(m, "do"), id = TextOf(m, "id");
+	const Json *on = m.Get("on"), *rights = m.Get("rights");
+	const bool is_on = on && on->type == Json::Bool && on->b;
+	const int may = rights && rights->type == Json::Number ? static_cast<int>(rights->n) : 0;
+	if(what == "on")
+		ct_companion_set_on(c, is_on);
+	else if(what == "pairing")
+		ct_companion_pairing(c, is_on);
+	else if(what == "allow")
+		ct_companion_allow(c, may);
+	else if(what == "rights")
+		ct_companion_set_rights(c, id.c_str(), may);
+	else if(what == "rename")
+		ct_companion_rename(c, id.c_str(), TextOf(m, "name").c_str());
+	else if(what == "forget")
+		ct_companion_forget(c, id.c_str());
 }
 
 void ct_companion_look(ct_companion *c, const char *json)

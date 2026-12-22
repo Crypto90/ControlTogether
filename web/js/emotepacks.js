@@ -122,11 +122,13 @@ export function addEmotePack(json) {
   }
   const pictures = new Map();
   const sounds = new Map();
+  const drawn = new Map();
   for (const e of json.emotes) {
+    drawn.set(e.id, e.svg);
     pictures.set(e.id, URL.createObjectURL(new Blob([e.svg], { type: 'image/svg+xml' })));
     sounds.set(e.id, URL.createObjectURL(new Blob([fromB64(e.sound)], { type: 'audio/mpeg' })));
   }
-  packs.set(json.id, { version: json.version, pictures, sounds });
+  packs.set(json.id, { version: json.version, pictures, sounds, drawn });
   // its names and motions for everybody's drawing of it
   if (asData(json)) addPackData(json);
   asked.delete(json.id);
@@ -207,6 +209,16 @@ export function emotePicture(pack, id) {
   if (pictureBase) return `${pictureBase}${encodeURIComponent(pack)}/${encodeURIComponent(id)}.svg`;
   const p = packs.get(pack);
   return (p && p.pictures.get(id)) || '';
+}
+
+/** An emote's picture as SVG text, to pass on (the companion); '' until its pack is here. */
+export async function emoteDrawing(pack, id) {
+  if (pack === 'free') {
+    const r = await fetch(emotePicture(pack, id));
+    return r.ok ? r.text() : '';
+  }
+  const p = packs.get(pack);
+  return (p && p.drawn.get(id)) || '';
 }
 
 /** An emote's sound, as emotePicture(). */

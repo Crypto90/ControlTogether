@@ -141,6 +141,11 @@ const ICONS = {
   trash: [2, '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/>'],
   alert: [2, '<path d="M10.3 4.2 2.6 17.6A2 2 0 0 0 4.3 20.6h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.5M12 17.2h.01"/>'],
   help: [2, '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.8c0 1.7-2.5 2.3-2.5 3.9M12 17h.01"/>'],
+  // gui/res/ui/phone.svg, tablet.svg, pencil.svg, external.svg
+  phone: [2, '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.2h2"/>'],
+  tablet: [2, '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10.5 18.2h3"/>'],
+  pencil: [2, '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'],
+  external: [2, '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'],
   bellOff: [2, '<path d="M8.7 3.9A6 6 0 0 1 18 9c0 3.2.8 5.3 1.6 6.6M17 17H4.5c1-1.4 1.5-3.5 1.5-8 0-.6.1-1.2.2-1.7"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/><path d="m3 3 18 18"/>'],
 };
 

@@ -224,6 +224,7 @@ static void Pairs()
 	ct_companion_pairing(a.c, 1);
 	Wait();
 	CHECK(a.Started() == 1 && a.Of("link").rfind("\"https://play.test/companion/#", 0) == 0 && a.Of("link").find("&stun=off") != std::string::npos);
+	CHECK(a.Of("qr").rfind("\"<svg ", 0) == 0 && a.Of("qr").find("</svg>\"") != std::string::npos);
 	const std::string first = a.Code();
 	a.Hello(1, "code", first, "Mika's tablet");
 	CHECK(a.Of("asking") == R"({"name":"Mika's tablet","kind":"tablet"})");
@@ -267,6 +268,23 @@ static void Pairs()
 	ct_companion_forget(a.c, a.Id(0).c_str());
 	Wait();
 	CHECK(a.Of("here") == "0" && a.Of("devices") == "[]");
+
+	// The settings page's words do the same
+	auto page = [&a](const std::string &json) { ct_companion_page(a.c, json.c_str()); Wait(); };
+	page(R"({"do":"on","on":false})");
+	CHECK(a.Of("on") == "false");
+	page(R"({"do":"pairing","on":true})");
+	CHECK(a.Of("on") == "true" && a.Of("link") != "\"\"");
+	a.Hello(7, "code", a.Code());
+	page(R"({"do":"allow","rights":1})");
+	CHECK(a.Of("here") == "1" && Text(a.Device(0).Get("rights")) == "1");
+	page(R"({"do":"rights","id":")" + a.Id(0) + R"(","rights":3})");
+	page(R"({"do":"rename","id":")" + a.Id(0) + R"(","name":"Couch"})");
+	CHECK(Text(a.Device(0).Get("rights")) == "3" && Text(a.Device(0).Get("name")) == "\"Couch\"");
+	page("nonsense");
+	page(R"({"do":"forget","id":")" + a.Id(0) + R"("})");
+	page(R"({"do":"pairing","on":false})");
+	CHECK(a.Of("devices") == "[]" && a.Of("link") == "\"\"" && a.Of("qr") == "\"\"");
 
 	// Without a meeting point it says so
 	ct_companion_network(a.c, 0, "", "", "");
