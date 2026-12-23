@@ -9485,28 +9485,32 @@ TEST(net_meet_nothing_is_known_of_a_new_invites_room_before_its_first_answer)
 		return reach.meet_taken;
 	}, 3000));
 	CHECK(!ours);
+	// Held back, or the new room's own answer could be here before the look at it
+	slow.hold = true;
 	h.host->SetSecret(h.config.secret);
 	CHECK(!h.host->Reach().meet_taken && h.host->Reach().meet != MeetState::Ok);
+	slow.hold = false;
+	CHECK(WaitFor([&] { return h.host->Reach().meet == MeetState::Ok; }, 3000));
 }
 
-TEST(net_meet_a_host_keeps_its_room_over_a_failure_of_twenty_seconds)
+/** Twenty seconds without the meeting point, at the app's own times and the meeting point's, `faster` times as fast: does the host keep its room? */
+static bool KeepsRoomOverAFailure(uint32_t faster)
 {
-	// The app's own times and the meeting point's, twenty times as fast
 	const MeetConfig usual;
 	FakeMeetingPoint point;
-	point.ttl_ms = 30000 / 20;
+	point.ttl_ms = 30000 / faster;
 	const Secret secret = GenerateSecret();
 	MeetConfig config = TestMeet(point, {});
-	config.host_poll_ms = usual.host_poll_ms / 20;
-	config.host_retry_ms = usual.host_retry_ms / 20;
+	config.host_poll_ms = usual.host_poll_ms / faster;
+	config.host_retry_ms = usual.host_retry_ms / faster;
 	MeetWorker real(config, secret, MeetRole::Host, nullptr);
 	MeetNote note;
 	note.role = MeetRole::Host;
 	note.peer_id = 1;
 	real.SetNote(note);
-	CHECK(WaitFor([&] { return real.State() == MeetState::Ok; }, 2000));
+	CHECK(WaitFor([&] { return real.State() == MeetState::Ok; }, 5000));
 	const int before = point.requests;
-	CHECK(WaitFor([&] { return point.requests > before; }, 2000));
+	CHECK(WaitFor([&] { return point.requests > before; }, 5000));
 	SleepMs(10);
 	point.unreachable = true;
 
@@ -9516,9 +9520,9 @@ TEST(net_meet_a_host_keeps_its_room_over_a_failure_of_twenty_seconds)
 	CHECK(SealMeetNote(secret, note, text));
 	int got_it = 0, told = 0;
 	const uint64_t start = NowMs();
-	while(NowMs() - start < 3500)
+	while(NowMs() - start < 70000 / faster)
 	{
-		if(NowMs() - start >= 1000)
+		if(NowMs() - start >= 20000 / faster)
 			point.unreachable = false;
 		HttpRequest request;
 		request.body = MeetRequestBody(MeetRoomId(secret), 0x999, MeetRole::Host, text) + "&token=" + MeetHostToken(other_key, MeetRoomId(secret));
@@ -9528,8 +9532,14 @@ TEST(net_meet_a_host_keeps_its_room_over_a_failure_of_twenty_seconds)
 			(reply.taken ? told : got_it)++;
 		SleepMs(10);
 	}
-	CHECK(got_it == 0 && told > 0);
-	CHECK(real.State() == MeetState::Ok && !real.Taken());
+	return got_it == 0 && told > 0 && real.State() == MeetState::Ok && !real.Taken();
+}
+
+TEST(net_meet_a_host_keeps_its_room_over_a_failure_of_twenty_seconds)
+{
+	// The pauses leave six seconds of the thirty: at twenty times the speed 0.3 s, which a machine whose sleeps run
+	// late (GitHub's Macs) can miss. Then once more slower, with more of it: what is wrong in the app fails there, too
+	CHECK(KeepsRoomOverAFailure(20) || KeepsRoomOverAFailure(4));
 }
 
 TEST(net_meet_worker_leaves_a_failing_meeting_point_alone)
