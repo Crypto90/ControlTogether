@@ -134,6 +134,8 @@
 //     ?v=1&skin=<id>       a released skin's file, to anybody (the app's picker draws not-owned skins from it)
 //     ?v=1&emote=<id>      a released emote pack's file, to anybody (everybody in a session draws everybody's emotes)
 //     ?v=1&plate=<id>&part=base|large  a released nameplate's pictures (coplay/nameplateart.h), to anybody
+//     ?v=1&levels=<engine>  the levels of VacuumAdventure for this version of the game (TikNova): "levels":{"list","sig"}, the
+//                          list as text and its signature by the packs' key, as levels/<engine>/levels.json has it
 // The app (POST, form fields):
 //     v=1 action=get id=<id> key=<supporter key>
 //     v=1 action=get id=<id> owner=<owner token>      (a look that a code redeemed there covers)
@@ -209,6 +211,17 @@
 //           with its set), 403 "code":"earned" for an earned one, 403 "code":"none" without credits left, 409
 //           "code":"covered" for a skin it covers already, 404 for no such skin (or not out yet); 429 after
 //           PSRPT_LOOKS_CHOOSE_PER_DAY a code and day
+//     v=1 action=levels owner=<owner token> inst=<installation key>          (TikNova: the levels of VacuumAdventure)
+//   answer: {"v":1,"ok":true,"levels":[...],"level_credits":<n>,"member":true|false,"proofs":[...]}: the levels all
+//           codes of this installation cover ("all": every one, later ones too), how many it may still choose, whether
+//           one of them is a membership's, and a proof "level:<id>" for each level
+//     v=1 action=choose_level owner=<owner token> inst=<installation key> level=<id>
+//   answer: as levels: one level credit of one of its codes spent on a level it does not have yet, for good and for
+//           every installation of that code; 404 for no such level, 409 "covered", 403 "none"; 429 after
+//           PSRPT_LOOKS_CHOOSE_PER_DAY an installation and day
+//     v=1 action=level id=<id> engine=<n> owner=<owner token>     (or key=<supporter key>)
+//   answer: the level's pack (a zip, application/octet-stream) for whoever has the level or a valid supporter key; 403
+//           for nobody else; 429 after PSRPT_LOOKS_LEVELS_PER_DAY an installation or key and day
 //     v=1 action=release owner=<owner token>
 //   answer: {"v":1,"ok":true,"released":<codes>}: the installation gives up its places on all its
 //           codes (a computer being sold or reset); what it installed stays, without updates
@@ -235,7 +248,8 @@
 // For whoever runs it, on the command line (as the web server's user):
 //     php psrpt_looks.php issue <order> <id> [<id> ...]    a new code for these looks (skins as skin:<id>, skins to
 //                                                          choose as credits:<n>, emote packs as emote:<id>
-//                                                          from emotes.json; or set:<id> alone, a set's codes,
+//                                                          from emotes.json; VacuumAdventure levels as level:<id> or
+//                                                          level:all, to choose as levels:<n>; or set:<id> alone, a set's codes,
 //                                                          one for each friend), printed (for a
 //                                                          buyer whose e-mail got lost: <order> is the
 //                                                          Ko-fi transaction id)
@@ -289,8 +303,10 @@ const PSRPT_LOOKS_LINKS_PER_DAY = 3;
 const PSRPT_LOOKS_MOVES_PER_DAY = 3;
 /** Wrong numbers a move takes before it is void. */
 const PSRPT_LOOKS_MOVE_TRIES = 5;
-/** Skins one code may choose with its credits per day (UTC). */
+/** Skins one code, or levels one installation, may choose with its credits per day (UTC). */
 const PSRPT_LOOKS_CHOOSE_PER_DAY = 20;
+/** Level packs one installation or supporter key may fetch per day (UTC): all of them and as many again. */
+const PSRPT_LOOKS_LEVELS_PER_DAY = 160;
 /**
  * Ownership proofs (docs/controller-skins.md, "Ownership"): how long one is valid. The app asks for
  * fresh ones whenever it is online, so an app that stays offline keeps what was bought this long.
@@ -1048,6 +1064,79 @@ function psrpt_looks_code_entrances(array $record): array
         ? array_values(array_unique(array_filter($record['entrances'], fn ($e) => psrpt_looks_id($e) !== null))) : [];
 }
 
+/**
+ * A code's levels of VacuumAdventure, TikNova's game ("all": every level, those of later too), and its credits for levels the
+ * buyer still chooses. @return array{0: list<string>, 1: int}
+ */
+function psrpt_looks_code_levels(array $record): array
+{
+    $levels = is_array($record['levels'] ?? null) ? array_values(array_unique(array_filter($record['levels'], fn ($l) => psrpt_looks_id($l) !== null))) : [];
+    $credits = is_int($record['level_credits'] ?? null) ? max(0, min(1000, $record['level_credits'])) : 0;
+    return [$levels, $credits];
+}
+
+/** Whether a code holds levels of VacuumAdventure (or levels to choose) and nothing else: one of the game alone, redeemed in TikNova. */
+function psrpt_looks_code_levels_only(array $record): bool
+{
+    return psrpt_looks_code_levels($record) !== [[], 0] && !is_string($record['member'] ?? null) && empty($record['skin_credits'])
+        && !array_filter(['looks', 'skins', 'emotes', 'plates', 'entrances'], fn ($kind) => !empty($record[$kind]));
+}
+
+/** Where the level packs for one version of the game are ("levels/<engine>" in the looks folder), or null. */
+function psrpt_looks_levels_dir(string $dir, $engine): ?string
+{
+    if (!is_string($engine) || !preg_match('/^[1-9][0-9]{0,3}$/', $engine)) {
+        return null;
+    }
+    $folder = $dir . DIRECTORY_SEPARATOR . 'levels' . DIRECTORY_SEPARATOR . $engine;
+    return is_dir($folder) ? $folder : null;
+}
+
+/**
+ * The list of the level packs as TikNova's scripts/home_levels.py made it: {"list":"<its text>","sig":"<Ed25519 signature>"}. It is
+ * handed out as it is; the app checks the signature. @return array{list: string, sig: string}|null
+ */
+function psrpt_looks_levels_signed(string $folder): ?array
+{
+    $signed = json_decode((string) @file_get_contents($folder . DIRECTORY_SEPARATOR . 'levels.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the looks folder and a number of 1 to 4 digits (psrpt_looks_levels_dir())
+    return is_array($signed) && is_string($signed['list'] ?? null) && is_string($signed['sig'] ?? null) ? ['list' => $signed['list'], 'sig' => $signed['sig']] : null;
+}
+
+/** Every level there is, of any version of the game: [id => name]. @return array<string, string> */
+function psrpt_looks_levels_known(string $dir): array
+{
+    $known = [];
+    foreach (glob($dir . DIRECTORY_SEPARATOR . 'levels' . DIRECTORY_SEPARATOR . '*', GLOB_ONLYDIR) ?: [] as $folder) {
+        $signed = psrpt_looks_levels_signed($folder);
+        $list = $signed !== null ? json_decode($signed['list'], true) : null;
+        foreach (is_array($list) && is_array($list['levels'] ?? null) ? $list['levels'] : [] as $level) {
+            $id = is_array($level) ? psrpt_looks_id($level['id'] ?? null) : null;
+            if ($id !== null && $id !== 'all') {
+                $known[$id] = is_string($level['name'] ?? null) && trim($level['name']) !== '' ? substr(trim($level['name']), 0, 60) : $id;
+            }
+        }
+    }
+    return $known;
+}
+
+/**
+ * What an item of the Ko-fi shop holds for TikNova, by its code (levels/offers.json: {"offers":[{"kofi":"<code>","levels":1},
+ * {"kofi":"<code>","levels":5},{"kofi":"<code>","all":true}]}), for the shop's webhook: the last two arguments of
+ * psrpt_looks_code_create(), or null for an item that is none of them.
+ *
+ * @return array{0: list<string>, 1: int}|null
+ */
+function psrpt_looks_level_offer(string $dir, string $kofi): ?array
+{
+    $data = json_decode((string) @file_get_contents($dir . DIRECTORY_SEPARATOR . 'levels' . DIRECTORY_SEPARATOR . 'offers.json'), true);
+    foreach (is_array($data) && is_array($data['offers'] ?? null) ? $data['offers'] : [] as $offer) {
+        if (is_array($offer) && is_string($offer['kofi'] ?? null) && $offer['kofi'] !== '' && strcasecmp($offer['kofi'], $kofi) === 0) {
+            return ($offer['all'] ?? false) === true ? [['all'], 0] : [[], is_int($offer['levels'] ?? null) ? max(1, min(1000, $offer['levels'])) : 1];
+        }
+    }
+    return null;
+}
+
 /** A code's nameplates (PSRPT_LOOKS_PLATES, or a look's own of plates.json: any well-formed id). @return list<string> */
 function psrpt_looks_code_plates(array $record): array
 {
@@ -1152,10 +1241,12 @@ function psrpt_looks_stamp(string $order_hash): string
  * 32 letters, 80 bits from the system's random source. $mail is the mail mark of the order's e-mail
  * address (psrpt_looks_mail_mark(), 64 hex digits; the shop's webhook makes it): with it the buyer
  * can get a new code and move it to a new computer by themselves. $emotes: emote packs it holds
- * (emotes.json's ids). Gives the code, or null when it could not be stored.
+ * (emotes.json's ids). $levels, $level_credits: levels of VacuumAdventure and levels to choose
+ * (psrpt_looks_level_offer()). $from: "kofi" for one the shop's webhook made, "hand" for one an operator made, for
+ * the operator's numbers. Gives the code, or null when it could not be stored.
  */
 function psrpt_looks_code_create(string $codes, array $looks, string $order, string $member = '', string $mail = '', array $skins = [], int $skin_credits = 0,
-    array $emotes = [], array $plates = [], array $entrances = []): ?string
+    array $emotes = [], array $plates = [], array $entrances = [], array $levels = [], int $level_credits = 0, string $from = ''): ?string
 {
     $emotes = psrpt_looks_code_emotes(['emotes' => $emotes]);
     // A look's full set on Ko-fi (promo/looks/RULES.md "Full set") brings its nameplate and its entrance too
@@ -1167,6 +1258,9 @@ function psrpt_looks_code_create(string $codes, array $looks, string $order, str
         + ($emotes ? ['emotes' => $emotes] : [])
         + ($plates ? ['plates' => $plates] : [])
         + ($entrances ? ['entrances' => $entrances] : [])
+        + ($levels ? ['levels' => psrpt_looks_code_levels(['levels' => $levels])[0]] : [])
+        + ($level_credits > 0 ? ['level_credits' => min(1000, $level_credits)] : [])
+        + (in_array($from, ['kofi', 'hand'], true) ? ['from' => $from] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $member) ? ['member' => $member] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $mail) ? ['mail' => $mail] : []));
 }
@@ -1392,12 +1486,13 @@ function psrpt_looks_index_change(string $codes, string $owner, string $add, str
     return psrpt_looks_unlock($handle, $list === $before ? null : ['codes' => $list]);
 }
 
-/** A code that works: not replaced by a new one, and with looks, skins, emote packs or a membership. */
+/** A code that works: not replaced by a new one, and with looks, skins, emote packs, levels or a membership. */
 function psrpt_looks_live(array $record): bool
 {
     return !isset($record['replaced']) && ((is_array($record['looks'] ?? null) && $record['looks']) || is_string($record['member'] ?? null)
         || (is_array($record['skins'] ?? null) && $record['skins']) || (is_int($record['skin_credits'] ?? null) && $record['skin_credits'] > 0)
-        || psrpt_looks_code_emotes($record) || psrpt_looks_code_plates($record) || psrpt_looks_code_entrances($record));
+        || psrpt_looks_code_emotes($record) || psrpt_looks_code_plates($record) || psrpt_looks_code_entrances($record)
+        || psrpt_looks_code_levels($record) !== [[], 0]);
 }
 
 /** When a code last saw each of its installations: [owner hash => Unix time]. @return array<string, int> */
@@ -1485,8 +1580,8 @@ function psrpt_looks_address($text): ?string
 
 /**
  * The key of the mail marks and the mailer, from the settings (the mailer only from psrpt_looks.config.php,
- * as PSRPT_LOOKS_MAILER: a function (string $to, string $subject, string $text[, string $html]): bool). Null without
- * either: then the file offers no lost and no move.
+ * as PSRPT_LOOKS_MAILER: a function (string $to, string $subject, string $text[, string $html[, string $as]]): bool).
+ * Null without either: then the file offers no lost and no move.
  *
  * @return array{0: string, 1: callable}|null
  */
@@ -1514,14 +1609,15 @@ function psrpt_looks_mail_ready(): array
 
 /**
  * Sends an e-mail with the configured mailer: the plain text always, and the same e-mail as HTML ($html)
- * to a mailer that takes a fourth parameter for it (one with three sends the text alone, as before).
+ * to a mailer that takes a fourth parameter for it (one with three sends the text alone, as before). $as, the
+ * sender's name, goes to one with a fifth: "VacuumAdventure" for the e-mails of the game's own.
  * False when the mailer said so, or failed.
  */
-function psrpt_looks_send(callable $mailer, string $to, string $subject, string $text, string $html = ''): bool
+function psrpt_looks_send(callable $mailer, string $to, string $subject, string $text, string $html = '', string $as = 'ControlTogether'): bool
 {
     try {
-        $takes_html = $html !== '' && (new ReflectionFunction(Closure::fromCallable($mailer)))->getNumberOfParameters() >= 4;
-        return ($takes_html ? $mailer($to, $subject, $text, $html) : $mailer($to, $subject, $text)) === true;
+        $takes = (new ReflectionFunction(Closure::fromCallable($mailer)))->getNumberOfParameters();
+        return $mailer(...array_slice([$to, $subject, $text, $html, $as], 0, $html !== '' ? max(3, min(5, $takes)) : 3)) === true;
     } catch (Throwable $e) {
         return false;
     }
@@ -1653,14 +1749,117 @@ function psrpt_looks_mail_sign(): string
 {
     return "ControlTogether\n" . PSRPT_LOOKS_MAIL_SITE . "\n";
 }
+
+/** The website of VacuumAdventure: the picture in the header of its e-mails and the footer's link. */
+const PSRPT_LOOKS_GAME_SITE = 'https://vacuumadventure.com';
+/** TikNova, the free app VacuumAdventure is part of: where it is downloaded. */
+const PSRPT_LOOKS_GAME_APP = 'https://github.com/Crypto90/TikNova/releases/latest';
+/**
+ * The colours of VacuumAdventure's e-mails (its website's: night, cream, noon, sun) for the ones of ControlTogether's
+ * above, so that the parts of an e-mail - paragraphs, the code's box, steps, the button - are written once for both.
+ */
+const PSRPT_LOOKS_GAME_COLOURS = [
+    '#e7e4fa' => '#2b1a26', '#ffffff' => '#2b1a26', '#cfcae8' => '#4a3440', '#b9b4d6' => '#6b4f5c', '#a9b0ff' => '#8a4b1f', // texts
+    '#a77bff' => '#9a3f1d', // links
+    '#15122b' => '#ffe9cc', '#110e24' => '#fff9ef', '#2a2250' => '#f0d3a6', // boxes and their lines
+    '#8c52ff' => '#ffcd5c', '#f0469b' => '#ffb648', 'rgba(140, 82, 255, 0.45)' => 'rgba(120, 66, 30, 0.28)', // the button, the steps' numbers
+];
+
+/**
+ * An e-mail of VacuumAdventure in the game's own look: its picture from the website, a warm light card in a dark room,
+ * a sun-yellow button. $kicker, $title, $preview and $why as psrpt_looks_mail_html() has them; $body: HTML from the
+ * parts above, or the shop's (api/psrpt_kofi.php), whose colours are the same.
+ */
+function psrpt_looks_mail_game(string $kicker, string $title, string $preview, string $body, string $why): string
+{
+    $site = PSRPT_LOOKS_GAME_SITE;
+    $app = PSRPT_LOOKS_GAME_APP;
+    $body = strtr($body, PSRPT_LOOKS_GAME_COLOURS);
+    $year = gmdate('Y');
+    return "<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0'>
+<meta name='x-apple-disable-message-reformatting'>
+<meta name='color-scheme' content='light'>
+<meta name='supported-color-schemes' content='light'>
+<style>
+  @media only screen and (max-width: 520px) {
+    .ctm-head { padding: 26px 18px 0 18px !important; }
+    .ctm-body { padding: 24px 18px 4px 18px !important; }
+    .ctm-code { font-size: 21px !important; letter-spacing: 1px !important; }
+  }
+</style>
+<title>" . psrpt_looks_mail_e($title) . "</title>
+</head>
+<body style='margin: 0; padding: 0; background-color: #1c1220; font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif;'>
+<div style='display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: #1c1220; opacity: 0;'>" . psrpt_looks_mail_e($preview) . "</div>
+<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' bgcolor='#1c1220' style='table-layout: fixed; background-color: #1c1220;'><tr><td align='center' style='padding: 32px 10px;'>
+<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='max-width: 640px; background-color: #fff4e2; border-radius: 24px; overflow: hidden; text-align: left;'>
+<tr><td align='center' bgcolor='#572c49' style='padding: 0; background-color: #572c49;'><a href='{$site}' target='_blank' style='text-decoration: none;'><img src='{$site}/media/share.jpg' width='640' alt='VacuumAdventure' style='display: block; width: 100%; max-width: 640px; height: auto; border: 0; font-size: 34px; line-height: 2.6; font-weight: 900; text-align: center; color: #ffcd5c;' /></a></td></tr>
+<tr><td style='height: 5px; line-height: 5px; font-size: 0; background-color: #ffcd5c; background-image: linear-gradient(to right, #ffcd5c, #7fe9ff);'>&nbsp;</td></tr>
+<tr><td align='center' class='ctm-head' style='padding: 34px 30px 0 30px;'>
+  <div><span style='display: inline-block; padding: 5px 14px; border-radius: 14px; background-color: #2b1a26; color: #ffcd5c; font-size: 12px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;'>" . psrpt_looks_mail_e($kicker) . "</span></div>
+  <h1 style='margin: 14px 0 0 0; color: #2b1a26; font-size: 28px; font-weight: 800; line-height: 1.25;'>" . psrpt_looks_mail_e($title) . "</h1>
+</td></tr>
+<tr><td class='ctm-body' style='padding: 26px 30px 8px 30px; word-break: break-word;'>{$body}</td></tr>
+<tr><td align='center' style='padding: 26px 30px; background-color: #ffe9cc; font-size: 12px; color: #6b4f5c; line-height: 1.8;'>
+  <p style='margin: 0 0 10px 0;'><a href='{$site}' style='color: #9a3f1d; text-decoration: none; font-weight: bold;'>VacuumAdventure</a> &middot; part of <a href='{$app}' style='color: #9a3f1d; text-decoration: none; font-weight: bold;'>TikNova</a>, free &middot; &copy; {$year}</p>
+  <p style='margin: 0;'>" . psrpt_looks_mail_e($why) . "</p>
+</td></tr>
+</table></td></tr></table>
+</body>
+</html>
+";
+}
+
+/**
+ * The e-mail with new codes for a lost one, when all of them hold levels of VacuumAdventure and nothing else: the buyer
+ * redeems them in TikNova and may not know ControlTogether. [subject, text, HTML], as psrpt_looks_mail_lost().
+ *
+ * @param array<string, string> $words each new code => what it holds
+ * @return array{0: string, 1: string, 2: string}
+ */
+function psrpt_looks_mail_lost_game(array $words): array
+{
+    $one = count($words) === 1;
+    $lines = '';
+    $boxes = '';
+    foreach ($words as $code => $what) {
+        $lines .= '    ' . $code . '    ' . $what . "\n";
+        $boxes .= psrpt_looks_mail_box($one ? 'Your new code' : 'A new code', (string) $code, $what !== '' ? 'for ' . $what : '');
+    }
+    $where = ['3D Games', 'VacuumAdventure', 'Levels'];
+    $asked = 'A new code was asked for in TikNova for the levels this address bought on Ko-fi, most likely by you.';
+    $replaces = $one ? 'It replaces your old code, which no longer works.' : 'They replace your old codes, which no longer work.';
+    $kept = 'The computers where you redeemed ' . ($one ? 'it' : 'them') . ' before keep their levels, with updates: nothing to do there.';
+    $not_you = 'If you did not ask for it, you may ignore this e-mail: only this address gets the new code, and your levels stay yours.';
+    $text = "Hello,\n\n" . lcfirst($asked) . "\n\n" . ($one ? "Your new code:\n\n" : "Your new codes:\n\n") . $lines . "\n"
+        . $replaces . ' ' . $kept . "\n"
+        . 'On another computer, enter it in TikNova under ' . implode(' > ', $where) . ", and choose Redeem.\n\n"
+        . $not_you . "\n\nVacuumAdventure\n" . PSRPT_LOOKS_GAME_SITE . "\n";
+    $html = psrpt_looks_mail_game('Your levels', $one ? 'Your new code' : 'Your new codes',
+        ($one ? 'Your new code is inside. ' : 'Your new codes are inside. ') . $replaces,
+        psrpt_looks_mail_p(psrpt_looks_mail_e($asked)) . $boxes . psrpt_looks_mail_p(psrpt_looks_mail_e($replaces . ' ' . $kept))
+        . psrpt_looks_mail_steps([
+            'On another computer, open ' . psrpt_looks_mail_b('TikNova') . ' and go to ' . psrpt_looks_mail_b(implode(' → ', $where)) . '.',
+            'Enter the code and choose ' . psrpt_looks_mail_b('Redeem') . '. Keep this e-mail: you need the code again on a new computer.',
+        ])
+        . psrpt_looks_mail_button(PSRPT_LOOKS_GAME_APP, 'Get TikNova')
+        . psrpt_looks_mail_quiet('Not you?', $not_you),
+        'You get this e-mail because a new code was asked for with this address, the one of an order of VacuumAdventure on Ko-fi.');
+    return [$one ? 'Your new code for VacuumAdventure' : 'Your new codes for VacuumAdventure', $text, $html];
+}
 /**
  * The e-mail with new codes for a lost one: [subject, text, HTML]. $words: each new code => what it holds
- * (psrpt_looks_code_words()); $gifts: some of them are gifts the address keeps (docs/kofi-link.md "Gifts kept").
+ * (psrpt_looks_code_words()); $gifts: some of them are gifts the address keeps (docs/kofi-link.md "Gifts kept"); $levels:
+ * some hold levels of VacuumAdventure, which are redeemed in TikNova (a membership holds them too, once the server has any).
  *
  * @param array<string, string> $words
  * @return array{0: string, 1: string, 2: string}
  */
-function psrpt_looks_mail_lost(array $words, bool $gifts = false): array
+function psrpt_looks_mail_lost(array $words, bool $gifts = false, bool $levels = false): array
 {
     $one = count($words) === 1;
     $for = $gifts ? 'for what this address bought on Ko-fi or keeps as a gift' : 'for what this address bought on Ko-fi';
@@ -1674,13 +1873,14 @@ function psrpt_looks_mail_lost(array $words, bool $gifts = false): array
     $kept = 'The computers where you redeemed ' . ($one ? 'it' : 'them') . ' before keep what they have, with updates: nothing to do there.';
     $where_ct = ['Settings', 'Supporter', 'Bought on Ko-fi'];
     $where_cp = ['Supporter & purchases', 'Bought on Ko-fi'];
+    $where_tn = ['3D Games', 'VacuumAdventure', 'Levels'];
     $not_you = 'If you did not ask for it, you may ignore this e-mail: only this address gets the new code, and your purchases stay yours.';
     $text = "Hello,\n\n"
         . 'a new code was asked for in ControlTogether or CryptoPad ' . $for . ", most likely by you.\n\n"
         . ($one ? "Your new code:\n\n" : "Your new codes:\n\n") . $lines . "\n"
         . $replaces . ' ' . $kept . "\n"
         . 'On another computer, enter it in ControlTogether under ' . implode(' > ', $where_ct)
-        . ', or in CryptoPad under ' . implode(' > ', $where_cp) . ", and choose Redeem.\n\n"
+        . ', or in CryptoPad under ' . implode(' > ', $where_cp) . ($levels ? ', or for levels of VacuumAdventure in TikNova under ' . implode(' > ', $where_tn) : '') . ", and choose Redeem.\n\n"
         . $not_you . "\n\n"
         . psrpt_looks_mail_sign();
     $html = psrpt_looks_mail_html('Your purchases', $one ? 'Your new code' : 'Your new codes',
@@ -1690,7 +1890,8 @@ function psrpt_looks_mail_lost(array $words, bool $gifts = false): array
         . psrpt_looks_mail_p(psrpt_looks_mail_e($replaces . ' ' . $kept))
         . psrpt_looks_mail_steps([
             'On another computer, open ' . psrpt_looks_mail_b('ControlTogether') . ' and go to ' . psrpt_looks_mail_b(implode(' → ', $where_ct))
-                . ', or in ' . psrpt_looks_mail_b('CryptoPad') . ' to ' . psrpt_looks_mail_b(implode(' → ', $where_cp)) . '.',
+                . ', or in ' . psrpt_looks_mail_b('CryptoPad') . ' to ' . psrpt_looks_mail_b(implode(' → ', $where_cp))
+                . ($levels ? ', or for levels of VacuumAdventure in ' . psrpt_looks_mail_b('TikNova') . ' to ' . psrpt_looks_mail_b(implode(' → ', $where_tn)) : '') . '.',
             'Enter the code and choose ' . psrpt_looks_mail_b('Redeem') . '. Keep this e-mail: you need the code again on a new computer.',
         ])
         . psrpt_looks_mail_button(PSRPT_LOOKS_MAIL_SITE . '/#download', 'Get the app')
@@ -1750,9 +1951,9 @@ function psrpt_looks_mail_number(string $why, string $number, string $code_end =
 /**
  * Counts one more of something limited per day (UTC), under a hash of $name in limits/<day>/; days
  * before yesterday are cleared on the way. Gives false, and counts nothing, once $most were counted
- * today (or when it cannot count).
+ * today (or when it cannot count). $count: how many it was today, with this one when it was counted.
  */
-function psrpt_looks_limit(string $codes, string $name, int $most, int $now): bool
+function psrpt_looks_limit(string $codes, string $name, int $most, int $now, int &$count = 0): bool
 {
     $limits = $codes . DIRECTORY_SEPARATOR . 'limits';
     $day = $limits . DIRECTORY_SEPARATOR . gmdate('Y-m-d', $now);
@@ -1780,7 +1981,7 @@ function psrpt_looks_limit(string $codes, string $name, int $most, int $now): bo
     if ($ok) {
         ftruncate($handle, 0);
         rewind($handle);
-        fwrite($handle, (string) ($count + 1));
+        fwrite($handle, (string) ++$count);
         fflush($handle);
     }
     flock($handle, LOCK_UN);
@@ -1794,7 +1995,7 @@ function psrpt_looks_limit(string $codes, string $name, int $most, int $now): bo
  * ($set_names, psrpt_looks_sets_list()), and a membership.
  */
 function psrpt_looks_code_words(array $record, array $names, array $skin_names = [], array $emote_names = [], array $set_names = [],
-    array $plate_names = [], array $entrance_names = []): string
+    array $plate_names = [], array $entrance_names = [], array $level_names = []): string
 {
     $words = [];
     foreach (is_array($record['looks'] ?? null) ? $record['looks'] : [] as $id) {
@@ -1825,6 +2026,13 @@ function psrpt_looks_code_words(array $record, array $names, array $skin_names =
     }
     foreach (psrpt_looks_code_entrances($record) as $id) {
         $words[] = 'the entrance ' . ($entrance_names[$id]['name'] ?? $id);
+    }
+    [$levels, $level_credits] = psrpt_looks_code_levels($record);
+    foreach ($levels as $id) {
+        $words[] = $id === 'all' ? 'all levels of VacuumAdventure' : 'the VacuumAdventure level ' . ($level_names[$id] ?? $id);
+    }
+    if ($level_credits > 0) {
+        $words[] = $level_credits === 1 ? 'one VacuumAdventure level to choose' : $level_credits . ' VacuumAdventure levels to choose';
     }
     if (is_string($record['member'] ?? null)) {
         $words[] = 'your membership\'s supporter key';
@@ -1877,13 +2085,18 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
     $released = psrpt_looks_released($dir);
     $plate_names = psrpt_looks_plates_released($dir, $released);
     $entrance_names = psrpt_looks_entrances_list($dir, $released);
+    $level_names = psrpt_looks_levels_known($dir);
     $words = [];
     foreach ($made as $hash => $code) {
-        $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names, $emote_names, $set_names, $plate_names, $entrance_names);
+        $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names, $emote_names, $set_names, $plate_names, $entrance_names, $level_names);
     }
     $gifts = (bool) array_filter($found, fn ($f) => psrpt_looks_kept_by($f[1], $mark));
-    [$subject, $text, $html] = psrpt_looks_mail_lost($words, $gifts);
-    $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address, $subject, $text, $html);
+    // Levels of VacuumAdventure and nothing else: an e-mail of the game's own (docs/supporters.md)
+    $game = !$gifts && !array_filter($found, fn ($f) => !psrpt_looks_code_levels_only($f[1]));
+    [$subject, $text, $html] = $game ? psrpt_looks_mail_lost_game($words)
+        : psrpt_looks_mail_lost($words, $gifts, (bool) array_filter($found, fn ($f) => psrpt_looks_code_levels($f[1]) !== [[], 0]
+            || ($level_names && is_string($f[1]['member'] ?? null))));
+    $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address, $subject, $text, $html, $game ? 'VacuumAdventure' : 'ControlTogether');
     if (!$sent) {
         foreach ($made as $code) {
             @unlink(psrpt_looks_code_file($codes, $code));
@@ -2825,6 +3038,73 @@ function psrpt_looks_counts_sweep(string $counts, int $limit, int $now): void
     fclose($lock);
 }
 
+/**
+ * One more of something of VacuumAdventure's levels today (UTC), for the operator's numbers: "list" (the list was
+ * asked for), "installs" (an installation with a code asked what it has, its first time that day), "members" (one of
+ * them with a membership that runs), or a level's pack fetched, "bought" or "member", by its $level. Only sums, in one
+ * small file a month (counts/levels/<YYYY-MM>.json), kept for two years: nothing says who. A count that cannot be
+ * kept is lost: nobody's level waits for it.
+ */
+function psrpt_looks_level_count(string $dir, string $what, int $now, string $level = ''): void
+{
+    $folder = $dir . DIRECTORY_SEPARATOR . 'counts' . DIRECTORY_SEPARATOR . 'levels';
+    if (!is_dir($folder) && !@mkdir($folder, 0700, true) && !is_dir($folder)) {
+        return;
+    }
+    $file = $folder . DIRECTORY_SEPARATOR . gmdate('Y-m', $now) . '.json';
+    if (!is_file($file)) {
+        foreach (glob($folder . DIRECTORY_SEPARATOR . '????-??.json') ?: [] as $old) {
+            if (basename($old, '.json') < gmdate('Y-m', $now - 731 * 86400)) {
+                @unlink($old);
+            }
+        }
+    }
+    $handle = @fopen($file, 'c+');
+    if ($handle === false) {
+        return;
+    }
+    if (flock($handle, LOCK_EX)) {
+        $days = json_decode((string) stream_get_contents($handle), true);
+        $days = is_array($days) ? $days : [];
+        $day = gmdate('Y-m-d', $now);
+        $days[$day] = is_array($days[$day] ?? null) ? $days[$day] : [];
+        if ($level === '') {
+            $days[$day][$what] = (int) ($days[$day][$what] ?? 0) + 1;
+        } else {
+            $packs = is_array($days[$day][$what] ?? null) ? $days[$day][$what] : [];
+            $days[$day][$what] = [$level => (int) ($packs[$level] ?? 0) + 1] + $packs;
+        }
+        ftruncate($handle, 0);
+        rewind($handle);
+        fwrite($handle, (string) json_encode($days));
+        fflush($handle);
+        flock($handle, LOCK_UN);
+    }
+    fclose($handle);
+}
+
+/**
+ * What psrpt_looks_level_count() counted, by day (UTC), the oldest first.
+ *
+ * @return array<string, array{list: int, installs: int, members: int, bought: array<string, int>, member: array<string, int>}>
+ */
+function psrpt_looks_level_counts(string $dir): array
+{
+    $days = [];
+    $packs = fn ($of): array => array_filter(array_map('intval', is_array($of) ? $of : []), fn ($n, $id) => $n > 0 && psrpt_looks_id((string) $id) !== null, ARRAY_FILTER_USE_BOTH);
+    foreach (glob($dir . DIRECTORY_SEPARATOR . 'counts' . DIRECTORY_SEPARATOR . 'levels' . DIRECTORY_SEPARATOR . '????-??.json') ?: [] as $file) {
+        $month = json_decode((string) @file_get_contents($file), true);
+        foreach (is_array($month) ? $month : [] as $day => $counted) {
+            if (is_array($counted) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $day)) {
+                $days[(string) $day] = ['list' => (int) ($counted['list'] ?? 0), 'installs' => (int) ($counted['installs'] ?? 0), 'members' => (int) ($counted['members'] ?? 0),
+                    'bought' => $packs($counted['bought'] ?? null), 'member' => $packs($counted['member'] ?? null)];
+            }
+        }
+    }
+    ksort($days);
+    return $days;
+}
+
 /** The commands for whoever runs it (the comment at the top); gives the exit status. */
 function psrpt_looks_cli(array $args): int
 {
@@ -2845,7 +3125,8 @@ function psrpt_looks_cli(array $args): int
             return 0;
         }
         // Looks by their ids, skins as skin:<id>, skins to choose as credits:<n>, nameplates as plate:<id>,
-        // emote packs as emote:<id>, entrances as entrance:<id> (of entrances.json)
+        // emote packs as emote:<id>, entrances as entrance:<id> (of entrances.json), levels of VacuumAdventure as
+        // level:<id> or level:all, levels to choose as levels:<n>
         $known = psrpt_looks_list($dir);
         $known_skins = psrpt_looks_skins_list($dir);
         $known_emotes = psrpt_looks_emotes_list($dir);
@@ -2854,7 +3135,10 @@ function psrpt_looks_cli(array $args): int
         $emotes = [];
         $plates = [];
         $entrances = [];
+        $levels = [];
         $credits = 0;
+        $level_credits = 0;
+        $known_levels = psrpt_looks_levels_known($dir) + ['all' => 'all'];
         $entrance_data = json_decode((string) @file_get_contents($dir . DIRECTORY_SEPARATOR . 'entrances.json'), true);
         $known_entrances = [];
         foreach (is_array($entrance_data) && is_array($entrance_data['entrances'] ?? null) ? $entrance_data['entrances'] : [] as $entry) {
@@ -2876,22 +3160,26 @@ function psrpt_looks_cli(array $args): int
                 $plates[substr($id, 6)] = substr($id, 6);
             } elseif (strncmp($id, 'entrance:', 9) === 0 && isset($known_entrances[substr($id, 9)])) {
                 $entrances[substr($id, 9)] = substr($id, 9);
+            } elseif (preg_match('/^levels:([1-9][0-9]{0,2})$/', $id, $m)) {
+                $level_credits += (int) $m[1];
+            } elseif (strncmp($id, 'level:', 6) === 0 && isset($known_levels[substr($id, 6)])) {
+                $levels[substr($id, 6)] = substr($id, 6);
             } elseif (isset($known[$id])) {
                 $looks[$id] = $id;
             } else {
-                fwrite(STDERR, 'looks.json has no look "' . $id . '" (skins as skin:<id> from skins.json, skins to choose as credits:<n>, emote packs as emote:<id> from emotes.json, nameplates as plate:<id>, entrances as entrance:<id> from entrances.json, a set as set:<id> alone)' . "\n");
+                fwrite(STDERR, 'looks.json has no look "' . $id . '" (skins as skin:<id> from skins.json, skins to choose as credits:<n>, emote packs as emote:<id> from emotes.json, nameplates as plate:<id>, entrances as entrance:<id> from entrances.json, VacuumAdventure levels as level:<id> or level:all, levels to choose as levels:<n>, a set as set:<id> alone)' . "\n");
                 return 1;
             }
         }
         $code = psrpt_looks_code_create($codes, array_values($looks), trim((string) $args[1]), '', '', array_values($skins), $credits, array_values($emotes),
-            array_values($plates), array_values($entrances));
+            array_values($plates), array_values($entrances), array_values($levels), $level_credits, 'hand');
         if ($code === null) {
             fwrite(STDERR, "the code could not be stored in $codes\n");
             return 1;
         }
         fwrite(STDOUT, $code . "\n" . 'for ' . implode(', ', array_merge($looks, array_map(fn ($s) => 'skin ' . $s, $skins), array_map(fn ($e) => 'emotes ' . $e, $emotes),
-            array_map(fn ($p) => 'nameplate ' . $p, $plates), array_map(fn ($e) => 'entrance ' . $e, $entrances)))
-            . ($credits > 0 ? ($looks || $skins || $emotes || $plates || $entrances ? ', ' : '') . $credits . ' skin(s) to choose' : '')
+            array_map(fn ($p) => 'nameplate ' . $p, $plates), array_map(fn ($e) => 'entrance ' . $e, $entrances),
+            array_map(fn ($l) => 'level ' . $l, $levels), $credits > 0 ? [$credits . ' skin(s) to choose'] : [], $level_credits > 0 ? [$level_credits . ' level(s) to choose'] : []))
             . '; its packs name ' . psrpt_looks_stamp(hash('sha256', trim((string) $args[1]))) . "\n");
         return 0;
     }
@@ -3026,6 +3314,7 @@ function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, a
     psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits,
         'emotes' => psrpt_looks_code_emotes($record), 'plates' => psrpt_looks_code_plates($record), 'entrances' => psrpt_looks_code_entrances($record),
         'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'] ?? null, $skins_released, time())]
+        + psrpt_looks_levels_said($record)
         + ($set !== '' && $skins ? ['set' => $set] : [])
         + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time(), psrpt_looks_member_after($codes, $owner, $member, time())) : []));
 }
@@ -3051,7 +3340,7 @@ function psrpt_looks_take(string $codes, string $file, string $code_hash, string
     [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
     $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
     if (!$looks && $member === '' && !$code_skins && $code_credits === 0 && !psrpt_looks_code_emotes($record) && !psrpt_looks_code_plates($record)
-        && !psrpt_looks_code_entrances($record)) {
+        && !psrpt_looks_code_entrances($record) && psrpt_looks_code_levels($record) === [[], 0]) {
         psrpt_looks_unlock($handle);
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be read right now, try again']);
     }
@@ -3085,6 +3374,13 @@ function psrpt_looks_take(string $codes, string $file, string $code_hash, string
         psrpt_looks_unlock($handle, $keep !== '' ? $record : null);
     }
     psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member, $record, $skins_released);
+}
+
+/** What an answer says of a code's levels: nothing for a code that has none. @return array{levels?: list<string>, level_credits?: int} */
+function psrpt_looks_levels_said(array $record): array
+{
+    [$levels, $credits] = psrpt_looks_code_levels($record);
+    return $levels || $credits > 0 ? ['levels' => $levels, 'level_credits' => $credits] : [];
 }
 
 /** A code's looks (well-formed ids) and its membership's name, or "". @return array{0: list<string>, 1: string} */
@@ -3245,7 +3541,7 @@ function psrpt_looks_purchases(string $codes, string $owner, string $mark, array
         $emotes = psrpt_looks_code_emotes($record);
         $plates = psrpt_looks_code_plates($record);
         $entrances = psrpt_looks_code_entrances($record);
-        if (!$looks && !$skins && $credits === 0 && $member === '' && !$emotes && !$plates && !$entrances) {
+        if (!$looks && !$skins && $credits === 0 && $member === '' && !$emotes && !$plates && !$entrances && psrpt_looks_code_levels($record) === [[], 0]) {
             continue;
         }
         $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
@@ -3255,6 +3551,7 @@ function psrpt_looks_purchases(string $codes, string $owner, string $mark, array
             'plates' => $plates, 'entrances' => $entrances,
             'used' => count($owners), 'most' => psrpt_looks_most($codes, $member), 'here' => in_array($owner, $owners, true),
             'given' => (is_int($record['given'] ?? null) || isset($record['kept'])) && !psrpt_looks_kept_by($record, $mark), 'at' => (int) ($record['created'] ?? 0)]
+            + psrpt_looks_levels_said($record)
             + (psrpt_looks_kept_by($record, $mark) ? ['gift' => true] : [])
             + ($set !== '' && $skins ? ['set' => $set] : [])
             + ($member !== '' ? psrpt_looks_member_says($paid) : []);
@@ -3415,8 +3712,51 @@ function psrpt_looks_owned_entrances(string $codes, string $owner): array
 }
 
 /**
- * One signed proof for each skin, look, emote pack, nameplate and entrance the installation owns: "psrpt-o1.<payload>.<signature>",
- * the payload {"v":1,"inst":"<its key>","item":"skin:<id>"|"look:<id>"|"emote:<id>"|"plate:<id>"|"entrance:<id>","iat":<now>,"exp":<until>}
+ * What an installation's live codes hold of VacuumAdventure: the levels, how many it may still choose, whether one of the codes is
+ * a membership's, and the code a level is chosen with ('' for none).
+ *
+ * @return array{0: list<string>, 1: int, 2: bool, 3: string}
+ */
+function psrpt_looks_owned_levels(string $codes, string $owner, int $now = 0): array
+{
+    $levels = [];
+    $credits = 0;
+    $member = false;
+    $from = '';
+    foreach (psrpt_looks_index($codes, $owner) as $code_hash) {
+        $record = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . $code_hash . '.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - 64 hex digits (psrpt_looks_index()), in the codes folder
+        if (!is_array($record) || !psrpt_looks_live($record) || !in_array($owner, is_array($record['owners'] ?? null) ? $record['owners'] : [], true)) {
+            continue;
+        }
+        if ($now > 0) {
+            psrpt_looks_seen_touch($codes, $code_hash, $record, $owner, $now);
+        }
+        [$here, $some] = psrpt_looks_code_levels($record);
+        foreach ($here as $level) {
+            $levels[$level] = $level;
+        }
+        $credits += $some;
+        $from = $from === '' && $some > 0 ? $code_hash : $from;
+        $member = $member || is_string($record['member'] ?? null);
+    }
+    return [array_values($levels), $credits, $member, $from];
+}
+
+/**
+ * The answer to levels and choose_level: what the installation has of VacuumAdventure, with a proof for each level.
+ *
+ * @return never
+ */
+function psrpt_looks_levels_answer(string $codes, string $owner, $inst, array $skins_released): void
+{
+    [$levels, $credits, $member] = psrpt_looks_owned_levels($codes, $owner, time());
+    psrpt_looks_answer(200, ['ok' => true, 'levels' => $levels, 'level_credits' => $credits, 'member' => $member,
+        'proofs' => psrpt_looks_proofs($codes, $owner, $inst, $skins_released, time())]);
+}
+
+/**
+ * One signed proof for each skin, look, emote pack, nameplate, entrance and level the installation owns: "psrpt-o1.<payload>.<signature>",
+ * the payload {"v":1,"inst":"<its key>","item":"skin:<id>"|"look:<id>"|"emote:<id>"|"plate:<id>"|"entrance:<id>"|"level:<id>","iat":<now>,"exp":<until>}
  * (coplay's ownership.h checks it, offline, by the public key built into the apps). None without a
  * proof key, without an installation key, or for a token whose installation key is another.
  *
@@ -3443,7 +3783,7 @@ function psrpt_looks_proofs(string $codes, string $owner, $inst_text, array $ski
     $items = [];
     foreach (array_merge(array_map(fn ($s) => 'skin:' . $s, $skins), array_map(fn ($l) => 'look:' . $l, $looks),
         array_map(fn ($e) => 'emote:' . $e, $emotes), array_map(fn ($p) => 'plate:' . $p, $plates),
-        array_map(fn ($e) => 'entrance:' . $e, $entrances)) as $item) {
+        array_map(fn ($e) => 'entrance:' . $e, $entrances), array_map(fn ($l) => 'level:' . $l, psrpt_looks_owned_levels($codes, $owner)[0])) as $item) {
         $items[] = [$item, $until];
     }
     if ($supporter !== null && isset($supporter['exp']) && (int) $supporter['exp'] > $now) {
@@ -3843,6 +4183,16 @@ if ($method !== 'POST') {
         readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in entrances.json, under basename()
         exit;
     }
+    if (isset($_GET['levels'])) {
+        // TikNova's levels of VacuumAdventure for one version of the game: which there are, signed, for the app to compare its own with
+        $folder = psrpt_looks_levels_dir($dir, $_GET['levels']);
+        $signed = $folder !== null ? psrpt_looks_levels_signed($folder) : null;
+        if ($signed === null) {
+            psrpt_looks_answer(404, ['ok' => false, 'error' => 'there are no levels for this version']);
+        }
+        psrpt_looks_level_count($dir, 'list', time());
+        psrpt_looks_answer(200, ['ok' => true, 'levels' => $signed]);
+    }
     // The next look: its day, its hint and its tease, nothing that names it (psrpt_looks_next())
     $next = psrpt_looks_next($dir);
     $memberships = psrpt_looks_memberships_list($dir);
@@ -3901,6 +4251,7 @@ if ($action === 'peek') {
     psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $code_skins, 'skin_credits' => $code_credits,
         'emotes' => psrpt_looks_code_emotes($record), 'plates' => psrpt_looks_code_plates($record), 'entrances' => psrpt_looks_code_entrances($record),
         'used' => count($owners), 'most' => psrpt_looks_most($codes, $member)]
+        + psrpt_looks_levels_said($record)
         + ($set !== '' && $code_skins ? ['set' => $set] : [])
         + ($member !== '' ? psrpt_looks_member_says($paid) : []));
 }
@@ -4433,6 +4784,95 @@ if ($action === 'proof') {
     }
     psrpt_looks_answer(200, ['ok' => true, 'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'], $skins_released, time(), $supporter)]
         + ($supporter_error !== null ? ['supporter' => $supporter_error] : []));
+}
+
+if ($action === 'levels' || $action === 'choose_level') {
+    // VacuumAdventure in TikNova: what this installation has, and one of its level credits spent on a level of its choice
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    if ($action === 'levels') {
+        $asked = 0;
+        if (!psrpt_looks_limit($codes, 'levels:' . $owner, PSRPT_LOOKS_PROOFS_PER_DAY, time(), $asked)) {
+            psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'this app asked often enough today; try again tomorrow']);
+        }
+        // Its first time today, with a code: counted, not named
+        if ($asked === 1 && psrpt_looks_index($codes, $owner)) {
+            psrpt_looks_level_count($dir, 'installs', time());
+            if (psrpt_looks_member_after($codes, $owner, '', time()) > 0) {
+                psrpt_looks_level_count($dir, 'members', time());
+            }
+        }
+        psrpt_looks_levels_answer($codes, $owner, $_POST['inst'] ?? null, $skins_released);
+    }
+    $level = psrpt_looks_id($_POST['level'] ?? null);
+    if ($level === null || !isset(psrpt_looks_levels_known($dir)[$level])) {
+        psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such level']);
+    }
+    if (!psrpt_looks_limit($codes, 'choose_level:' . $owner, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_CHOOSE_PER_DAY', (string) PSRPT_LOOKS_CHOOSE_PER_DAY)), time())) {
+        psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'enough levels were chosen for today; try again tomorrow']);
+    }
+    [$levels, , , $from] = psrpt_looks_owned_levels($codes, $owner);
+    if (in_array($level, $levels, true) || in_array('all', $levels, true)) {
+        psrpt_looks_answer(409, ['ok' => false, 'code' => 'covered', 'error' => 'this level is there already']);
+    }
+    $locked = $from !== '' ? psrpt_looks_lock($codes . DIRECTORY_SEPARATOR . $from . '.json', false) : null;
+    if ($locked === null) {
+        psrpt_looks_answer(403, ['ok' => false, 'code' => 'none', 'error' => 'there are no levels left to choose']);
+    }
+    [$handle, $record] = $locked;
+    // Read again under the lock: another installation of the same code may have been quicker
+    [$here, $some] = psrpt_looks_code_levels($record);
+    if (!psrpt_looks_live($record) || $some < 1 || in_array($level, $here, true)) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(409, ['ok' => false, 'code' => 'again', 'error' => 'this code was just used somewhere else, try again']);
+    }
+    $record['levels'] = array_merge($here, [$level]);
+    $record['level_credits'] = $some - 1;
+    // Which of them were chosen, for the operator's numbers: with level_credits also how many it was made with
+    $record['chosen'] = array_merge(is_array($record['chosen'] ?? null) ? $record['chosen'] : [], [$level]);
+    if (!psrpt_looks_unlock($handle, $record)) {
+        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this level cannot be chosen right now, try again']);
+    }
+    psrpt_looks_levels_answer($codes, $owner, $_POST['inst'] ?? null, $skins_released);
+}
+
+if ($action === 'level') {
+    // A level's pack, for an installation that has it or for a supporter
+    $folder = psrpt_looks_levels_dir($dir, $_POST['engine'] ?? null);
+    $level = psrpt_looks_id($_POST['id'] ?? null);
+    $file = $folder !== null && $level !== null ? $folder . DIRECTORY_SEPARATOR . basename($level) . '.zip' : '';
+    if ($file === '' || !is_file($file)) { // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, in a folder named by 1 to 4 digits, under basename()
+        psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such level']);
+    }
+    if (($_POST['key'] ?? '') === '' && ($_POST['owner'] ?? '') !== '') {
+        $owner = psrpt_looks_owner($_POST['owner']);
+        $levels = $owner !== null ? psrpt_looks_owned_levels($codes, $owner)[0] : [];
+        if (!in_array($level, $levels, true) && !in_array('all', $levels, true)) {
+            psrpt_looks_answer(403, ['ok' => false, 'code' => 'not_covered', 'error' => 'no code redeemed in this app covers this level']);
+        }
+        $who = 'level-owner:' . $owner;
+        $as = 'bought';
+    } else {
+        $supporter = psrpt_looks_supporter($_POST['key'] ?? null);
+        if (is_string($supporter)) {
+            psrpt_looks_answer(403, ['ok' => false, 'error' => $supporter]);
+        }
+        $who = 'level-key:' . $supporter['id'];
+        $as = 'member';
+    }
+    if (!psrpt_looks_limit($codes, $who, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_LEVELS_PER_DAY', (string) PSRPT_LOOKS_LEVELS_PER_DAY)), time())) {
+        psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'enough levels were fetched for today; try again tomorrow']);
+    }
+    psrpt_looks_level_count($dir, $as, time(), $level);
+    header('Content-Type: application/octet-stream');
+    header('Content-Length: ' . (string) filesize($file)); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - as above
+    header('Content-Disposition: attachment; filename="' . $level . '.zip"');
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - as above
+    exit;
 }
 
 if ($action !== 'get') {

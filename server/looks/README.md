@@ -303,7 +303,10 @@ variable): **`PSRPT_LOOKS_MAIL_KEY`**, the key (the website's `PSRPT_KOFI_FINGER
 sends a plain-text e-mail (UTF-8) and says whether it went out. With a fourth parameter,
 `string $html`, it gets the same e-mail as HTML too, in the project's own layout (the shop's code
 e-mails' dark card, the app's icon and name, the number or code large in a box), and sends both as
-`multipart/alternative`; a mailer with three parameters keeps sending the text alone. Without both, `lost`, `move` and
+`multipart/alternative`; a mailer with three parameters keeps sending the text alone. A fifth one,
+`string $as`, is the sender's name: `ControlTogether`, or `VacuumAdventure` for the new codes of an
+address whose codes hold that game's levels and nothing else, an e-mail in the game's own look that
+names TikNova, where they are redeemed. Without both, `lost`, `move` and
 `move_confirm` answer 501 `"code":"unavailable"` and nothing else changes; redeeming then says that a
 full code cannot be moved.
 
@@ -402,7 +405,7 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_LOOKS_OWNERS_PER_CODE` | 6 | Installations one code works on (one place of a membership); ControlTogether and CryptoPad take one each (3 until 2026-12) |
 | `PSRPT_SUPPORTER_POOL` | `pool.txt` in the codes folder | The supporter keys signed ahead |
 | `PSRPT_LOOKS_MAIL_KEY` | (none) | The key of the mail marks: the shop's webhook's (secret); without it no lost and no move |
-| `PSRPT_LOOKS_MAILER` | (none) | Only in `psrpt_looks.config.php`: `fn(string $to, string $subject, string $text, string $html): bool`, sends the e-mail as text and HTML (with three parameters, text only) |
+| `PSRPT_LOOKS_MAILER` | (none) | Only in `psrpt_looks.config.php`: `fn(string $to, string $subject, string $text, string $html, string $as): bool`, sends the e-mail as text and HTML from the sender's name `$as` (with four parameters, without the name; with three, text only) |
 | `PSRPT_LOOKS_LOST_PER_DAY` | 3 | New codes one e-mail address may ask for per day (UTC) |
 | `PSRPT_LOOKS_MOVES_PER_DAY` | 3 | Numbers for moving one code per day (UTC) |
 | `PSRPT_LOOKS_TEASE_BYTES` | 2048 | Only as the constant: the most a next look's tease may weigh |
@@ -505,6 +508,43 @@ linked to them (docs/friends.md "Bring your friends").
   sweep on the day's first invite or vouch request forgets them in every invite); after the set is given, only how
   many they were. The server never learns who the friends are or who brought whom beyond the code.
 
+### Levels of VacuumAdventure (TikNova)
+
+TikNova (github.com/Crypto90/TikNova) has a 3D game, VacuumAdventure, whose first two levels are free. The others are bought in
+the same Ko-fi shop, or open with the same membership, and this server hands them out: one level of the buyer's choice, five
+of their choice, or all of them for good. ControlTogether shows nothing of them.
+
+The looks folder holds them as
+
+```
+levels/offers.json          what the shop's items hold: {"offers":[{"kofi":"<item code>","levels":1},
+                            {"kofi":"<item code>","levels":5},{"kofi":"<item code>","all":true}]}
+levels/<engine>/levels.json the signed list of the packs for one version of the game: {"list":"<text>","sig":"<Ed25519>"}
+levels/<engine>/<id>.zip    a pack
+```
+
+- All of them are made by TikNova's `scripts/home_levels.py pack <folder> --key <its private key>`: copy them as they are, the
+  packs first, then `offers.json`, and `levels.json` last. A level that is packed anew reaches everybody who has it within a day.
+  `home_levels.py shop <folder>` signs only prices and items anew; the list carries them to the app. An item that is no longer
+  sold stays in `offers.json`, so that a late order still gets its levels. The app only unpacks what the signed list names. This file checks
+  no signature. The folder must not be reachable from the web, as the looks folder itself.
+- A code holds levels as `"levels":["japan"]` (`"all"`: every level, those of later too) and levels its buyer still chooses as
+  `"level_credits":5` (`php psrpt_looks.php issue <order> level:japan`, `level:all`, `levels:5`). redeem, peek and purchases
+  say both, only for a code that has any, and a code of levels alone works. Each level is an ownership proof `level:<id>`.
+- A supporter key opens every level while it runs. What was bought stays when a membership ends.
+- The operator's numbers say nothing of who: `counts/levels/<YYYY-MM>.json` has for each day (UTC) how often the list was
+  asked for, how many installations with a code asked what they have, how many of them have a membership that runs, and how often
+  each pack was fetched, bought or as a member. They are kept for two years (`psrpt_looks_level_counts()`). A code's record says
+  where it came from (`"from"`: `kofi`, or `hand` for one the operator made) and which of its levels were chosen (`"chosen"`).
+- **The shop's webhook** makes the code of an order with one more question for each of its items:
+
+  ```php
+  $offer = psrpt_looks_level_offer($looks_dir, $item_code);          // [levels, levels to choose], or null
+  if ($offer !== null) {
+      $code = psrpt_looks_code_create($codes, [], $order, '', $mail_mark, [], 0, [], [], [], $offer[0], $offer[1], 'kofi');
+  }
+  ```
+
 ## Protocol
 
 ```
@@ -515,6 +555,13 @@ GET  ?v=1&emote=<id>       an emote pack's file (application/octet-stream), see 
 GET  ?v=1&entrance=<id>    an entrance's file (application/octet-stream), see Entrances
 POST v=1 action=proof owner=<token> inst=<installation key>
                            {"ok":true,"proofs":["psrpt-o1.…"]}; 503 no_proofs (no proof key), 403 other_installation
+GET  ?v=1&levels=<engine>  {"v":1,"ok":true,"levels":{"list","sig"}}, see Levels of VacuumAdventure; 404 for none
+POST v=1 action=levels owner=<token> inst=<installation key>
+                           {"ok":true,"levels":["japan"],"level_credits":4,"member":false,"proofs":[...]}: of all its codes
+POST v=1 action=choose_level owner=<token> inst=<installation key> level=<id>
+                           as levels; 409 covered, 403 none, 404 for no such level
+POST v=1 action=level id=<id> engine=<n> owner=<token>     (or key=<supporter key>)
+                           a level's pack (application/octet-stream), or 403
 POST v=1 action=get id=<id> key=<supporter key>
 POST v=1 action=get id=<id> owner=<owner token>
                            the pack (application/octet-stream), or {"v":1,"ok":false,"error":"..."}
