@@ -9485,8 +9485,12 @@ TEST(net_meet_nothing_is_known_of_a_new_invites_room_before_its_first_answer)
 		return reach.meet_taken;
 	}, 3000));
 	CHECK(!ours);
+	// Held back, or the new room's own answer could be here before the look at it
+	slow.hold = true;
 	h.host->SetSecret(h.config.secret);
 	CHECK(!h.host->Reach().meet_taken && h.host->Reach().meet != MeetState::Ok);
+	slow.hold = false;
+	CHECK(WaitFor([&] { return h.host->Reach().meet == MeetState::Ok; }, 3000));
 }
 
 /** Twenty seconds without the meeting point, at the app's own times and the meeting point's, `faster` times as fast: does the host keep its room? */
