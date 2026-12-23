@@ -1852,20 +1852,31 @@ $told = '[$d, $c] = $in; @mkdir($c); $m = str_repeat("c", 64); psrpt_looks_code_
 mkdir($work . '/looks-without-levels', 0700, true);
 $named = [$lib($told, [$work . '/looks', $work . '/codes-a']), $lib($told, [$work . '/looks-without-levels', $work . '/codes-b'])];
 check('a membership\'s new code names TikNova too, once there are levels', $named[0][0] === [1, true] && $named[1][0] === [1, false], $named);
-// an address whose codes hold levels alone gets the game's own e-mail, from its name; with anything else beside them, ControlTogether's
+// codes that hold levels alone go in the game's own e-mail, from its name; what else the address bought in ControlTogether's beside it
 $lost_game = $lib('[$d, $c] = $in; $m = str_repeat("e", 64); $out = [];
     psrpt_looks_code_create($c, [], "kofi-game-1", "", $m, [], 0, [], [], [], ["all"]); psrpt_looks_code_create($c, [], "kofi-game-2", "", $m, [], 0, [], [], [], ["moon"], 4);
     $send = function (string $to, string $subject, string $text, string $html, string $as) use (&$out): bool { $out[] = [$subject, $text, $html, $as]; return true; };
     psrpt_looks_lost($c, $d, $m, "player@buyer.example", $send, time());
-    psrpt_looks_code_create($c, ["neon-night"], "kofi-game-3", "", $m); psrpt_looks_lost($c, $d, $m, "player@buyer.example", $send, time()); return $out;', [$work . '/looks', $work . '/codes-g'])[0];
+    psrpt_looks_code_create($c, ["neon-night"], "kofi-game-3", "", $m); psrpt_looks_lost($c, $d, $m, "player@buyer.example", $send, time());
+    // One of the two does not go out: its codes stay as they were, the others are replaced
+    $before = psrpt_looks_codes_of_mark($c, $m);
+    $some = fn (string $to, string $subject, string $text, string $html, string $as): bool => $as === "VacuumAdventure";
+    $out[] = psrpt_looks_lost($c, $d, $m, "player@buyer.example", $some, time());
+    $after = psrpt_looks_codes_of_mark($c, $m);
+    $out[] = [count($before), count($after), array_map(fn ($r) => $r["looks"] ?? [], array_values(array_intersect_key($after, $before)))];
+    $out[] = psrpt_looks_lost($c, $d, str_repeat("f", 64), "nobody@buyer.example", $send, time());
+    return $out;', [$work . '/looks', $work . '/codes-g'])[0];
 [$subject, $text, $html, $as] = $lost_game[0] ?? ['', '', '', ''];
 check('levels alone: new codes in an e-mail of VacuumAdventure\'s own, that says TikNova and nothing of ControlTogether', $as === 'VacuumAdventure' && $subject === 'Your new codes for VacuumAdventure'
     && count($codes_in($text)) === 2 && $codes_in($text) === $codes_in($html) && strpos($text, 'TikNova under 3D Games > VacuumAdventure > Levels') !== false
     && strpos($text, 'the VacuumAdventure level On the moon, 4 VacuumAdventure levels to choose') !== false && stripos($text . $html . $subject, 'ControlTogether') === false, $lost_game[0] ?? null);
 check('and in the game\'s look: its picture and colours, none of the other\'s', strpos($html, 'https://vacuumadventure.com/media/share.jpg') !== false && strpos($html, '#ffcd5c') !== false
     && strpos($html, '#8c52ff') === false && strpos($html, '#a77bff') === false && strpos($html, '#e7e4fa') === false && strpos($html, '<script') === false, $html);
-check('with a look among them, ControlTogether\'s e-mail names both apps', ($lost_game[1][3] ?? '') === 'ControlTogether' && ($lost_game[1][0] ?? '') === 'Your new codes for ControlTogether'
-    && strpos($lost_game[1][1] ?? '', 'TikNova') !== false && strpos($lost_game[1][2] ?? '', '#8c52ff') !== false, $lost_game[1] ?? null);
+check('with a look beside them, the levels still go in the game\'s own e-mail', ($lost_game[1][3] ?? '') === 'VacuumAdventure' && count($codes_in($lost_game[1][1] ?? '')) === 2
+    && stripos(implode(' ', $lost_game[1] ?? []), 'ControlTogether') === false, $lost_game[1] ?? null);
+check('and the look in ControlTogether\'s, without a word of the game', ($lost_game[2][3] ?? '') === 'ControlTogether' && ($lost_game[2][0] ?? '') === 'Your new code for ControlTogether'
+    && count($codes_in($lost_game[2][1] ?? '')) === 1 && stripos(($lost_game[2][1] ?? '') . ($lost_game[2][2] ?? ''), 'VacuumAdventure') === false && strpos($lost_game[2][2] ?? '', '#8c52ff') !== false, $lost_game[2] ?? null);
+check('an e-mail that does not go out leaves its own codes as they were, and only those', array_slice($lost_game, 3) === [2, [3, 3, [['neon-night']]], 0], array_slice($lost_game, 3));
 [$st, $out, $err] = $cli(['issue', 'kofi-level-0001', 'levels:1']);
 check('a code for one level to choose', $st === 0 && preg_match($code_re, $out, $m) === 1 && strpos($out, 'for 1 level(s) to choose') !== false, [$st, $out, $err]);
 $level_code = $m[0] ?? '';
