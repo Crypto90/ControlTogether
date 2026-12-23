@@ -531,7 +531,13 @@ class MainActivity : ComponentActivity() {
             hostTalkAsked = true
             askMic.launch(android.Manifest.permission.RECORD_AUDIO)
         } else
-            h.talk(on)
+            hostVoice(h, on)
+    }
+
+    /** The microphone's permission is there: the service that keeps sharing going hears of it first (behind the game it needs to). */
+    private fun hostVoice(h: HostShare, on: Boolean) {
+        HostingService.voice(on)
+        h.talk(on)
     }
     // Your game computer
     private val gcStore by lazy { GameComputerStore(this) }
@@ -1413,7 +1419,7 @@ class MainActivity : ComponentActivity() {
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             if (consoleMicAsked) consoleSession?.let { it.askMic = null; it.setMic(true) }
-            else if (hostTalkAsked) hostShare?.talk(true) else session?.talk(true)
+            else if (hostTalkAsked) hostShare?.let { hostVoice(it, true) } else session?.talk(true)
         }
         hostTalkAsked = false
         // A session's start: the webcam's question after the microphone's
@@ -2023,9 +2029,15 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra("remote_test", false) == true) net.gamernova.controltogether.ui.RemoteTest.noKeyboard = true // the tests' way in
         // The UI pictures: the page of this device shared, its room open without the screen. On this device alone (no
         // meeting point, no list of rooms, no router): its link and room code are made up
-        if (intent?.getBooleanExtra("host_test", false) == true && hostShare == null)
+        if (intent?.getBooleanExtra("host_test", false) == true && hostShare == null) {
             hostShare = newHost(HostSetup(policy = 2, listed = false, title = "", game = "", lang = "", console = "", gameComputer = false, device = true), test = true)
                 .also { it.startForTest() }
+            // The emulator test: its voice chat, and the service that keeps the microphone behind another app
+            if (intent?.getBooleanExtra("host_voice", false) == true) {
+                HostingService.startConsole(this)
+                hostTalk(true)
+            }
+        }
         // The UI pictures (mobile/android/scripts/ui-pictures.sh): a page over the start page at once
         // The Join page with rooms, with an invite's preview; the Host page with consoles (demo_rooms, join_text, demo_consoles)
         if (intent?.getBooleanExtra("demo_rooms", false) == true) net.gamernova.controltogether.ui.JoinTest.rooms = true
@@ -2196,10 +2208,18 @@ class MainActivity : ComponentActivity() {
         if (!again) supportGuestOver()
         (supportGuest ?: SupportTally().also { supportGuest = it }).guest(lifecycleScope, s) { names, ms -> friends?.played(names, ms) }
         (nightGuest ?: GameNight().also { nightGuest = it }).guest(lifecycleScope, s)
+        // The host may make a new invite while we are in and hand it to us: Join again and Recent sessions go by it then
+        var current = invite.trim()
+        s.onInvite = { text -> runOnUiThread {
+            // Not a room link, which leads to it by itself
+            if (session === s && lastInvite.trim() == current) lastInvite = text
+            recent = keep.renew(current, text)
+            current = text
+        } }
         // In: the session goes into Recent sessions with its host's name (not a turn of a viewer queue: a ticket lets in once)
         if (ticket.isEmpty()) lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
-            recent = keep.remember(invite.trim(), joined!!.hostName)
+            recent = keep.remember(current, joined!!.hostName)
         }
         // In: the voice chat (the microphone, muted where Settings say so) and the webcam, as Settings start them
         lifecycleScope.launch {
@@ -2317,6 +2337,8 @@ class MainActivity : ComponentActivity() {
         myComputers = gcStore.list()
         hiddenConsoles = own.hidden()
         if (session == null && consoleSession == null && finder == null) startFinder()
+        // Voice chat switched on from the companion while the app was behind another one: Android lets the service have the microphone now
+        if (hostShare?.talking?.value == true) HostingService.voice(true)
         // At the start and back in front: the supporter's proof for the heart, when the key is valid and the
         // proof older than six hours (LiveLooks, off the main thread)
         LiveLooks.refreshSupporterProof(this)

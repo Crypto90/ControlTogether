@@ -261,6 +261,7 @@ C.SettingsPage {
 
                 Text {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: qsTr("Version %1").arg(Qt.application.version)
                     wrapMode: Text.WordWrap
                     color: "#e7e4fa"
@@ -353,6 +354,7 @@ C.SettingsPage {
                         color: C.Theme.text
                         font.pixelSize: 13
                         font.weight: Font.Bold
+                        textFormat: Text.PlainText
                         text: page.up.state === "download" ? qsTr("Downloading version %1… %2 %").arg(page.newer).arg(Math.round(page.up.progress * 100))
                               : page.up.state === "check" ? qsTr("Checking the download…")
                               : page.up.state === "install" ? qsTr("Putting version %1 in place…").arg(page.newer)
@@ -398,6 +400,7 @@ C.SettingsPage {
                     lineHeight: 1.15
                     color: page.up.state === "failed" ? "#ffc2d1" : C.Theme.textDim
                     font.pixelSize: 12
+                    textFormat: Text.PlainText
                     text: page.up.state === "failed" ? page.up.error
                           : !page.up.possible ? page.up.reason
                           : Chiaki.session ? qsTr("After the game: an update closes the app.") : ""
@@ -586,6 +589,7 @@ C.SettingsPage {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: qsTr("Version %1").arg(entry.modelData.version)
                                 color: C.Theme.text
                                 font.pixelSize: 15
@@ -606,6 +610,7 @@ C.SettingsPage {
                             Text {
                                 Layout.rightMargin: 8
                                 visible: !entry.open
+                                textFormat: Text.PlainText
                                 text: entry.modelData.changes.length === 1 ? qsTr("1 change") : qsTr("%1 changes").arg(entry.modelData.changes.length)
                                 color: C.Theme.textDim
                                 font.pixelSize: 12
@@ -690,6 +695,7 @@ C.SettingsPage {
                     Text {
                         Layout.rightMargin: 8
                         visible: !page.allVersions
+                        textFormat: Text.PlainText
                         text: earlierButton.more === 1 ? qsTr("1 more") : qsTr("%1 more").arg(earlierButton.more)
                         color: C.Theme.textDim
                         font.pixelSize: 12
@@ -983,6 +989,7 @@ C.SettingsPage {
 
                             Text {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: qsTr("Version %1, powered by GamerNova.net").arg(Qt.application.version)
                                 wrapMode: Text.WordWrap
                                 color: "#e7e4fa"
@@ -1016,6 +1023,7 @@ C.SettingsPage {
 
                             Text {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: credit.modelData.text
                                 wrapMode: Text.WordWrap
                                 lineHeight: 1.15

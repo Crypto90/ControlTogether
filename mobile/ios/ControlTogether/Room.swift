@@ -17,7 +17,7 @@ struct AvatarView: View {
     var body: some View {
         ZStack {
             Circle().fill(player.host ? Ct.buttonFrom : Ct.raised)
-            if let data = blobs[player.avatar], let image = UIImage(data: data) {
+            if let data = blobs[player.avatar], let image = UIImage(others: data) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Text(String(player.name.prefix(1)).uppercased()).font(Ct.font(14, .bold)).foregroundColor(.white)

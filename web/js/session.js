@@ -164,6 +164,8 @@ export class Session {
     /** The last clip heard of from each player (slot): it is told twice. */
     this.clipsSeen = new Map();
     this.emotesSeen = [];
+    /** The number of the last new key of the invite taken (onNewKey). */
+    this.newKeyNumber = 0;
     /** Handing control on: sent a few times, until the state shows it is done. */
     this.controlSeq = 0;
     this.controlOut = null;
@@ -882,6 +884,17 @@ export class Session {
       case P.PT.FriendAsk:
         this.onFriendAsk(payload, now);
         break;
+      case P.PT.NewKey: {
+        // The host made a new invite: the one we came with leads in no more, this key does
+        const k = P.readNewKey(payload);
+        if (!k) break;
+        // Always acknowledged: the earlier answer may have been lost
+        this.send(P.u32Frame(P.PT.NewKeyAck, k.number));
+        if (k.number <= this.newKeyNumber) break; // the same again, or an older one that comes late
+        this.newKeyNumber = k.number;
+        if (this.h.onNewKey) this.h.onNewKey(k.secret);
+        break;
+      }
       case P.PT.Bye: {
         const reason = payload.length ? payload[0] : P.BYE_HOST_ENDED;
         this.lost(reason === P.BYE_KICKED ? 'kicked' : reason === P.BYE_RECONNECTING ? 'reconnecting'

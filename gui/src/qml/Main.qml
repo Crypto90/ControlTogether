@@ -42,6 +42,45 @@ Item {
             item.forceActiveFocus(Qt.TabFocusReason);
     }
 
+    /**
+     * Something of this window lies over the running game: a page on top of the stream view (the Host page to share
+     * something else), or one of the window's own questions and panels (a click in the tray). What the stream view
+     * opens itself holds the input itself.
+     */
+    readonly property bool overGame: !!Chiaki.session && (stack.depth > 1 || asking)
+    /** One of the window's own questions and panels is open. */
+    readonly property bool asking: infoDialog.visible || confirmDialog.visible || sessionOverDialog.visible || friendsPanel.visible
+        || ownShop.visible || gameComputerUpdateDialog.visible || weeklyLookNotice.visible || supportNotice.visible
+        || gameNight.visible || bringEarned.visible || (!!clipDialog && clipDialog.visible)
+    onOverGameChanged: holdInput(overGame)
+    /** Mouse, touch, keys and controller are its own meanwhile and the game gets nothing: held once, however much is open. */
+    property bool holdingInput: false
+
+    function holdInput(on) {
+        if (on === holdingInput)
+            return;
+        holdingInput = on;
+        if (on)
+            Chiaki.window.grabInput();
+        else
+            Chiaki.window.releaseInput();
+    }
+
+    /** Display, Renderer or Colour mapping from the stream menu is open: a card that holds the input itself (grabInput). */
+    readonly property bool cardOpen: displaySettingsRect.opacity > 0 || placeboSettingsRect.opacity > 0 || colorMappingSettingsRect.opacity > 0
+
+    Connections {
+        target: Chiaki.window
+
+        // What lies over the next game is held anew. Not from onSessionChanged: the window lets go only after that
+        function onInputHoldsDropped() {
+            if (root.cardOpen)
+                Chiaki.window.grabInput();
+            root.holdingInput = false;
+            root.holdInput(root.overGame);
+        }
+    }
+
     function autoRegister(auto, host, ps5) {
         if(auto)
             Chiaki.autoRegister()
@@ -137,14 +176,15 @@ Item {
             releaseInput();
             useSeparateStreamSettingsWindows = false;
         }
-        if (stack.depth > 1)
+        // From a page over the game or over the connecting screen, not back to that: its session is gone
+        if (stack.depth > 1 && !!stack.get(0) && stack.get(0).objectName === "mainView")
             stack.pop(stack.get(0));
         else
             stack.replace(stack.get(0), mainViewComponent);
     }
 
     function showStreamView() {
-        // A notice from before would stay on the game picture, where nothing can close it
+        // A notice from before is not for the game picture
         infoDialog.close();
         weeklyLookNotice.close();
         // After waking the console its connecting screen goes on with the same three steps
@@ -200,7 +240,8 @@ Item {
 
     /**
      * A note over the window, with OK. options: { kind ("info", "warning", "done", "danger"), kicker,
-     * icon, ok (the button's word), detail (a technical reason, shown on its own line) }.
+     * icon, ok (the button's word), detail (a technical reason, shown on its own line), detailLabel (what
+     * that line is instead of the reason) }.
      */
     function showInfoDialog(title, text, options = null) {
         const o = options || {};
@@ -211,6 +252,7 @@ Item {
         infoDialog.iconName = o.icon || "";
         infoDialog.primaryText = o.ok || qsTr("OK");
         infoDialog.detail = o.detail || "";
+        infoDialog.detailLabel = o.detailLabel || qsTr("Reason");
         infoDialog.size = o.size || "medium";
         infoDialog.restoreFocusItem = Window.window.activeFocusItem;
         infoDialog.open();
@@ -629,11 +671,13 @@ Item {
         id: infoDialog
         /** A technical reason on its own line under the sentence. */
         property string detail: ""
+        property string detailLabel: ""
         kind: "info"
         primaryText: qsTr("OK")
 
         DetailLine {
             visible: infoDialog.detail.length > 0
+            label: infoDialog.detailLabel
             detail: infoDialog.detail
         }
     }
@@ -957,7 +1001,8 @@ Item {
         target: Chiaki.friends
         function onChanged() {
             const i = Chiaki.friends.invite || {};
-            if (!i.rewarded || !i.code || Chiaki.settings.bringShown())
+            // Not into a running game: it opens by itself
+            if (Chiaki.session || !i.rewarded || !i.code || Chiaki.settings.bringShown())
                 return;
             Chiaki.settings.setBringShown();
             bringEarned.friends = (Chiaki.friends.bring || {}).brought || [];

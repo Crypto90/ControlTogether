@@ -660,10 +660,13 @@ void ct_gc_free(ct_gc *gc);
  *  - http_post: the meeting point (friends elsewhere get in without a forwarded port), the list of
  *    public rooms and the room code;
  *  - state: {"you":0,"mode","locked","players":[{"slot","name","host","canControl","inControl",
- *    "controller","battery","media","rtt","web","avatar"}],"pending":[{"id","name","web"}],"meet",
+ *    "controller","battery","media","rtt","web","avatar"}],"removed":["name"] (those removed or blocked,
+ *    for the stream's last scene),"pending":[{"id","name","web"}],"meet",
+ *    "meetTaken" (another host holds this invite's room at the meeting point: a new invite helps),
  *    "publicAddress","invite","web" (the link for web browsers, "" without),"code" ("1234 5678 9012"
  *    while the list keeps it, else ""),"codeProblem","listed","listProblem","relay" (0 off,
- *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback","source" ("console", "gc",
+ *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback" (friends join this device directly),
+ *    "madePrivate" (the relay went while the room was public: it stays off the list),"source" ("console", "gc",
  *    "device" or ""),"previewMs" (how often the list of public rooms takes a picture, 0 never)};
  *    Each guest also has "look" as a guest's state has it ({"kind","colour","colourDs4","colourXb","skin"}).
  *  - chat ({"seq","slot","name","text","own"}), blob (players' pictures by their "avatar" hash, and
@@ -801,7 +804,8 @@ void ct_host_set_join_policy(ct_host *host, int policy);
 int ct_host_set_max_guests(ct_host *host, int max_guests);
 /*
  * New invite: from now on only the new key gets in; the invites, the link for web browsers and the
- * room code follow (the state). Who is in stays; whose connection breaks needs the new one.
+ * room code follow (the state). Who is in stays, and is handed the new one to come back with (not a
+ * guest of the viewer queue; an app from before 1.4.6 cannot take it and needs it from the host).
  */
 void ct_host_new_invite(ct_host *host);
 /* End for everyone, new invite: every friend leaves, the chat starts empty, the game goes on. */
@@ -819,7 +823,9 @@ void ct_host_set_guests_may_wake(ct_host *host, int allowed);
 void ct_host_set_console_asleep(ct_host *host, int asleep);
 /*
  * Mouse and keyboard, for a shared game computer: a friend's go to it (keys together, the pointer
- * one at a time), or not; newcomers get what ct_host_set_key_mouse_newcomers() says. A friend let
+ * one at a time), or not. Nobody has them by coming in: ct_host_set_key_mouse_newcomers() is the
+ * room's switch (off at first; "keyMouseNewcomers" in the state), and with it on the host lets friends
+ * one by one, who keep it when they come back; never one who only watches. A friend let
  * control the game computer (ct_host_set_desktop) points over its picture.
  */
 void ct_host_set_key_mouse(ct_host *host, int slot, int allowed);

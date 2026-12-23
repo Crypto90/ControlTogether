@@ -14,9 +14,11 @@ $root = dirname(__DIR__, 2);
 $work = sys_get_temp_dir() . '/psrpt-queue-test-' . bin2hex(random_bytes(4));
 mkdir($work . '/site', 0700, true);
 copy($root . '/server/queue/psrpt_queue.php', $work . '/site/psrpt_queue.php');
-file_put_contents($work . '/site/psrpt_queue.config.php', "<?php return ['PSRPT_QUEUE_DIR' => " . var_export($work . '/queues', true)
-    . ", 'PSRPT_QUEUE_ORIGINS' => 'https://play.controltogether.com', 'PSRPT_QUEUE_SYNC_MS' => 500, 'PSRPT_QUEUE_POLL_MS' => 500"
-    . ", 'PSRPT_QUEUE_TTL' => 2, 'PSRPT_QUEUE_ENTRY_TTL' => 2, 'PSRPT_QUEUE_MAX_ENTRIES' => 4, 'PSRPT_QUEUE_JOINS_PER_HOUR' => 6];\n");
+// The settings from a file of their own: PHP may keep the config file itself as it was at first
+file_put_contents($work . '/site/psrpt_queue.config.php', '<?php return json_decode((string) file_get_contents(' . var_export($work . '/config.json', true) . "), true);\n");
+file_put_contents($work . '/config.json', json_encode(['PSRPT_QUEUE_DIR' => $work . '/queues',
+    'PSRPT_QUEUE_ORIGINS' => 'https://play.controltogether.com', 'PSRPT_QUEUE_SYNC_MS' => 500, 'PSRPT_QUEUE_POLL_MS' => 500,
+    'PSRPT_QUEUE_TTL' => 2, 'PSRPT_QUEUE_ENTRY_TTL' => 2, 'PSRPT_QUEUE_MAX_ENTRIES' => 4, 'PSRPT_QUEUE_JOINS_PER_HOUR' => 6]));
 
 $socket = stream_socket_server('tcp://127.0.0.1:0');
 $name = (string) stream_socket_get_name($socket, false);
@@ -24,7 +26,7 @@ fclose($socket);
 $port = (int) substr((string) strrchr($name, ':'), 1);
 $log = $work . '/server.log';
 $process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_reporting=-1', '-S', '127.0.0.1:' . $port, '-t', $work . '/site'],
-    [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, null, ['PSRPT_QUEUE_DIR' => ''] + getenv());
+    [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, null, ['PSRPT_QUEUE_DIR' => '', 'PHP_CLI_SERVER_WORKERS' => '16'] + getenv());
 for ($i = 0; $i < 100; $i++) {
     $probe = @fsockopen('127.0.0.1', $port, $errno, $error, 0.2);
     if ($probe) {
@@ -125,6 +127,18 @@ check('... and what the line looks like', ($b['line']['playing'] ?? null) === ['
 check('a waiting one its place, its proven name, and no ticket', ($b['you']['place'] ?? 0) === 3 && ($b['you']['twitch'] ?? false) === true
     && !isset($b['you']['ticket']) && !isset($b['you']['invite']), $b);
 
+// A tag in a name or a title is no tag any more, whoever wrote it
+$tagged = ['v' => '1', 'queue' => $q, 'entry' => '2222222222222222', 'token' => str_repeat('2', 32)];
+call($url, 'POST', $tagged + ['action' => 'join', 'name' => '<b>tobi</b> <3', 'kind' => 'phone']);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'sync', 'queue' => $q, 'token' => $host,
+    'state' => (string) json_encode(['title' => '<i>Evening</i>', 'host' => '<Nova>', 'open' => true, 'playing' => ['<b>luna</b>'], 'next' => [], 'entries' => []])]);
+check('the streamer gets a name without tags', ($b['entries'][1]['name'] ?? '') === '‹b›tobi‹/b› ‹3', $b);
+[$s, $b] = call($url, 'POST', $tagged + ['action' => 'poll']);
+check('... and the viewers names and titles without', ($b['line']['playing'] ?? null) === ['‹b›luna‹/b›']
+    && ($b['queue']['title'] ?? '') === '‹i›Evening‹/i›' && ($b['queue']['host'] ?? '') === '‹Nova›'
+    && ($b['you']['name'] ?? '') === '‹b›tobi‹/b› ‹3', $b);
+call($url, 'POST', $v2 + ['action' => 'join', 'name' => 'tobi_rx', 'kind' => 'phone']);
+
 // Nobody new; a full line
 call($url, 'POST', ['v' => '1', 'action' => 'sync', 'queue' => $q, 'token' => $host, 'state' => $state($entries, false)]);
 [$s, $b] = call($url, 'POST', ['v' => '1', 'queue' => $q, 'entry' => '3333333333333333', 'token' => str_repeat('3', 32), 'action' => 'join', 'name' => 'Mika', 'kind' => 'app']);
@@ -171,6 +185,83 @@ for ($i = 0; $i < 8; $i++) {
     call($url, 'POST', ['v' => '1', 'queue' => 'fedcba9876543210', 'entry' => sprintf('%016x', 100 + $i), 'token' => str_repeat('7', 32), 'action' => 'leave']);
 }
 check('too many new places from one address', $limited > 0, $limited);
+
+// ------------------------------------------------------------------ all queues taken, and one address with too many
+// Another folder for each, and the clients' addresses as a reverse proxy passes them on
+
+$config = function (string $folder, int $most) use ($work): void {
+    file_put_contents($work . '/config.json', json_encode(['PSRPT_QUEUE_DIR' => "$work/$folder",
+        'PSRPT_QUEUE_CLIENT_HEADER' => 'X-Real-IP', 'PSRPT_QUEUE_MAX' => $most, 'PSRPT_QUEUE_PER_ADDRESS' => 3]));
+};
+$open = function (int $n, string $address) use ($url, $state): array {
+    return call($url, 'POST', ['v' => '1', 'action' => 'open', 'queue' => sprintf('%016x', $n), 'token' => str_repeat('d', 32), 'state' => $state()],
+        ['X-Real-IP: ' . $address])[1] ?? [];
+};
+$config('per-address', 8);
+$answers = [];
+for ($i = 0; $i < 6; $i++) {
+    $answers[] = $open($i, '203.0.113.7')['code'] ?? 'ok';
+}
+check('one address opens a few queues and no more', $answers === ['ok', 'ok', 'ok', 'rate_limited', 'rate_limited', 'rate_limited'], $answers);
+check('... and keeps those it has', ($open(1, '203.0.113.7')['ok'] ?? false) === true);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'sync', 'queue' => sprintf('%016x', 1), 'token' => str_repeat('d', 32), 'state' => $state()], ['X-Real-IP: 203.0.113.7']);
+check('... which still count after a sync', ($open(7, '203.0.113.7')['code'] ?? '') === 'rate_limited');
+check('a streamer elsewhere opens one', ($open(10, '198.51.100.4')['ok'] ?? false) === true);
+$six = [$open(20, '2001:db8:1:2::1'), $open(21, '2001:db8:1:2::2'), $open(22, '2001:db8:1:2:3::4'), $open(23, '2001:db8:1:2:ffff::5')];
+check('an IPv6 network counts as one', array_map(fn($a) => $a['code'] ?? 'ok', $six) === ['ok', 'ok', 'ok', 'rate_limited'], $six);
+check('an IPv4 address written as IPv6 is the same one', ($open(25, '::ffff:203.0.113.7')['code'] ?? '') === 'rate_limited');
+check('... and each one of its own', ($open(24, '::ffff:192.0.2.1')['ok'] ?? false) === true);
+call($url, 'POST', ['v' => '1', 'action' => 'close', 'queue' => sprintf('%016x', 24), 'token' => str_repeat('d', 32)]);
+call($url, 'POST', ['v' => '1', 'action' => 'close', 'queue' => sprintf('%016x', 2), 'token' => str_repeat('d', 32)]);
+check('a closed one makes room for another', ($open(8, '203.0.113.7')['ok'] ?? false) === true);
+check('all of them taken by streamers that are here', ($open(30, '198.51.100.9')['ok'] ?? false) === true && ($open(31, '198.51.100.10')['code'] ?? '') === 'full');
+$kept = (string) implode('', array_map('file_get_contents', glob("$work/per-address/q-*/queue.json") ?: []));
+check('no address in what is kept', $kept !== '' && strpos($kept, '203.0.113.7') === false && strpos($kept, '2001:db8') === false);
+
+$config('network', 50);
+$answers = [];
+for ($i = 0; $i < 16; $i++) {
+    $answers[] = $open($i, sprintf('2001:db8:1:%x::1', $i))['code'] ?? 'ok';
+}
+check('many networks of one connection have four times as many', array_count_values($answers) === ['ok' => 12, 'rate_limited' => 4], $answers);
+check('... and another connection its own', ($open(40, '2001:db8:2::1')['ok'] ?? false) === true);
+
+// Many opened at the same moment by one address, on a server with many others' queues
+$config('burst', 200);
+$long = str_repeat('x', 60000);
+for ($i = 0; $i < 100; $i++) {
+    $folder = "$work/burst/q-" . hash('sha256', 'queue ' . sprintf('%016x', 1000 + $i));
+    mkdir($folder, 0700, true);
+    file_put_contents($folder . '/queue.json', json_encode(['token' => 'x', 't' => time(), 'state' => ['title' => $long]]));
+}
+/** Opens with these queues and tokens, all at once: how many the server took. */
+$at_once = function (array $opens) use ($port, $state): int {
+    $sockets = [];
+    foreach ($opens as [$n, $token]) {
+        $body = http_build_query(['v' => '1', 'action' => 'open', 'queue' => sprintf('%016x', $n), 'token' => $token, 'state' => $state()]);
+        $socket = stream_socket_client('tcp://127.0.0.1:' . $port, $errno, $error, 10);
+        fwrite($socket, "POST /psrpt_queue.php HTTP/1.0\r\nHost: 127.0.0.1\r\nX-Real-IP: 203.0.113.7\r\nContent-Type: application/x-www-form-urlencoded\r\n"
+            . 'Content-Length: ' . strlen($body) . "\r\n\r\n" . $body);
+        $sockets[] = $socket;
+    }
+    return count(array_filter($sockets, fn($socket) => strpos((string) stream_get_contents($socket), '"ok":true') !== false));
+};
+$taken = $at_once(array_map(fn(int $n): array => [500, str_repeat(dechex($n), 32)], range(0, 15)));
+check('one queue opened with many tokens at the same moment is the first one\'s', $taken === 1, $taken);
+$taken = $at_once(array_map(fn(int $n): array => [$n, str_repeat('d', 32)], range(0, 31)));
+check('many at the same moment are counted one by one', $taken === 2, $taken);
+
+// Streamers that ended without a word (a crash): swept before anybody is told that it is full
+$config('dead', 20);
+for ($i = 0; $i < 20; $i++) {
+    $folder = "$work/dead/q-" . hash('sha256', 'queue ' . sprintf('%016x', 1000 + $i));
+    mkdir($folder, 0700, true);
+    file_put_contents($folder . '/queue.json', json_encode(['token' => 'x', 't' => time() - 90, 'state' => []]));
+    touch($folder . '/queue.json', time() - 90);
+}
+mkdir("$work/dead/q-opening", 0700);
+check('dead queues are no reason for "full"', ($open(1, '203.0.113.7')['ok'] ?? false) === true);
+check('... and one that is being opened stays', is_dir("$work/dead/q-opening"));
 
 proc_terminate($process);
 proc_close($process);

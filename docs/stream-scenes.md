@@ -74,7 +74,9 @@ All from the app (`gui/src/livescenes.cpp`, `Chiaki.scenes`):
 
 - **Players**: names, pictures, webcams, who talks, muted, HOST and LIVE. Whoever asked
   to be left out of streams (see [live streaming](live-streaming.md)) appears as
-  "Player N", without picture or webcam, in every scene and in OBS as well.
+  "Player N", without picture or webcam, in every scene and in OBS as well. **Thanks for watching** names
+  everybody who was there once, by the name streams may show now, and on the host's stream nobody the host
+  removed or blocked (the others' apps are not told who that was).
 - **The game**: its name as the console reports it, and a picture of it (640 × 360) taken
   from the stream every few seconds while a scene shows it.
 - **The room**: title, how it is played, who gets in, browsers, free places (when
@@ -463,5 +465,7 @@ may stream belongs there. Settings: `scenes/music_<scene>_on`, `_volume`, `_sour
 - `gui/res/overlay/scene.html`, `scene.css`, `scene.js`: the scenes for OBS, served by
   `OverlayServer` with `/scene/data`, `/scene/qr.svg`, `/scene/game.jpg`, `/scene/logo.svg`
   and the font; live data comes as the `scene` event of `/events?scene=1`. Names and texts
-  only ever go in as text, never as HTML.
+  only ever go in as text, never as HTML. The server answers on this computer only, at
+  `localhost` or `127.0.0.1` with its port, and no other web page that is open there
+  (`gui/include/localhttp.h`, the automation interface's rule).
 - The font is Plus Jakarta Sans (SIL Open Font License, `gui/res/fonts/OFL.txt`).

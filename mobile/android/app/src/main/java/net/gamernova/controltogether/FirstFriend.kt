@@ -48,6 +48,7 @@ fun linkToSend(room: HostRoom): String = room.webLink.ifEmpty { room.appLink }.i
  * GetCoPlayReachGood); null while nothing is known yet (the router or the relay is still being asked).
  */
 fun friendsReach(r: HostRoom): Boolean? {
+    if (r.meetTaken) return false
     if (r.relay != 0 && !r.relayFallback) return when (r.relay) { 2 -> true; 3 -> false; else -> null }
     val answered = r.upnpState == 2 && r.upnpPorts.isNotEmpty()
     // The router forwards every port asked for: opened by the app (1), or by hand before (2)

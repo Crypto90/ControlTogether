@@ -157,7 +157,8 @@ test('the room: one code lets one device in, its token again and again', async (
   let number = '';
   const seen = [];
   let kept = [];
-  const make = (devices) => new CompanionRoom({ secret: SECRET, meetUrl: 'x', devices, visit: point.visit, peer: point.peer, certificate: async () => ({}) }, {
+  const own = 'a1'.repeat(16);
+  const make = (devices) => new CompanionRoom({ secret: SECRET, own, meetUrl: 'x', devices, visit: point.visit, peer: point.peer, certificate: async () => ({}) }, {
     ask: (peer, name, kind, shown) => { number = shown; seen.push(['ask', peer, name, kind]); },
     open: (peer, d) => seen.push(['open', peer, d.name, d.rights]),
     message: (peer, text) => seen.push(['message', text]),
@@ -181,6 +182,8 @@ test('the room: one code lets one device in, its token again and again', async (
   assert.deepEqual(seen[1].slice(2), ['Mika’s phone', STREAM]);
   const [ok, id, token] = phone.got[1].split('\n');
   assert.equal(ok, 'ok');
+  // It shows the meeting point that it is the same host every time
+  assert.ok(point.hosts.length > 1 && point.hosts.every((h) => h.host === own));
   // What is kept is no key
   assert.equal(kept.length, 1);
   assert.equal(kept[0].id, id);
@@ -342,6 +345,24 @@ test('an answer is for the one the question was about, and a second click for no
   b.host.setOn(false);
 });
 
+test('a host shows the meeting point a token of its own, a guest none', async () => {
+  const sent = [];
+  const before = globalThis.fetch;
+  globalThis.fetch = async (url, o) => {
+    sent.push(Object.fromEntries(new URLSearchParams(o.body)));
+    return { ok: true, text: async () => 'psrpt-meet 1\npoll 3000\ntaken 1\n' };
+  };
+  try {
+    const id = new Uint8Array(8);
+    assert.deepEqual(await meet.visit('x', 'room', id, 'n', undefined, 'a1'.repeat(16)), { notes: [], pollMs: 3000 });
+    await meet.visit('x', 'room', id, 'n', undefined);
+  } finally {
+    globalThis.fetch = before;
+  }
+  assert.deepEqual([sent[0].role, sent[0].token, sent[0].again], ['h', 'a1'.repeat(16), '1']);
+  assert.deepEqual([sent[1].role, sent[1].token, sent[1].again], ['g', undefined, undefined]);
+});
+
 test('what was kept is read again, and nonsense is a new start', () => {
   const kept = JSON.stringify({ room: Buffer.from(SECRET).toString('base64url'), devices: [{ id: 'a', mark: 'b', name: 'Tablet', kind: 'tablet', rights: 2 }, { id: 'x' }] });
   const b = bench(kept);
@@ -351,6 +372,11 @@ test('what was kept is read again, and nonsense is a new start', () => {
   assert.deepEqual(b.state.devices, [{ id: 'a', name: 'Tablet', kind: 'tablet', rights: 2, here: false }]);
   b.host.rename('a', '  Beside the couch ');
   assert.equal(JSON.parse(b.kept).devices[0].name, 'Beside the couch');
+  // What an older page kept gets its own token for the meeting point at once, and keeps it
+  const { own } = JSON.parse(bench(kept).kept);
+  assert.match(own, /^[0-9a-f]{32}$/);
+  const again = bench(JSON.stringify({ ...JSON.parse(kept), own }));
+  assert.equal(again.host.own, own);
   for (const text of ['', 'nonsense', '{"room":"short","devices":[{"id":"a","mark":"b"}]}', '[]']) {
     const n = bench(text);
     n.host.setOn(true);

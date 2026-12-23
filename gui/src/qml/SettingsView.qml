@@ -404,6 +404,7 @@ DialogView {
                         color: C.Theme.text
                         font.pixelSize: 22
                         font.weight: Font.ExtraBold
+                        textFormat: Text.PlainText
                         text: dialog.title
                     }
 
@@ -571,6 +572,7 @@ DialogView {
                                             leftMargin: 10
                                             bottomMargin: 4
                                         }
+                                        textFormat: Text.PlainText
                                         text: entry.modelData.group
                                         font.pixelSize: 11
                                         font.weight: Font.ExtraBold
@@ -638,6 +640,7 @@ DialogView {
                                             Text {
                                                 Layout.fillWidth: true
                                                 elide: Text.ElideRight
+                                                textFormat: Text.PlainText
                                                 text: dialog.playerName || qsTr("Your name")
                                                 color: dialog.playerName ? C.Theme.text : C.Theme.textSoft
                                                 font.pixelSize: 14
@@ -683,6 +686,7 @@ DialogView {
                                             visible: !win.compact
                                             Layout.fillWidth: true
                                             elide: Text.ElideRight
+                                            textFormat: Text.PlainText
                                             text: entry.modelData.title
                                             color: entry.current ? "#ffffff" : "#d9d5f2"
                                             font.pixelSize: 14
@@ -864,6 +868,7 @@ DialogView {
                             Text {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: qsTr("Search: “%1”").arg(dialog.search)
                                 color: C.Theme.text
                                 font.pixelSize: 24
@@ -873,6 +878,7 @@ DialogView {
                             Text {
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
+                                textFormat: Text.PlainText
                                 text: results.found.length === 0 ? qsTr("No setting goes by that. Try another word, or look through the pages on the left.")
                                     : results.found.length === 1 ? qsTr("One setting.")
                                     : qsTr("%1 settings.").arg(results.found.length)
@@ -948,6 +954,7 @@ DialogView {
                                                 Text {
                                                     Layout.fillWidth: true
                                                     wrapMode: Text.WordWrap
+                                                    textFormat: Text.PlainText
                                                     text: hit.modelData.title
                                                     color: C.Theme.text
                                                     font.pixelSize: 15
@@ -957,6 +964,7 @@ DialogView {
                                                 Text {
                                                     Layout.fillWidth: true
                                                     elide: Text.ElideRight
+                                                    textFormat: Text.PlainText
                                                     text: hit.modelData.group ? hit.modelData.pageTitle + "  ›  " + hit.modelData.group : hit.modelData.pageTitle
                                                     color: C.Theme.headingSoft
                                                     font.pixelSize: 12

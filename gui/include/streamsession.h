@@ -81,7 +81,7 @@ namespace coplay { class GameComputerClient; struct GcStatus; struct GcHdrMeta; 
 class VoiceChat;
 class GameNight;
 struct AVFrame;
-namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
+namespace coplay { class Client; class Host; struct ClientConfig; struct Invite; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
 namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; struct Emote; struct QueueControl; }
 struct CoPlayState;
 namespace coplay { struct HostMemory; }
@@ -182,6 +182,8 @@ class SdeckHapticsWorker;
 		int coplay_max_guests = 4;
 		/** A public room: listed for everybody, with a key of its own (coplay_secret is that one). */
 		bool coplay_public = false;
+		/** It was one until the project's relay turned it away: private since, with a key that is not the private sessions'. */
+		bool coplay_was_public = false;
 		QString coplay_room_title;
 		QString coplay_room_lang;
 		/** Send a small picture of the game to the list now and then (off in streamer mode). */
@@ -189,7 +191,7 @@ class SdeckHapticsWorker;
 		/** The game the console runs, as the host's discovery last saw it; may be empty. */
 		QString coplay_room_game;
 		QString coplay_room_title_id;
-		/** 0 the host lets each in, 1 everybody watches first, 2 everybody plays. */
+		/** Who gets in, for this kind of session (public or private): 0 the host lets each in, 1 everybody watches first, 2 everybody plays. */
 		int coplay_join_policy = 0;
 		QString coplay_rooms_server;
 		/** Let friends in who join from a web browser, and the page they open (empty: the built-in one). */
@@ -1070,6 +1072,7 @@ class StreamSession : public QObject
 		void CoPlayStopHost();
 		void CoPlayStartRoom(const StreamSessionConnectInfo &connect_info, size_t max_guests);
 		void CoPlayUpdateRoom();
+		void CoPlayCheckRoom();
 		void CoPlayFindCover();
 		/** Set when the list of public rooms wants a picture of the game; the frame thread takes it. */
 		QAtomicInteger<int> room_picture_wanted = 0;
@@ -1102,6 +1105,8 @@ class StreamSession : public QObject
 		void CoPlayUpdatePending();
 		void CoPlayGuestLost(coplay::DisconnectReason reason);
 		void CoPlayGuestQuit();
+		/** The host made a new invite and handed it to us: joining again goes by it (CoPlayInviteReplaced). */
+		void CoPlayTakeNewInvite(const coplay::Invite &invite);
 		void CoPlayBeginRejoin(coplay::DisconnectReason reason);
 		void CoPlayRejoinFinished(const std::shared_ptr<CoPlayRejoin> &job, const std::shared_ptr<coplay::Client> &client, const QString &error);
 		void CoPlayCancelRejoin();
@@ -1116,6 +1121,8 @@ class StreamSession : public QObject
 		QStringList CoPlayNames() const;
 		/** A message its writer deleted: a stand-in in the list. */
 		void CoPlayChatMarkDeleted(QVariantMap &entry) const;
+		/** Players (bit = slot) who asked to be left out of streams: their messages never go on the OBS overlay (OverlayChat()). */
+		void CoPlayChatLeaveOut(uint32_t mask);
 		void CoPlayOnChat(const coplay::ChatMessage &m);
 		void CoPlayOnChatImage(const coplay::BlobRef &ref);
 		/** The connection to the host, whichever it is right now (see joining again). */
@@ -1172,6 +1179,12 @@ class StreamSession : public QObject
 		void CoPlayUpdateRoomCode();
 		/** The project's relay was given up: the invites lead to this computer again, and the host is told why. */
 		void CoPlayCheckRelayGone();
+		/** What waited for the meeting point or the relay: the public room's place on the list, the room link, the queue's calls. */
+		void CoPlayReachChanged();
+		/** A relay is chosen and serves this session right now: only then the viewer queue calls anybody. */
+		bool CoPlayRelayUp() const;
+		/** The invite is about to go to people the host does not know (coplay::Host::KeyWentToStrangers()). */
+		void CoPlayKeyWentToStrangers();
 		QString CoPlayInviteFor(const QString &host) const;
 		void CoPlayOnHaptics(uint8_t *buf, size_t buf_size);
 		// A console on a capture card: the guests get the card's picture and sound
@@ -1190,6 +1203,8 @@ class StreamSession : public QObject
 		void CoPlaySoundSettled();
 		void CoPlayUpdateMedia();
 		void CoPlaySyncPlayers(const QVariantList &players);
+		/** About to be removed or blocked by us, the host (CoPlayRemovedNames()). */
+		void CoPlayNoteRemoved(int slot);
 		void CoPlayOnVoice(int slot, const uint8_t *data, size_t size);
 		void CoPlayOnCamFrame(int slot, const QByteArray &jpeg);
 		void CoPlayMediaTick();
@@ -1337,12 +1352,14 @@ class StreamSession : public QObject
 		/**
 		 * Another source takes this one's place while the room stays (QmlBackend::switchSource): the guests
 		 * are told the host comes back in a moment (they join again by themselves, on the same port with the
-		 * same invite), and `next` gets the room as it is: what it remembers of its players, the lock, the
-		 * room size, who gets in, who controls. Call right before this session is taken apart.
+		 * same invite), and `next` gets the room as it is: private or public, its invite's key, what it remembers
+		 * of its players, the lock, the room size, who gets in, who controls. Call right before this session is taken apart.
 		 */
 		void CoPlayHandOver(StreamSessionConnectInfo &next);
 		/** What CoPlayHandOver() gives `next` about the room, without stopping anything. */
 		void CoPlayRemember(StreamSessionConnectInfo &next);
+		/** Of that, whether the room is public and its invite's key alone, as they are now (New invite may have changed it since the rest was taken). */
+		void CoPlayRememberKey(StreamSessionConnectInfo &next);
 		/**
 		 * The console's stream starts anew while the room stays (another bit rate from the room panel):
 		 * it ends as a lost one does (ReconnectWanted()), and its owner makes the next from its connect info.
@@ -1384,6 +1401,12 @@ class StreamSession : public QObject
 		QVariantList GetCoPlayHelpSteps() const;
 		QString GetCoPlayHelpMessage() const;
 		QVariantList GetCoPlayPlayers() const;
+		/** coplayPlayers as our stream may show them: whoever asked to be left out as "Player N" (streampeople.h). */
+		Q_INVOKABLE QVariantList coplayStreamPlayers() const;
+		/** Whoever is in this place asked to be left out of streams (and is not us). */
+		bool CoPlayLeftOut(int slot) const;
+		/** Hosting: the names of the players removed or blocked in this session. */
+		QStringList CoPlayRemovedNames() const;
 		int GetCoPlayMixMode() const;
 		QVariantMap GetCoPlayControl() const;
 		QVariantMap GetCoPlayPicture() const;
@@ -1416,7 +1439,8 @@ class StreamSession : public QObject
 		int GetCoPlayMaxGuestsLimit() const;
 		/**
 		 * The host: a new invite while the session runs. The ones handed out before do not get
-		 * in any more; who is in stays. The new key is kept for later sessions (CoPlayNewKey).
+		 * in any more; who is in stays, and is handed the new one (not who came through the viewer queue),
+		 * so that they get back in when their connection breaks. The new key is kept for later sessions (CoPlayNewKey).
 		 */
 		Q_INVOKABLE void coplayNewInvite();
 		/**
@@ -1458,7 +1482,7 @@ class StreamSession : public QObject
 		/** Stop() or GoToBed() was called: whatever ends the session now, the user wanted it to end. */
 		bool StopRequested() const	{ return stop_requested; }
 		QVariantList GetCoPlayChat() const;
-		/** The latest messages for the OBS overlay. */
+		/** The latest messages for the OBS overlay, without those of whoever asked to be left out of streams. */
 		QJsonArray OverlayChat() const;
 		int GetCoPlayChatUnread() const;
 		bool GetCoPlayChatMentioned() const;
@@ -1569,6 +1593,8 @@ class StreamSession : public QObject
 		/** Lets somebody who knocks in, or not (id from coplayPending). */
 		Q_INVOKABLE void coplayAdmit(const QString &id, bool allow);
 		bool GetCoPlayPublic() const;
+		/** It shares with the public rooms' key: public, or made private by itself since (the relay was gone). */
+		bool CoPlayUsesPublicKey() const;
 		QString GetCoPlayRoomTitle() const;
 		QString GetCoPlayRoomGame() const;
 		/** The page for browsers (no invite in it); empty when we do not host. */
@@ -1713,7 +1739,7 @@ class StreamSession : public QObject
 		Q_INVOKABLE void coplayQueueManager(int slot);
 		/** A guest the host lets run its queue (the queue's window, card and key are ours to use). */
 		bool CoPlayQueueManaging() const;
-		/** A player's latest webcam picture (JPEG) and a number that changes with each one. */
+		/** A player's latest webcam picture (JPEG) for the overlay's pages, and a number that changes with each one. */
 		QByteArray CoPlayCamJpeg(int slot, quint64 *serial = nullptr);
 		/** The conversation for the stream overlay; see VoiceChat::SetTap(). */
 		void CoPlaySetOverlayAudio(bool enabled, bool include_own);
@@ -1743,7 +1769,7 @@ class StreamSession : public QObject
 		Q_INVOKABLE QVariantMap coplayOwnPlayer();
 		/** As a guest: ask the host for everybody's inputs (only needed while something shows them). */
 		Q_INVOKABLE void coplaySetWantInputs(bool wanted);
-		/** A player's picture by the id the overlay state gives; empty if unknown. */
+		/** A player's picture by the id the overlay state gives; empty if unknown, or not for streams. */
 		QByteArray CoPlayAvatarData(const QString &id);
 		ChiakiErrorCode ConnectPsnConnection(QString duid, bool ps5);
 		void CancelPsnConnection(bool stop_thread);
@@ -1837,6 +1863,8 @@ class StreamSession : public QObject
 		void CoPlayEnded(bool kicked);
 		/** coplayNewInvite() made a new key: the private sessions' one, or the public room's. */
 		void CoPlayNewKey(const QString &key, bool public_room);
+		/** A guest: the host made a new invite and handed it to us. The one we came with (`before`) leads in no more. */
+		void CoPlayInviteReplaced(const QString &before, const QString &invite);
 		/** Host: a guest left and asked for the console to be put to sleep, and guests may. */
 		void CoPlaySleepRequested(const QString &name);
 		/** Somebody in the room wants the sleeping console woken: a guest's name, or empty for the host. */

@@ -61,6 +61,7 @@ Rectangle {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: badge.text
             font.pixelSize: badge.small ? 11.5 : 12
             font.weight: Font.Bold

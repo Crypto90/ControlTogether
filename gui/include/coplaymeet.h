@@ -31,9 +31,10 @@ bool Allowed(const QString &meet_setting);
 /**
  * For somebody who shares: the meeting point from the setting, and the STUN
  * servers that tell the session's own address. Not enabled if the setting says
- * "off" or is no address.
+ * "off" or is no address. `host_key` (Settings::GetCoPlayMeetKey()) shows it that this is the same host
+ * after a restart too.
  */
-coplay::MeetConfig ForHost(const QString &meet_setting, const QString &stun_setting);
+coplay::MeetConfig ForHost(const QString &meet_setting, const QString &stun_setting, const QString &host_key = QString());
 
 /**
  * For somebody who joins: the meeting point the invite names, the built-in one

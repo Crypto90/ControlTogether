@@ -42,8 +42,9 @@ apps.
 
 ## Server (server/looks/psrpt_looks.php, a website-repo update after)
 
-New actions, all for an installation (`owner`, its token), all answered the same way whether or not
-the address bought anything (no way to test addresses):
+New actions, all for an installation (`owner`, its token). `link` and `link_confirm` answer the same way
+whether or not the address bought anything (no way to test addresses): where no number was sent, the
+server waits for one that nobody can type, with the same tries and the same hour:
 
 | Action | Fields | Does |
 | --- | --- | --- |

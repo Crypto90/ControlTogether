@@ -230,6 +230,13 @@ function psrpt_rooms_origin_allowed(): bool
     return false;
 }
 
+/** An IPv4 address as it is, also where a listener for both families gives it as IPv6 ("::ffff:192.0.2.1"). */
+function psrpt_rooms_plain_address(string $address): string
+{
+    $bytes = filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? (string) inet_pton($address) : '';
+    return strncmp($bytes, str_repeat("\0", 10) . "\xff\xff", 12) === 0 ? (string) inet_ntop(substr($bytes, 12)) : $address;
+}
+
 /**
  * Who announces, for the limit per address: a keyed hash of the client's address that changes
  * every day (the key is a random file in the folder). IPv6 by its first 64 bits.
@@ -246,6 +253,7 @@ function psrpt_rooms_announcer(string $dir): string
     if (filter_var($address, FILTER_VALIDATE_IP) === false) {
         $address = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
     }
+    $address = psrpt_rooms_plain_address($address);
     if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
         $address = bin2hex(substr((string) inet_pton($address), 0, 8));
     }
@@ -297,7 +305,8 @@ function psrpt_rooms_dir(): ?string
 
 /**
  * A line of text as a person wrote it: valid UTF-8, no control characters, spaces
- * collapsed, at most $most characters. Null if it is not text at all.
+ * collapsed, at most $most characters. Null if it is not text at all. ‹ and › stand for
+ * < and >.
  */
 function psrpt_rooms_text($value, int $most): ?string
 {
@@ -309,7 +318,7 @@ function psrpt_rooms_text($value, int $most): ?string
     if (mb_strlen($value, 'UTF-8') > $most) {
         $value = rtrim(mb_substr($value, 0, $most, 'UTF-8'));
     }
-    return $value;
+    return strtr($value, ['<' => "\u{2039}", '>' => "\u{203A}"]);
 }
 
 function psrpt_rooms_int($value, int $low, int $high): ?int

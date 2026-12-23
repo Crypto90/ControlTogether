@@ -43,6 +43,7 @@ QQC.Switch {
 
     contentItem: Text {
         leftPadding: control.text.length > 0 ? control.indicator.width + control.spacing : 0
+        textFormat: Text.PlainText
         text: control.text
         font: control.font
         color: "#e7e4fa"

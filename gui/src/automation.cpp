@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "automation.h"
+#include "localhttp.h"
 
 #include <QHostAddress>
 #include <QJsonDocument>
@@ -181,20 +182,14 @@ void AutomationServer::OnReadyRead(QTcpSocket *socket)
 			ReplyError(socket, 431, QStringLiteral("the request's head is too long"));
 		return;
 	}
-	const QList<QByteArray> lines = c.in.left(end).split('\n');
-	const QList<QByteArray> request = lines.value(0).trimmed().split(' ');
+	const QByteArray head = c.in.left(end);
+	const QList<QByteArray> request = head.split('\n').value(0).trimmed().split(' ');
 	if(request.size() != 3 || !request[2].startsWith("HTTP/1."))
 	{
 		ReplyError(socket, 400, QStringLiteral("not an HTTP request"));
 		return;
 	}
-	QHash<QByteArray, QByteArray> headers;
-	for(int i = 1; i < lines.size(); i++)
-	{
-		const int colon = lines[i].indexOf(':');
-		if(colon > 0)
-			headers.insert(lines[i].left(colon).trimmed().toLower(), lines[i].mid(colon + 1).trimmed());
-	}
+	const QHash<QByteArray, QByteArray> headers = localhttp::Headers(head);
 	bool length_ok = true;
 	const qint64 length = headers.contains("content-length") ? headers.value("content-length").toLongLong(&length_ok) : 0;
 	if(!length_ok || length < 0)
@@ -223,12 +218,7 @@ void AutomationServer::Handle(QTcpSocket *socket, const QByteArray &method, cons
 		ReplyError(socket, 403, QStringLiteral("requests from web pages are not taken"));
 		return;
 	}
-	// Only the loopback address by name or number: no other name that a web page could point here
-	QByteArray host = headers.value("host").toLower();
-	const QByteArray port = QByteArray::number(Port());
-	if(host.endsWith(":" + port))
-		host.chop(port.size() + 1);
-	if(host != "127.0.0.1" && host != "localhost")
+	if(!localhttp::OwnHost(headers, Port()))
 	{
 		ReplyError(socket, 403, QStringLiteral("only http://127.0.0.1 is answered"));
 		return;

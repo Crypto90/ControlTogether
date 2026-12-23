@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplaylinkpreview.h>
+#include <safeimage.h>
 
 #include <QBuffer>
 #include <QImage>
@@ -24,6 +25,8 @@ static const qint64 kMaxPageBytes = 512 * 1024;
 static const qint64 kMaxImageBytes = 4 * 1024 * 1024;
 static const int kThumbWidth = 400;
 static const int kThumbHeight = 225;
+/** A page's picture may be this many pixels a side; sites ask for 1200 x 630. */
+static const uint32_t kMaxPageImageSide = 4096;
 
 static QNetworkAccessManager *Network()
 {
@@ -60,11 +63,9 @@ QUrl CoPlayLinkPreview::FirstLink(const QString &text)
 
 QByteArray CoPlayLinkPreview::Thumbnail(const QByteArray &image_file, size_t max_bytes)
 {
-	QImage image = QImage::fromData(image_file);
+	QImage image = safeimage::Read(image_file, QSize(kThumbWidth, kThumbHeight), kMaxPageImageSide);
 	if(image.isNull())
 		return QByteArray();
-	if(image.width() > kThumbWidth || image.height() > kThumbHeight)
-		image = image.scaled(kThumbWidth, kThumbHeight, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 	image = image.convertToFormat(QImage::Format_RGB888);
 	for(int attempt = 0; attempt < 8; attempt++)
 	{

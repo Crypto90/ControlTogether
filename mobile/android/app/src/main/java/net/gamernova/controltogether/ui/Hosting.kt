@@ -188,6 +188,7 @@ private fun Toggle(title: String, text: String, checked: Boolean, modifier: Modi
  * (HostRoom.helpSteps) are said on their own.
  */
 fun internetText(room: HostRoom): String? {
+    if (room.meetTaken) return "Another session already uses this invite, so friends over the internet do not find yours. Make a new invite and send that one."
     if (room.relay != 0 && !room.relayFallback) return null
     val open = room.upnpState == 2 && room.upnpProblem == 0 && room.upnpPorts.isNotEmpty() && room.upnpPorts.all { it.second == 1 || it.second == 2 }
     // No address of one's own on the internet: a forwarded port cannot help

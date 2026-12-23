@@ -237,6 +237,14 @@ Running a relay for others, such as the project's relay for supporters, is in
 - **Addresses.** Your friends, and everybody who joins a public room, learn the
   relay's address instead of yours. The relay knows your address, as your friends
   would without it.
+- **When the project's relay turns your session away** (the key has run out or used its
+  share, the relay is full or of another version, or it does not answer when you start),
+  your app goes on without it, and a notice says so: friends then join your computer
+  directly and learn its address. Strangers do not. If the viewer queue is on or was, if
+  the room is public or your room link leads to it, your app first ends the queue, makes
+  the room private, takes the link down and makes a new invite. Everybody who was in is
+  out then, your friends too, and the old invites no longer work: send your friends the
+  new one. With a relay of your own nobody can join until it works again.
 
 ## When friends cannot get in
 

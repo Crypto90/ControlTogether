@@ -1272,7 +1272,7 @@ export class StreamMenu {
 
   /**
    * One's own switches.
-   * @param {object} v {voice, voiceOn, micMuted, deafened, cam, camOn, camSize, pictureOff, pictureSwitch, noStreams}
+   * @param {object} v {voice, voiceOn, micMuted, micStarting, deafened, cam, camOn, camStarting, camSize, pictureOff, pictureSwitch, noStreams}
    */
   setVoice(v) {
     this.voice = v;
@@ -1282,9 +1282,9 @@ export class StreamMenu {
     this.leaveVoiceButton.hidden = !v.voiceOn;
     this.camButton.hidden = !v.cam;
     this.voiceButton.set('headphones', 'Join voice chat', '');
-    this.micButton.set(v.micMuted ? 'mic-off' : 'mic', v.micMuted ? 'Mic muted' : 'Mic on', v.micMuted ? 'bad' : '');
+    this.micButton.set(v.micMuted ? 'mic-off' : 'mic', v.micStarting ? 'Starting…' : v.micMuted ? 'Mic muted' : 'Mic on', v.micMuted ? 'bad' : '');
     this.soundButton.set(v.deafened ? 'speaker-off' : 'headphones', v.deafened ? 'Voices off' : 'Voices on', v.deafened ? 'bad' : '');
-    this.camButton.set('camera', v.camOn ? 'Webcam on' : 'Webcam off', v.camOn ? 'good' : '');
+    this.camButton.set('camera', v.camOn ? 'Webcam on' : v.camStarting ? 'Starting…' : 'Webcam off', v.camOn ? 'good' : '');
     this.leaveVoiceButton.set('leave', 'Leave voice', 'dim');
     // The app's switch "Mouse and keyboard" (a click on the picture catches the mouse here, Esc lets it go)
     this.keyMouseRow.hidden = !v.keyMouse;

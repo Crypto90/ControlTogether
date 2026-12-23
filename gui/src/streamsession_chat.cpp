@@ -6,6 +6,7 @@
 #include <streamsession.h>
 #include <coplaylinkpreview.h>
 #include <chattext.h>
+#include <safeimage.h>
 
 #include <coplay/client.h>
 #include <coplay/host.h>
@@ -43,12 +44,12 @@ static QString HashKey(const coplay::BlobHash &hash)
 	return QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(hash.data()), static_cast<int>(hash.size())).toHex());
 }
 
-static QString JpegUrl(const coplay::BlobData &data)
+/** The picture of a link preview as a data: URL; empty if it is no picture. */
+static QString ImageUrl(const coplay::BlobData &data)
 {
 	if(!data || data->empty())
 		return QString();
-	QByteArray raw(reinterpret_cast<const char *>(data->data()), static_cast<int>(data->size()));
-	return QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(raw.toBase64());
+	return safeimage::Url(QByteArray(reinterpret_cast<const char *>(data->data()), static_cast<int>(data->size())));
 }
 
 // The text as rich text (with the players' names drawn as mentions) and the emoji shortcodes:
@@ -102,6 +103,10 @@ QJsonArray StreamSession::OverlayChat() const
 		QVariantMap e = coplay_chat->messages[i].toMap();
 		if(e.value("pending").toBool() || e.value("failed").toBool() || e.value("deleted").toBool())
 			continue;
+		// The app's own stream shows nothing of what the players write to each other. The overlay can, but nothing of
+		// whoever asked to be left out of streams, nor from before we came in: nobody can say who had asked by then
+		if(e.value("leftOut").toBool() || e.value("history").toBool())
+			continue;
 		QJsonObject m;
 		m["key"] = e.value("key").toString();
 		m["slot"] = e.value("slot").toInt();
@@ -118,6 +123,22 @@ QJsonArray StreamSession::OverlayChat() const
 		out.append(m);
 	}
 	return out;
+}
+
+void StreamSession::CoPlayChatLeaveOut(uint32_t mask)
+{
+	if(!coplay_chat || !mask)
+		return;
+	// Kept with the message: it stays out also once its writer has gone or somebody else has the place
+	for(QVariant &v : coplay_chat->messages)
+	{
+		QVariantMap e = v.toMap();
+		const int slot = e.value("slot").toInt();
+		if(e.value("leftOut").toBool() || e.value("you").toBool() || slot < 0 || slot > 31 || !(mask & (1u << slot)))
+			continue;
+		e["leftOut"] = true;
+		v = e;
+	}
 }
 
 int StreamSession::GetCoPlayChatUnread() const
@@ -283,6 +304,7 @@ QVariantMap StreamSession::CoPlayChatEntry(const coplay::ChatMessage &m, bool mi
 	e["mentionsMe"] = !mine && chattext::Mentions(text, CoPlayOwnName());
 	e["time"] = static_cast<double>(m.time_ms);
 	e["history"] = (m.flags & coplay::kChatHistory) != 0;
+	e["leftOut"] = !mine && CoPlayLeftOut(m.slot);
 	e["pending"] = false;
 	e["failed"] = false;
 	if(m.embed.Valid())
@@ -396,7 +418,7 @@ void StreamSession::CoPlayChatSend(const QString &local_key, const QString &text
 			return;
 		}
 		if(sent.embed.image.Valid())
-			coplay_chat->image_urls.insert(HashKey(sent.embed.image.hash), JpegUrl(host->ChatImage(sent.embed.image.hash)));
+			coplay_chat->image_urls.insert(HashKey(sent.embed.image.hash), ImageUrl(host->ChatImage(sent.embed.image.hash)));
 		coplay_chat->messages[i] = CoPlayChatEntry(sent, true);
 		emit CoPlayChatChanged();
 		return;
@@ -422,7 +444,7 @@ void StreamSession::CoPlayChatSend(const QString &local_key, const QString &text
 		// Our own preview is shown from what we have
 		coplay::BlobRef ref = coplay::MakeBlobRef(picture);
 		if(ref.Valid())
-			coplay_chat->image_urls.insert(HashKey(ref.hash), QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(image.toBase64()));
+			coplay_chat->image_urls.insert(HashKey(ref.hash), safeimage::Url(image));
 	}
 	coplay_chat->messages[i] = e;
 	emit CoPlayChatChanged();
@@ -478,7 +500,7 @@ void StreamSession::CoPlayOnChatImage(const coplay::BlobRef &ref)
 		data = host->ChatImage(ref.hash);
 	else if(std::shared_ptr<coplay::Client> client = CoPlayClient())
 		data = client->ChatImage(ref.hash);
-	QString url = JpegUrl(data);
+	QString url = ImageUrl(data);
 	if(url.isEmpty())
 		return;
 	QString key = HashKey(ref.hash);

@@ -18,6 +18,7 @@ ColumnLayout {
 
         Text {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: page.title
             wrapMode: Text.WordWrap
             color: Theme.text
@@ -28,6 +29,7 @@ ColumnLayout {
         Text {
             Layout.fillWidth: true
             visible: text.length > 0
+            textFormat: Text.PlainText
             text: page.description
             wrapMode: Text.WordWrap
             lineHeight: 1.15

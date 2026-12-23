@@ -13,7 +13,9 @@
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/crypto.h>
+#include <coplay/meet.h>
 #include <coplay/ownership.h>
+#include <coplay/relay.h>
 #include <coplay/roomcode.h>
 
 #include <opus.h>
@@ -240,12 +242,11 @@ static ct_callbacks RoomCallbacks(RoomSeen &seen)
 	return cb;
 }
 
-/** A JPEG's bytes of a size of its own. */
+/** A JPEG's bytes of a size of its own, with a start that says 64 x 64 pixels: the core passes on nothing else. */
 static std::vector<uint8_t> Picture(size_t size, uint8_t fill)
 {
-	std::vector<uint8_t> p(size, fill);
-	p[0] = 0xff;
-	p[1] = 0xd8;
+	std::vector<uint8_t> p = { 0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 64, 0, 64, 1, 1, 0x11, 0 };
+	p.resize(size, fill);
 	p[size - 2] = 0xff;
 	p[size - 1] = 0xd9;
 	return p;
@@ -1524,6 +1525,15 @@ static void GuestExtras()
 	opus_encoder_destroy(menc);
 	opus_encoder_destroy(venc);
 
+	// The host makes a new invite: handed to us, and joining again below goes by it
+	hc.secret = GenerateSecret();
+	host->SetSecret(hc.secret, NewKeyFor::GuestsInside);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.events.find("{\"event\":\"invite\",\"invite\":\"controltogether://127.0.0.1:" + std::to_string(port) + "/"
+			+ SecretToString(hc.secret) + "\"}") != std::string::npos;
+	}, 5000));
+
 	// The host gets its console back: joined again by itself, the same player, the choices kept
 	ct_session_set_no_streams(s, 1);
 	host->StopForReconnect();
@@ -1567,7 +1577,8 @@ static void GuestExtras()
 	host2->SetStreamInfo(info);
 	ExtrasSeen seen2;
 	ct_callbacks cb2 = ExtrasCallbacks(seen2);
-	ct_session *s2 = ct_session_new(link.c_str(), "Vale", 0x78, CT_CONTROLLER_NONE, &cb2, err, sizeof(err));
+	invite.secret = hc.secret;
+	ct_session *s2 = ct_session_new(EncodeInvite(invite).c_str(), "Vale", 0x78, CT_CONTROLLER_NONE, &cb2, err, sizeof(err));
 	CHECK(s2 && ct_session_set_network(s2, 0, "") == 1);
 	ct_session_set_rejoin(s2, 0);
 	CHECK(ct_session_connect(s2, err, sizeof(err)) == 1);
@@ -1662,6 +1673,16 @@ struct ControlSeen
 	}
 };
 
+/** A meeting point that takes every note: a room is listed only once it has the host's. */
+static int MeetAnswers(void *answer, const std::string &url)
+{
+	if(url.find("psrpt_meet.php") == std::string::npos)
+		return 0;
+	const char *took = "psrpt-meet 1\npoll 3000\n";
+	ct_http_answer(answer, 200, took, std::strlen(took));
+	return 1;
+}
+
 static ct_callbacks ControlCallbacks(ControlSeen &seen)
 {
 	ct_callbacks cb{};
@@ -1677,11 +1698,11 @@ static ct_callbacks ControlCallbacks(ControlSeen &seen)
 		s->events += json;
 		s->events += "\n";
 	};
-	// A list of public rooms of our own (no meeting point here)
+	// A list of public rooms of our own, and a meeting point
 	cb.http_post = [](void *u, void *answer, const char *url, const char *body, uint32_t) -> int {
 		auto *s = static_cast<ControlSeen *>(u);
 		if(std::string(url).find("psrpt_rooms.php") == std::string::npos)
-			return 0;
+			return MeetAnswers(answer, url);
 		{
 			std::lock_guard<std::mutex> lock(s->mutex);
 			s->bodies.push_back(body);
@@ -1837,6 +1858,7 @@ static void RoomControls()
 	CHECK(WaitFor([&] { return hs.Says("\"silenced\":true"); }, 3000));
 	ct_host_set_silenced(h, 1, 0);
 	CHECK(WaitFor([&] { return hs.Says("\"silenced\":false"); }, 3000));
+	ct_host_set_key_mouse_newcomers(h, 1);
 	ct_host_set_key_mouse(h, 1, 1);
 	CHECK(WaitFor([&] { return hs.Says("\"keyMouse\":true") && ava.Says("\"keyMouse\":true"); }, 3000));
 	ct_host_set_key_mouse(h, 1, 0);
@@ -1872,7 +1894,8 @@ static void RoomControls()
 	CHECK(WaitFor([&] { return ben.ended == CT_END_REMOVED; }, 4000));
 	if(b)
 		ct_session_free(b);
-	CHECK(WaitFor([&] { return !hs.Says("\"Ben\""); }, 3000));
+	CHECK(WaitFor([&] { return !hs.Says("\"name\":\"Ben\""); }, 3000));
+	CHECK(hs.Says("\"removed\":[\"Ben\"]")); // the stream's last scene does not name him
 	GuestSeen ben2;
 	ct_callbacks b2cb = GuestCallbacks(ben2);
 	ct_session *b2 = ct_session_new(inv, "Ben", 402, CT_CONTROLLER_XBOX, &b2cb, why, sizeof(why));
@@ -2052,7 +2075,12 @@ static void RoomControls()
 			if(e)
 			{
 				ct_session_start(e);
-				CHECK(WaitFor([&] { return eve.Says("\"keyMouse\":true"); }, 3000)); // a newcomer gets it
+				// Nobody has them by coming in: the host lets Eve
+				CHECK(WaitFor([&] { return eve.Says("\"keyMouse\":false"); }, 3000));
+				std::this_thread::sleep_for(std::chrono::milliseconds(300));
+				CHECK(!eve.Says("\"keyMouse\":true"));
+				ct_host_set_key_mouse(g, 1, 1);
+				CHECK(WaitFor([&] { return eve.Says("\"keyMouse\":true"); }, 3000));
 				// W held, the left button, the mouse moved: the game computer gets the keys and the pointer
 				const uint8_t w = 0x1A;
 				int moved = 0; // the movement's running total: the first only says where it starts
@@ -2692,6 +2720,9 @@ struct QueueRoomSeen
 	std::vector<std::string> bodies;
 	/** The line the queue server answers with (its "entries" array). */
 	std::string entries = "[]";
+	/** There is a meeting point, too, which nobody else asks; or where another host has the room. */
+	bool meet = false;
+	bool taken = false;
 
 	bool Says(const std::string &part)
 	{
@@ -2772,6 +2803,8 @@ static ct_callbacks QueueCallbacks(QueueRoomSeen &seen)
 				reply = "{\"ok\":true,\"name\":\"nova\",\"refresh\":60000}";
 			else if(where.find("psrpt_rooms.php") != std::string::npos)
 				reply = "{\"ok\":true,\"poll\":15000,\"refresh\":60000}";
+			else if(s->meet && where.find("psrpt_meet.php") != std::string::npos)
+				reply = std::string("psrpt-meet 1\npoll 1000\n") + (s->taken ? "taken 1\n" : "");
 			else
 				return 0; // no meeting point here
 			s->bodies.push_back(body);
@@ -3434,8 +3467,244 @@ static void ViewerQueueManager()
 	ct_host_free(h);
 }
 
+/** A relay in this process that takes hosts with `key`, until it takes none. */
+struct OwnRelay
+{
+	std::string key = MakeRelayAccessKey();
+	std::unique_ptr<Relay> relay;
+
+	OwnRelay()
+	{
+		RelayConfig config;
+		config.port = 0;
+		Key identity{};
+		CHECK(MakeRelayKeyPair(config.identity, identity));
+		config.open = false;
+		config.version = "test";
+		RelayAccessKey k;
+		k.hash = RelayAccessKeyHash(key);
+		k.name = "Nova";
+		config.access_keys = { k };
+		relay = std::make_unique<Relay>(config, RelayCallbacks());
+		std::string error;
+		CHECK(relay->Start(&error));
+	}
+	~OwnRelay() { relay->Stop(); }
+
+	std::string Link(const std::string &access) const
+	{
+		RelayLink link;
+		link.host = "127.0.0.1";
+		link.port = relay->Port();
+		link.identity = relay->Identity();
+		link.access = access;
+		return EncodeRelayLink(link);
+	}
+};
+
+/** A host behind that relay as behind the project's, which the session may go on without; no STUN server is asked. */
+static ct_host *HostBehind(QueueRoomSeen &hs, const std::string &link, const char *room, char *inv, size_t inv_size)
+{
+	ct_callbacks cb = QueueCallbacks(hs);
+	hs.meet = true;
+	char why[256] = "";
+	ct_host *h = ct_host_new("Nova", nullptr, 0, 15, 0, &cb, why, sizeof(why));
+	CHECK(h != nullptr);
+	CHECK(ct_host_set_network(h, 1, "off") == 1);
+	CHECK(ct_host_set_relay(h, 2, link.c_str(), why, sizeof(why)) == 1);
+	ctinternal::HostRelayAsProjects(h);
+	ct_host_set_supporter(h, "a-supporter-key");
+	ct_host_set_room(h, room);
+	CHECK(ct_host_start(h, "127.0.0.1", inv, inv_size, why, sizeof(why)) == 1);
+	ct_host_set_room_link(h, "nova", "Nova");
+	return h;
+}
+
+/** Whether a note this host left at the meeting point under `secret` names `port` (its own). */
+static bool NoteNames(QueueRoomSeen &hs, const Secret &secret, int port)
+{
+	std::lock_guard<std::mutex> lock(hs.mutex);
+	for(const std::string &b : hs.bodies)
+	{
+		const size_t at = b.find("&note=");
+		if(at == std::string::npos || b.find("role=h") == std::string::npos)
+			continue;
+		const std::string text = b.substr(at + 6, b.find('&', at + 6) - at - 6);
+		MeetNote note;
+		if(!OpenMeetNote(secret, text, note))
+			continue;
+		for(const MeetCandidate &c : note.candidates)
+		{
+			if(c.address.Port() == port)
+				return true;
+		}
+	}
+	return false;
+}
+
+/** The project's relay turns the session away in the middle of a stream (ct_host::RelayGone, the desktop's CoPlayCheckRelayGone). */
+static void RelayTurnsAway()
+{
+	OwnRelay relay;
+	QueueRoomSeen hs;
+	char inv[1024] = "";
+	ct_host *h = HostBehind(hs, relay.Link(relay.key), "{\"public\":true,\"title\":\"Racing night\",\"game\":\"Kart\"}", inv, sizeof(inv));
+	Invite before;
+	CHECK(DecodeInvite(inv, before, nullptr) && before.port == relay.relay->Port());
+	const std::string old_key = SecretToString(before.secret);
+	const int port = static_cast<int>(JsonNumber(hs.State(), "port"));
+	CHECK(port > 0 && port != before.port);
+	// Everything that brings strangers: the list, the room link, a called viewer
+	CHECK(WaitFor([&] { return hs.Says("\"relay\":2"); }, 5000));
+	CHECK(WaitFor([&] { return hs.Field("action=announce", "invite").find(old_key) != std::string::npos; }, 6000));
+	CHECK(WaitFor([&] { return hs.Field("action=set&name=nova", "invite").find(old_key) != std::string::npos; }, 6000));
+	{
+		std::lock_guard<std::mutex> lock(hs.mutex);
+		hs.entries = "[{\"id\":\"e1e1e1e1e1e1e1e1\",\"code\":\"K7P2\",\"name\":\"Bea\",\"kind\":\"phone\",\"ready\":true,\"joined\":1,\"age\":0}]";
+	}
+	ct_host_queue_on(h, 1);
+	CHECK(WaitFor([&] { return hs.Field("action=sync", "state").find("\"s\":\"called\"") != std::string::npos; }, 6000));
+	const std::string bea = ObjectOf(hs.Field("action=sync", "state"), "e1e1e1e1e1e1e1e1");
+	CHECK(bea.find(old_key) != std::string::npos);
+	QueueGuest seen;
+	ct_callbacks bcb = QueueGuestCallbacks(seen);
+	char why[256] = "";
+	ct_session *b = ct_session_new(inv, "Bea", 902, CT_CONTROLLER_DUALSENSE, &bcb, why, sizeof(why));
+	ct_session_set_ticket(b, TextOf(bea, "t").c_str());
+	CHECK(ct_session_connect(b, why, sizeof(why)) == 1);
+	ct_session_start(b);
+	CHECK(WaitFor([&] { return hs.Says("\"playing\":[{\"id\":\"e1e1e1e1e1e1e1e1\""); }, 4000));
+
+	// The relay takes the key no more
+	relay.relay->SetAccess(false, {});
+	CHECK(WaitFor([&] { return hs.Says("\"relayFallback\":true") && hs.Says("\"madePrivate\":true"); }, 6000));
+	CHECK(WaitFor([&] { return hs.Says("\"queue\":{\"on\":false"); }, 6000));
+	// The notice comes last, once all of it is done
+	CHECK(WaitFor([&] { return hs.Says("so the viewer queue has ended, your room is private now, your room link is off and there is a new invite. "
+		"Everybody who was in is out, and the old invites no longer work: send your friends the new one. "
+		"Whoever joins with it connects to this device and learns its internet address.\""); }, 3000));
+	CHECK(WaitFor([&] { return hs.Count("action=close") == 1 && hs.Count("action=remove") == 1 && hs.Count("action=clear&name=nova") == 1; }, 8000));
+	Invite now;
+	CHECK(DecodeInvite(TextOf(hs.State(), "invite"), now, nullptr));
+	CHECK(now.secret != before.secret && now.port == port && now.host == "127.0.0.1");
+	CHECK(WaitFor([&] { return NoteNames(hs, now.secret, port); }, 6000));
+	CHECK(!NoteNames(hs, before.secret, port));
+
+	// The app says what it knows of the room again (another game), the queue is asked for once more: nobody is told the new key
+	ct_host_set_room(h, "{\"public\":true,\"title\":\"Racing night\",\"game\":\"Golf\"}");
+	ct_host_queue_on(h, 1);
+	std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+	CHECK(hs.Says("\"listed\":false") && hs.Says("\"queue\":{\"on\":false") && hs.Says("\"roomLink\":\"\""));
+	CHECK(hs.Count(SecretToString(now.secret)) == 0);
+
+	// A friend who is sent it joins this device; the viewer's invite is worth nothing any more
+	QueueGuest ann, again;
+	ct_callbacks acb = QueueGuestCallbacks(ann), xcb = QueueGuestCallbacks(again);
+	ct_session *a = ct_session_new(TextOf(hs.State(), "invite").c_str(), "Ann", 903, CT_CONTROLLER_DUALSENSE, &acb, why, sizeof(why));
+	CHECK(ct_session_connect(a, why, sizeof(why)) == 1);
+	Invite stale = before;
+	stale.host = "127.0.0.1";
+	stale.port = static_cast<uint16_t>(port);
+	ct_session *x = ct_session_new(EncodeInvite(stale).c_str(), "Bea", 902, CT_CONTROLLER_DUALSENSE, &xcb, why, sizeof(why));
+	CHECK(JoinWithin(x, 1500) == 0);
+	ct_session_free(x);
+	ct_session_free(a);
+	ct_session_free(b);
+	ct_host_free(h);
+
+	// A private room among friends, turned away from the start: it goes on with its invite, and the notice names the address.
+	// The room link never led here, and does not from now on
+	QueueRoomSeen ps;
+	ct_host *p = HostBehind(ps, relay.Link(relay.key), "{\"public\":false}", inv, sizeof(inv));
+	CHECK(WaitFor([&] { return ps.Says("\"relayFallback\":true"); }, 6000));
+	CHECK(DecodeInvite(inv, before, nullptr) && DecodeInvite(TextOf(ps.State(), "invite"), now, nullptr) && now.secret == before.secret);
+	CHECK(WaitFor([&] { return ps.Says("Friends join this device directly and so learn its internet address; your invites and room work as before"); }, 3000));
+	CHECK(ps.Says("\"madePrivate\":false"));
+	CHECK(WaitFor([&] { return NoteNames(ps, now.secret, static_cast<int>(JsonNumber(ps.State(), "port"))); }, 6000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	CHECK(ps.Count("action=set&name=nova") == 0);
+	ct_host_free(p);
+}
+
+/** A public room is on the list only while its invite's room at the meeting point is this host's (coplay::ListedRoom). */
+static void PublicRoomAndItsPlace()
+{
+	QueueRoomSeen hs;
+	ct_callbacks cb = QueueCallbacks(hs);
+	hs.meet = true;
+	auto point = [&](bool there, bool taken) {
+		std::lock_guard<std::mutex> lock(hs.mutex);
+		hs.meet = there;
+		hs.taken = taken;
+	};
+	char why[256] = "", inv[1024] = "";
+	ct_host *h = ct_host_new("Nova", nullptr, 0, 4, 0, &cb, why, sizeof(why));
+	CHECK(h != nullptr && ct_host_set_network(h, 1, "off") == 1);
+	ct_host_set_room(h, "{\"public\":true,\"title\":\"Racing night\",\"game\":\"Kart\"}");
+	CHECK(ct_host_start(h, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+	auto key = [&] {
+		Invite now;
+		CHECK(DecodeInvite(TextOf(hs.State(), "invite"), now, nullptr));
+		return SecretToString(now.secret);
+	};
+	auto listed_with = [&](const std::string &k) { return hs.Field("action=announce", "invite").find(k) != std::string::npos; };
+	CHECK(WaitFor([&] { return hs.Says("\"listed\":true") && listed_with(key()); }, 6000));
+
+	// The meeting point does not answer for a moment: the room stays
+	point(false, false);
+	CHECK(WaitFor([&] { return hs.Says("\"meet\":3"); }, 6000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+	CHECK(hs.Count("action=remove") == 0 && hs.Says("\"listed\":true") && hs.Says("\"listProblem\":\"\""));
+
+	// It answers again, and another host has the room: off the list, and the host is told once
+	point(true, true);
+	CHECK(WaitFor([&] { return hs.Count("action=remove") == 1; }, 12000));
+	CHECK(WaitFor([&] { return hs.Says("\"listed\":false") && hs.Says("\"listProblem\":\"Another session already uses this room's invite"); }, 3000));
+	CHECK(WaitFor([&] { return TextOf(hs.State(), "notice").find("Make a new invite") != std::string::npos; }, 3000));
+	const long told = JsonNumber(hs.State(), "noticeSeq");
+	const size_t announced = hs.Count("action=announce");
+	ct_host_set_room(h, "{\"public\":true,\"title\":\"Racing night\",\"game\":\"Golf\"}");
+	std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+	CHECK(hs.Count("action=announce") == announced && hs.Count("action=remove") == 1);
+
+	// This host's again: back on the list by itself
+	point(true, false);
+	CHECK(WaitFor([&] { return hs.Count("action=announce") > announced && hs.Says("\"listed\":true"); }, 6000));
+	CHECK(hs.Says("\"listProblem\":\"\"") && JsonNumber(hs.State(), "noticeSeq") == told);
+
+	// A new invite: the list gets it only once the meeting point has answered for its room
+	const std::string first = key();
+	point(false, false);
+	CHECK(WaitFor([&] { return hs.Says("\"meet\":3"); }, 6000));
+	ct_host_new_invite(h);
+	CHECK(WaitFor([&] { return hs.Count("action=remove") == 2 && key() != first; }, 6000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+	CHECK(!listed_with(key()) && hs.Says("\"listed\":false"));
+	point(true, false);
+	CHECK(WaitFor([&] { return hs.Says("\"listed\":true") && listed_with(key()); }, 15000));
+	// And soon, while the meeting point answers
+	ct_host_new_invite(h);
+	CHECK(WaitFor([&] { return hs.Says("\"listed\":true") && listed_with(key()); }, 6000));
+	CHECK(JsonNumber(hs.State(), "noticeSeq") == told);
+	ct_host_free(h);
+}
+
 int main(int argc, char **argv)
 {
+	// "ctmobile-test list": the public room's place on the list alone
+	if(argc > 1 && std::string(argv[1]) == "list")
+	{
+		PublicRoomAndItsPlace();
+		std::printf("ctmobile %s (list): %s\n", ct_version(), failures ? "FAILED" : "all passed");
+		return failures ? 1 : 0;
+	}
+	// "ctmobile-test relay": the relay turning the session away alone
+	if(argc > 1 && std::string(argv[1]) == "relay")
+	{
+		RelayTurnsAway();
+		std::printf("ctmobile %s (relay): %s\n", ct_version(), failures ? "FAILED" : "all passed");
+		return failures ? 1 : 0;
+	}
 	// "ctmobile-test queue": the viewer queue's part alone
 	if(argc > 1 && std::string(argv[1]) == "queue")
 	{
@@ -3449,13 +3718,15 @@ int main(int argc, char **argv)
 	TestRender();
 	PadExtras();
 	GuestExtras();
+	RelayTurnsAway();
+	PublicRoomAndItsPlace();
 
 	// A host, as the desktop app runs it while sharing its console
 	HostConfig hc;
 	hc.port = 0;
 	hc.secret = GenerateSecret();
 	hc.name = "Mika";
-	hc.avatar = std::vector<uint8_t>(600, 0x42); // a picture: the guest gets it by its hash
+	hc.avatar = Picture(600, 0x42); // a picture: the guest gets it by its hash
 	std::atomic<int> input_changes{0};
 	std::atomic<int> key_requests{0};
 	std::atomic<int> host_voice{0};
@@ -3592,7 +3863,7 @@ int main(int argc, char **argv)
 	CHECK(s != nullptr);
 	if(!s)
 		return 1;
-	std::vector<uint8_t> mine(700, 0x17);
+	const std::vector<uint8_t> mine = Picture(700, 0x17);
 	ct_session_set_avatar(s, mine.data(), mine.size()); // our picture, in the Hello
 
 	// Network & invites: what a settings page may type, and no meeting point (the invite's address only)
@@ -4087,7 +4358,7 @@ int main(int argc, char **argv)
 
 	// Webcams: the host's reaches us, ours reaches the host
 	host.SetLocalMedia(kMediaVoice | kMediaCamera);
-	std::vector<uint8_t> cam(900, 0x33);
+	const std::vector<uint8_t> cam = Picture(900, 0x33);
 	for(int i = 0; i < 5; i++)
 	{
 		host.PushCamFrame(cam.data(), cam.size());
@@ -4095,7 +4366,7 @@ int main(int argc, char **argv)
 	}
 	CHECK(WaitFor([&] { return seen.cams > 0; }, 3000));
 	ct_session_set_camera(s, 1);
-	std::vector<uint8_t> mine_cam(800, 0x44);
+	const std::vector<uint8_t> mine_cam = Picture(800, 0x44);
 	CHECK(WaitFor([&] {
 		ct_session_cam(s, mine_cam.data(), mine_cam.size());
 		return host_cams > 0;
@@ -4777,7 +5048,7 @@ int main(int argc, char **argv)
 		hcb.http_post = [](void *u, void *answer, const char *url, const char *body, uint32_t) -> int {
 			auto *l = static_cast<ListSeen *>(u);
 			if(std::string(url).find("psrpt_rooms.php") == std::string::npos)
-				return 0; // the meeting point: none here
+				return MeetAnswers(answer, url);
 			{
 				std::lock_guard<std::mutex> lock(l->mutex);
 				l->bodies.push_back(body);
@@ -4908,15 +5179,15 @@ int main(int argc, char **argv)
 				return fs.voices > 0;
 			}, 5000));
 			// Webcams both ways: the friend's reaches the host's app, the host's the friend
-			const uint8_t camJpeg[] = { 0xff, 0xd8, 0xff, 0xe0, 9, 8, 7, 6, 0xff, 0xd9 };
+			const std::vector<uint8_t> camJpeg = Picture(40, 9);
 			ct_session_set_camera(fr, 1);
 			CHECK(WaitFor([&] {
-				ct_session_cam(fr, camJpeg, sizeof(camJpeg));
+				ct_session_cam(fr, camJpeg.data(), camJpeg.size());
 				return ls.cams > 0;
 			}, 5000));
 			ct_host_set_camera(hs, 1);
 			CHECK(WaitFor([&] {
-				ct_host_cam(hs, camJpeg, sizeof(camJpeg));
+				ct_host_cam(hs, camJpeg.data(), camJpeg.size());
 				return fs.hostCams > 0;
 			}, 5000));
 			ct_host_set_camera(hs, 0);

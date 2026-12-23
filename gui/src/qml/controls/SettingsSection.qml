@@ -23,6 +23,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: -4
         visible: text.length > 0
+        textFormat: Text.PlainText
         text: section.description
         wrapMode: Text.WordWrap
         color: Theme.textDim

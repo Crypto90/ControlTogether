@@ -95,6 +95,7 @@ C.SettingsPage {
 
         Text {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: choice.title
             elide: Text.ElideRight
             color: C.Theme.textSoft
@@ -116,6 +117,7 @@ C.SettingsPage {
 
         Text {
             Layout.preferredWidth: 150
+            textFormat: Text.PlainText
             text: screenValue.title
             wrapMode: Text.WordWrap
             color: C.Theme.textSoft

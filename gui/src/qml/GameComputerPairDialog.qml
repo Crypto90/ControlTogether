@@ -95,6 +95,7 @@ DialogView {
                     wrapMode: Text.WordWrap
                     color: C.Theme.bad
                     font.pixelSize: 13
+                    textFormat: Text.PlainText
                     text: dialog.message
                 }
 

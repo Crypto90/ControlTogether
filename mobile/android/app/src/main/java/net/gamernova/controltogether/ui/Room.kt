@@ -2,7 +2,6 @@
 package net.gamernova.controltogether.ui
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -48,8 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -63,14 +64,22 @@ import net.gamernova.controltogether.ChatLine
 import net.gamernova.controltogether.ChatRoom
 import net.gamernova.controltogether.GuestSession
 import net.gamernova.controltogether.Native
+import net.gamernova.controltogether.Pictures
 import net.gamernova.controltogether.Player
 import net.gamernova.controltogether.RoomState
+
+/** Somebody else's picture for a place of `shown`, read anew when its bytes change; null when it is none (Pictures). */
+@Composable
+internal fun rememberPicture(bytes: ByteArray?, shown: Dp): ImageBitmap? {
+    val px = with(LocalDensity.current) { shown.roundToPx() }
+    return remember(bytes, px) { Pictures.decode(bytes, px)?.asImageBitmap() }
+}
 
 /** A player's picture (or their first letter), with a ring in the focus colour while they talk. */
 @Composable
 internal fun Avatar(p: Player, blobs: Map<String, ByteArray>, talking: Boolean, size: Dp = 34.dp) {
     val bytes = blobs[p.avatar]
-    val image = remember(bytes) { bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+    val image = rememberPicture(bytes, size)
     Box(
         Modifier.size(size).clip(CircleShape).background(if (p.host) Ct.buttonFrom else Ct.raised)
             .border(if (talking) 2.dp else 0.dp, if (talking) Ct.focus else Color.Transparent, CircleShape),

@@ -16,6 +16,7 @@
 #include "clips.h"
 #include "companionhost.h"
 #include "coplaymeet.h"
+#include "coplayrecent.h"
 #include "livepreview.h"
 #ifdef CHIAKI_HAVE_WEBVIEW2
 #include "webpageview.h"
@@ -837,7 +838,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
                 [settings = settings](const QString &key, const QVariant &value) { settings->SetValue(key, value); } },
             [settings = settings] {
                 CompanionHost::Way way;
-                way.meet = CoPlayMeet::ForHost(settings->GetCoPlayMeetServer(), settings->GetCoPlayStunServer());
+                way.meet = CoPlayMeet::ForHost(settings->GetCoPlayMeetServer(), settings->GetCoPlayStunServer(), settings->GetCoPlayMeetKey());
                 way.page = coplay::WebUrlFromText(settings->GetCoPlayWebUrl().toStdString());
                 way.invite_meet = CoPlayMeet::InviteValue(settings->GetCoPlayMeetServer());
                 way.invite_stun = coplay::WebStunForLink(settings->GetCoPlayStunServer().toStdString());
@@ -1165,6 +1166,8 @@ void QmlBackend::goToSleep()
         // The room goes on after the nap (a restart took its memory before it stopped, which knows more)
         if (!session_info.coplay_memory)
             session->CoPlayRemember(session_info);
+        else
+            session->CoPlayRememberKey(session_info);
         // The console is gone already; getting it back is for after waking up
         const bool waiting = console_reconnect_waiting;
         stopConsoleReconnect();
@@ -1220,7 +1223,10 @@ void QmlBackend::resumeFromSleep()
                 session_info.stretch);
             next.coplay_memory = session_info.coplay_memory;
             if (next.coplay_memory) {
-                // What was chosen in the room while it was open, as it was left
+                // The room and what was chosen in it while it was open, as it was left
+                next.coplay_public = session_info.coplay_public;
+                next.coplay_was_public = session_info.coplay_was_public;
+                next.coplay_secret = session_info.coplay_secret;
                 next.coplay_locked = session_info.coplay_locked;
                 next.coplay_max_guests = session_info.coplay_max_guests;
                 next.coplay_join_policy = session_info.coplay_join_policy;
@@ -1695,6 +1701,8 @@ void QmlBackend::consoleReconnectAttempt()
     // stopping, with everybody's place; a lost session still knows who was let in and who plays)
     if (session && !session_info.coplay_memory)
         session->CoPlayRemember(session_info);
+    else if (session)
+        session->CoPlayRememberKey(session_info); // a new invite may have been made since the restart took the rest
     // The lost session goes, and its successor takes its place before anybody looks
     teardownSession();
     // Straight to the console: it was awake a moment ago
@@ -1830,7 +1838,7 @@ void QmlBackend::finishSession()
     asleep_console.reset();
     asleep_room_pending = false;
     // Who had the key of a public room cannot come back to the next one
-    if (session && session->GetCoPlayPublic())
+    if (session && session->CoPlayUsesPublicKey())
         settings->SetCoPlayPublicSecret(QString::fromStdString(coplay::SecretToString(coplay::GenerateSecret())));
     pending_recovered_frame.storeRelaxed(0);
     {
@@ -2211,6 +2219,15 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         else
             settings->SetCoPlaySecret(key);
         settings_qml->coplayChanged();
+    });
+    // A guest: the host made a new one and handed it to us. Joining again, now or another day, goes by that
+    connect(session, &StreamSession::CoPlayInviteReplaced, this, [this](const QString &before, const QString &invite) {
+        if (CoPlayRecent::SameInvite(settings->GetCoPlayLastInvite(), before))
+            settings->SetCoPlayLastInvite(invite);
+        // Not a room link, which leads to it by itself
+        if (CoPlayRecent::SameInvite(coplay_join_text, before))
+            coplay_join_text = invite;
+        settings_qml->recent()->Replace(before, invite);
     });
     connect(session, &StreamSession::CoPlayNotice, this, [this](const QString &text) {
         emit error(tr("Play Together"), text);

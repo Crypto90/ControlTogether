@@ -567,8 +567,8 @@ export class FriendsClient extends EventTarget {
   #queue = null;
   #server = DEFAULT_SERVER;
   #enabled = false;
-  /** The store is another tab's: nothing is switched on here. */
-  #elsewhere = false;
+  /** The store has friends that could not be read: they stay as they are until the player starts new. */
+  #unreadable = false;
   /** Switched off: what is left of the state is not written any more. */
   #discard = false;
   /** Counts up with every switch on or off: a late clean-up never touches a newer identity. */
@@ -647,7 +647,8 @@ export class FriendsClient extends EventTarget {
     return this.#task(async () => {
       this.#stopTimers();
       this.#store = store;
-      this.#queue = store ? new WriteQueue(store, () => this.#state) : null;
+      // Written only once it was read: until then, and if it cannot be, nothing goes over what is there
+      this.#queue = null;
       this.#state = {};
       this.#enabled = false;
       this.#discard = false;
@@ -656,13 +657,11 @@ export class FriendsClient extends EventTarget {
       this.#statuses.clear();
       this.#safety.clear();
       this.#cardFetched.clear();
-      this.#elsewhere = false;
+      this.#unreadable = false;
       // What the store before had against it (another tab had it) is not this one's
       this.#problem = '';
       if (store && store.claim && !(await store.claim())) {
         // Another tab is this browser's device: this one neither reads nor writes the state
-        this.#elsewhere = true;
-        this.#queue = null;
         this.#problem = 'Friends are open in another tab of this browser.';
         this.#changed();
         return;
@@ -671,10 +670,13 @@ export class FriendsClient extends EventTarget {
       try {
         loaded = store ? await store.load() : null;
       } catch (e) {
-        this.#problem = 'The friends of this browser cannot be read.';
+        console.warn('friends:', e);
+        this.#unreadable = true;
+        this.#problem = 'The friends of this browser cannot be read right now. Nothing was changed.';
         this.#changed();
         return;
       }
+      if (store) this.#queue = new WriteQueue(store, () => this.#state);
       if (isObject(loaded)) {
         this.#state = loaded;
         this.#enabled = isObject(loaded.identity) && !!loaded.identity.iks;
@@ -692,6 +694,25 @@ export class FriendsClient extends EventTarget {
         this.#spawn(this.#refreshDevices());
       }
       this.#changed();
+    });
+  }
+
+  /** Reads the store once more, after it could not be read. */
+  readAgain() {
+    return this.#unreadable ? this.setStorage(this.#store) : Promise.resolve();
+  }
+
+  /**
+   * Gives up friends that cannot be read (the player was asked): they are put aside in the store and
+   * friends are off here, ready to be switched on, restored or linked. Nothing is changed if they
+   * can be read by now, or cannot be put aside (`unreadable` says so still).
+   */
+  startNew() {
+    return this.#task(async () => {
+      await this.readAgain();
+      if (!this.#unreadable) return;
+      await this.#store.putAside();
+      await this.readAgain();
     });
   }
 
@@ -933,6 +954,16 @@ export class FriendsClient extends EventTarget {
 
   get online() {
     return this.#online;
+  }
+
+  /** The friends are there but could not be read: readAgain() or startNew(), nothing else brings them on. */
+  get unreadable() {
+    return this.#unreadable;
+  }
+
+  /** A store that was not read, or that another tab has: nothing is switched on here. */
+  get #barred() {
+    return !!this.#store && !this.#queue;
   }
 
   get problem() {
@@ -1244,7 +1275,7 @@ export class FriendsClient extends EventTarget {
   /** Switches friends on: makes the identity and this browser's keys, and puts the card on the server. */
   enable() {
     return this.#task(async () => {
-      if (this.#enabled || this.#elsewhere) return;
+      if (this.#enabled || this.#barred) return;
       let id;
       try {
         id = await fc.makeIdentity();
@@ -1253,7 +1284,7 @@ export class FriendsClient extends EventTarget {
         this.#changed();
         return;
       }
-      if (this.#enabled) return;
+      if (this.#enabled || this.#barred) return;
       this.#generation++;
       this.#discard = false;
       this.#statusHidden = false;
@@ -2768,7 +2799,7 @@ export class FriendsClient extends EventTarget {
   /** Makes this browser a new device of the identity in a backup file's text. */
   restoreBackup(text, passphrase) {
     return this.#task(async () => {
-      if (this.#elsewhere) return false;
+      if (this.#barred) return false;
       const json = await fc.openBackup(String(passphrase ?? ''), String(text ?? ''));
       return json !== null && (await this.#restoreFrom(parseObject(json)));
     });
@@ -2782,7 +2813,7 @@ export class FriendsClient extends EventTarget {
    */
   carryIn(bundleJson) {
     return this.#task(async () => {
-      if (this.#enabled || this.#elsewhere || !this.#queue) return false;
+      if (this.#enabled || !this.#queue) return false;
       const bundle = parseObject(String(bundleJson ?? ''));
       if (!isObject(bundle) || !isObject(bundle.identity)) return false;
       const before = this.#server;
@@ -2796,7 +2827,7 @@ export class FriendsClient extends EventTarget {
 
   /** The identity from a backup or another device: this browser becomes one more device of it. */
   async #restoreFrom(restored) {
-    if (this.#elsewhere || !isObject(restored) || !isObject(restored.identity)) return false;
+    if (this.#barred || !isObject(restored) || !isObject(restored.identity)) return false;
     const identity = await importIdentity(restored.identity);
     // The keys have to be the identity the bundle names
     if (!identity || restored.fp !== b64(identity.fp)) return false;
@@ -2868,7 +2899,7 @@ export class FriendsClient extends EventTarget {
   /** On the new device (friends off here): the link the other device shows. */
   joinLink(text) {
     return this.#task(async () => {
-      if (this.#enabled || this.#elsewhere) return;
+      if (this.#enabled || this.#barred) return;
       this.cancelLinking();
       let s = withOldScheme(text).trim();
       const at = s.indexOf('psrpt://link/');

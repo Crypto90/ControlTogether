@@ -30,7 +30,7 @@ Item {
     readonly property var talking: shared ? session.coplayTalking : ({})
     readonly property int camSerial: shared ? session.coplayCamSerial : 0
 
-    // Everybody in the room, or just us; who asked to be left out of streams without name, picture and webcam
+    // Everybody in the room, or just us; who asked to be left out of streams as "Player N" (streampeople.h)
     readonly property var players: {
         if (preview)
             return previewPeople;
@@ -39,9 +39,7 @@ Item {
         const list = session.coplayPlayers;
         if (list.length === 0)
             return [session.coplayOwnPlayer()];
-        return list.map((p) => (p.noStreams && !p.you)
-            ? Object.assign({}, p, { name: qsTr("Player %1").arg(p.slot + 1), avatarUrl: "", camera: false })
-            : p);
+        return session.coplayStreamPlayers();
     }
     readonly property bool webcams: cfg.upright_webcams !== false
     readonly property bool controllers: cfg.upright_controllers !== false

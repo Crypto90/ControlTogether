@@ -547,10 +547,11 @@ void VoiceChat::Mix(int16_t *out, size_t count)
 {
 	QMutexLocker locker(&play_mutex);
 	mix_buf.assign(count, 0);
-	// Our live stream hears what we hear, without whoever asked to be left out of streams
+	// Our live stream and the overlay's page for OBS hear what we hear, without whoever asked to be left out of streams
 	const bool to_stream = stream_voices;
+	const bool for_viewers = to_stream || tap_enabled;
 	const uint32_t excluded = stream_excluded;
-	if(to_stream)
+	if(for_viewers)
 		stream_buf.assign(count, 0);
 	for(int slot = 0; slot < kMaxPlayers; slot++)
 	{
@@ -568,7 +569,7 @@ void VoiceChat::Mix(int16_t *out, size_t count)
 		{
 			for(size_t i = 0; i < take; i++)
 				mix_buf[i] += p.ring[(p.read_pos + i) % p.ring.size()];
-			if(to_stream && !(excluded & (1u << slot)))
+			if(for_viewers && !(excluded & (1u << slot)))
 			{
 				for(size_t i = 0; i < take; i++)
 					stream_buf[i] += p.ring[(p.read_pos + i) % p.ring.size()];
@@ -602,7 +603,7 @@ void VoiceChat::Mix(int16_t *out, size_t count)
 			int16_t *dst = reinterpret_cast<int16_t *>(tap.data() + old);
 			for(size_t i = 0; i < count; i++)
 			{
-				int32_t v = mix_buf[i];
+				int32_t v = stream_buf[i];
 				if(i < take)
 					v += own_ring[(own_read_pos + i) % own_ring.size()];
 				dst[i] = clip(v);
@@ -616,7 +617,7 @@ void VoiceChat::Mix(int16_t *out, size_t count)
 			tap.resize(old + static_cast<int>(count * sizeof(int16_t)));
 			int16_t *dst = reinterpret_cast<int16_t *>(tap.data() + old);
 			for(size_t i = 0; i < count; i++)
-				dst[i] = clip(mix_buf[i]);
+				dst[i] = clip(stream_buf[i]);
 		}
 		if(tap.size() > kTapMaxBytes)
 			tap.remove(0, tap.size() - kTapMaxBytes); // nobody is reading

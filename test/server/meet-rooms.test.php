@@ -26,7 +26,8 @@ file_put_contents($work . '/site/psrpt_meet.config.php', "<?php return ['PSRPT_M
     . ", 'PSRPT_MEET_ORIGINS' => 'https://crypto90.github.io, https://gamernova.net/', 'PSRPT_MEET_STATS_DIR' => "
     . var_export($work . '/stats', true) . "];\n");
 file_put_contents($work . '/site/psrpt_rooms.config.php', "<?php return ['PSRPT_ROOMS_DIR' => " . var_export($work . '/rooms', true)
-    . ", 'PSRPT_ROOMS_ORIGINS' => 'https://crypto90.github.io', 'PSRPT_ROOMS_PER_ADDRESS' => 2, 'PSRPT_ROOMS_STATS_DIR' => "
+    . ", 'PSRPT_ROOMS_ORIGINS' => 'https://crypto90.github.io', 'PSRPT_ROOMS_PER_ADDRESS' => 2, 'PSRPT_ROOMS_CLIENT_HEADER' => 'X-Real-IP',"
+    . " 'PSRPT_ROOMS_STATS_DIR' => "
     . var_export($work . '/stats', true) . "];\n");
 
 // The second site: the room list with the project's public key (here a key pair of the test's own)
@@ -244,6 +245,11 @@ call($base . 'psrpt_rooms.php', 'POST', ['v' => '1', 'action' => 'remove', 'id' 
 check('rooms: once one is gone, there is room for another', $s === 200, $s);
 $list = json_decode(call($base . 'psrpt_rooms.php', 'GET')[1], true);
 check('rooms: the list shows no hash of the announcer', strpos(json_encode($list), '"by"') === false && count($list['rooms'] ?? []) === 2, $list);
+call($base . 'psrpt_rooms.php', 'POST', ['title' => '<b>Evening</b>', 'host' => '<Nova>', 'game' => 'I <3 it'] + room($ids[2], $tokens[2]));
+$tagged = array_column(json_decode(call($base . 'psrpt_rooms.php', 'GET')[1], true)['rooms'] ?? [], null, 'id')[$ids[2]] ?? [];
+check('rooms: a tag in a title or a name is no tag any more', [$tagged['title'] ?? '', $tagged['host'] ?? '', $tagged['game'] ?? '']
+    === ['‹b›Evening‹/b›', '‹Nova›', 'I ‹3 it'], $tagged);
+call($base . 'psrpt_rooms.php', 'POST', room($ids[2], $tokens[2]));
 $stored = '';
 foreach (glob($work . '/rooms/*') ?: [] as $file) {
     $stored .= (string) @file_get_contents($file);
@@ -423,6 +429,14 @@ foreach (glob($work . '/rooms2/*') ?: [] as $file) {
     $stored .= (string) @file_get_contents($file);
 }
 check('pad: no proof or signature is kept', strpos($stored, 'psrpt-o1.') === false && strpos($stored, '"pad":{"kind":"skin","id":"night-drive"') !== false);
+
+// ------------------------------------------------------------------ addresses a listener for both families writes as IPv6
+
+$from = function (string $address) use ($base): int {
+    return call($base . 'psrpt_rooms.php', 'POST', room(bin2hex(random_bytes(8)), bin2hex(random_bytes(16))), ['X-Real-IP: ' . $address])[0];
+};
+$answers = [$from('::ffff:198.51.100.1'), $from('::ffff:198.51.100.2'), $from('::ffff:198.51.100.3'), $from('::ffff:198.51.100.3'), $from('198.51.100.3')];
+check('rooms: IPv4 addresses written as IPv6 are one each', $answers === [200, 200, 200, 200, 429], $answers);
 
 // ------------------------------------------------------------------ nothing counted without the setting
 

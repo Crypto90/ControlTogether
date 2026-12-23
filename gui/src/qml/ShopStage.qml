@@ -246,6 +246,7 @@ Column {
                 }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: sound.text
                     color: sound.enabled ? "white" : C.Theme.textDim
                     font.pixelSize: 13
@@ -414,6 +415,7 @@ Column {
                 Label {
                     id: tag
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: stage.scenes.length ? stage.scenes[stage.scene % stage.scenes.length].name
                           : stage.packCount && stage.emoteAt >= 0 ? stage.pack.emotes[stage.emoteAt].name || "" : ""
                     color: C.Theme.text
@@ -587,6 +589,7 @@ Column {
                         }
                         contentItem: Label {
                             id: shapeWords
+                            textFormat: Text.PlainText
                             text: shapeBtn.text
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
@@ -675,6 +678,7 @@ Column {
                             Label {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 y: 48
+                                textFormat: Text.PlainText
                                 text: tile.piece.name
                                 color: tile.on ? C.Theme.text : C.Theme.textSoft
                                 font.pixelSize: 11
@@ -722,6 +726,7 @@ Column {
                 Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: parent.modelData
                     color: C.Theme.text
                     font.pixelSize: 13

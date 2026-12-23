@@ -33,6 +33,7 @@
     <file>ChatBubble.qml</file>
     <file>EmojiPicker.qml</file>
     <file>ChatComposer.qml</file>
+    <file>chatdrafts.js</file>
     <file>ChatDeleteDialog.qml</file>
     <file>ConfirmDialog.qml</file>
     <file>SessionStopDialog.qml</file>

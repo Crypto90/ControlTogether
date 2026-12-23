@@ -44,19 +44,38 @@ enum class JoinPolicy : uint8_t
 /**
  * What a room remembers of its players, handed from one Host to the next when the host shares
  * another source and the room stays (the desktop's source switch): who was let in or turned away,
- * whom the host let play or made watch, and the place each had, so that they come back to it.
+ * whom the host let play or made watch, who may use mouse and keyboard, and the place each had, so
+ * that they come back to it.
  */
 struct HostMemory
 {
 	std::set<uint64_t> admitted;
 	std::set<uint64_t> refused;
 	std::map<uint64_t, bool> control;
+	/** Whom the host lets use mouse and keyboard (Host::SetGuestKeyMouse). */
+	std::set<uint64_t> key_mouse;
 	/** Each player's place (`slots` is a word Qt keeps for itself). */
 	std::map<uint64_t, uint8_t> places;
 	/** For the meeting point's totals (MeetTally): it counted this room, a friend was in, and who was counted. */
 	bool counted = false;
 	bool had_friend = false;
 	std::set<uint64_t> counted_friends;
+	/** The host's own key at the meeting point (MeetConfig::host_key): the room there stays its own. */
+	Secret meet_host_key{};
+	/** The invites' keys that strangers hold (Host::KeyWentToStrangers()): a room that goes on knows it too. */
+	std::set<Secret> stranger_keys;
+};
+
+/** Who is told the key of a new invite (Host::SetSecret()). */
+enum class NewKeyFor : uint8_t
+{
+	/** Nobody: whoever is in needs the new invite to come back once their connection breaks. */
+	Nobody = 0,
+	/**
+	 * Every guest who is in, over their own connection, so that they come back by themselves. Never those
+	 * of the viewer queue (HelloPayload::ticket): the queue lets them in, for one turn.
+	 */
+	GuestsInside = 1,
 };
 
 /** Somebody who knocked and waits for the host to let them in (JoinPolicy::Ask). */
@@ -151,7 +170,9 @@ struct HostConfig
 	 * When the relay turns the host away (its key, its version, no room) or does not answer at
 	 * the start, the session goes on without it: guests join this computer as without a relay.
 	 * For a relay the user does not run themselves (the project's); with their own, they want
-	 * to see that it does not work instead.
+	 * to see that it does not work instead. Where strangers hold the invite's key
+	 * (Host::KeyWentToStrangers()), nobody learns this computer's address before the app has
+	 * given the room a new one (HostReach::needs_new_key).
 	 */
 	bool relay_fallback = false;
 	/** With relay_fallback: how long a relay that does not answer at the start is waited for. */
@@ -172,6 +193,8 @@ struct HostReach
 	MeetState meet = MeetState::Off;
 	/** Why the meeting point could not be asked; empty unless meet is Failed. */
 	std::string meet_error;
+	/** Another host holds this invite's room at the meeting point: friends do not find this one (a new invite helps). */
+	bool meet_taken = false;
 	/** The session's address and port on the internet as a STUN server saw them ("203.0.113.7:9410"); empty until one has answered. */
 	std::string public_address;
 	/** No STUN server has answered although several were asked several times. */
@@ -190,14 +213,21 @@ struct HostReach
 	uint8_t relay_refusal = 0;
 	/** The relay could not be used, and guests join this computer instead (HostConfig::relay_fallback). */
 	bool relay_fallback = false;
+	/**
+	 * With relay_fallback: strangers hold the invite's key, so this computer keeps quiet (no note, no
+	 * answer to anybody) until Host::SetSecret() gives it a new one. The app closes what brought the
+	 * strangers first: the viewer queue, the list of public rooms, the room link.
+	 */
+	bool needs_new_key = false;
 	/** The most the relay takes for each guest, in kbit/s (RelayConfig::max_kbps), once connected; 0: no limit. */
 	uint32_t relay_max_kbps = 0;
 
 	bool operator==(const HostReach &o) const
 	{
-		return meet == o.meet && meet_error == o.meet_error && public_address == o.public_address
+		return meet == o.meet && meet_error == o.meet_error && meet_taken == o.meet_taken && public_address == o.public_address
 			&& stun_silent == o.stun_silent && mapping == o.mapping && relay == o.relay && relay_error == o.relay_error
-			&& relay_refusal == o.relay_refusal && relay_fallback == o.relay_fallback && relay_max_kbps == o.relay_max_kbps;
+			&& relay_refusal == o.relay_refusal && relay_fallback == o.relay_fallback && needs_new_key == o.needs_new_key
+			&& relay_max_kbps == o.relay_max_kbps;
 	}
 };
 
@@ -357,7 +387,7 @@ struct HostCallbacks
 	 * The guest is gone from Guests() by now; nothing else has happened yet.
 	 */
 	std::function<void(uint8_t slot, const std::string &name)> on_sleep_requested;
-	/** A guest's mouse and keyboard, for a game on the host's computer; only guests allowed to. */
+	/** A guest's mouse and keyboard, for a game on the host's computer; only guests the host lets, and who may play. */
 	std::function<void(const KeyMouseUpdate &)> on_key_mouse;
 	/** A guest asks to wake the sleeping console (StreamInfo::console_asleep, guests_may_wake). */
 	std::function<void(uint8_t slot, const std::string &name)> on_wake_requested;
@@ -504,7 +534,8 @@ class Host
 		 * The viewer queue (docs/viewer-queue.md): a guest whose Hello carries `ticket` gets in at once,
 		 * past "Ask to join" and a locked room, plays, and starts with `rights`. The ticket waits
 		 * `valid_ms` for its guest; once used it stays that guest's (to come back after a lost connection)
-		 * until DropTicket() or EndTurn(). A Hello with a ticket this host does not hold is refused.
+		 * until DropTicket() or EndTurn(). A Hello with a ticket this host does not hold is refused. None is
+		 * taken once the session has gone on without its relay (HostConfig::relay_fallback).
 		 */
 		void AddTicket(const std::string &ticket, const TicketRights &rights, uint32_t valid_ms);
 		/** Forgets a ticket; a guest who came in with it stays until EndTurn(). */
@@ -512,7 +543,7 @@ class Host
 		/**
 		 * While a viewer queue runs: who comes without a ticket and was not in this session knocks, whatever
 		 * the door (JoinPolicy) says; a viewer who got the room's invite with its ticket cannot come back
-		 * on its own later.
+		 * on its own later. On also means KeyWentToStrangers().
 		 */
 		void SetQueueDoor(bool on);
 		/** The tickets nobody has used yet. */
@@ -616,12 +647,21 @@ class Host
 		 * A new invite, while the session runs: from now on only the new key gets in, through
 		 * the address and through the meeting point (whose note moves to the new key's room).
 		 * Who is in stays, with the keys of their own connection; who knocks with the old invite
-		 * is forgotten. A guest whose connection breaks needs the new invite to come back.
+		 * is forgotten. A guest whose connection breaks needs the new key to come back: `tell` says
+		 * whether those who are in get it (NewKey). Apps before 1.4.6 cannot take it.
 		 */
-		void SetSecret(const Secret &secret);
+		void SetSecret(const Secret &secret, NewKeyFor tell = NewKeyFor::Nobody);
+		/**
+		 * This invite's key goes to people the host does not know: the list of public rooms, a called
+		 * viewer, a room link anybody may have. Said before it does. While a relay stands in front of
+		 * this computer that is no harm; should the session have to go on without it, it waits for a
+		 * new key first (HostReach::needs_new_key). Holds for this key, also in a later Host (Memory()),
+		 * and for one that SetSecret() hands to guests who may have come in with it.
+		 */
+		void KeyWentToStrangers(const Secret &key);
 		/**
 		 * Starts over with a new group, while the game goes on: from now on only the new key
-		 * gets in (SetSecret()), every guest is told the session has ended (ByeReason::HostEnded)
+		 * gets in (SetSecret(), and nobody is handed it), every guest is told the session has ended (ByeReason::HostEnded)
 		 * and is gone, the chat starts empty, and nobody is remembered as let in. Who is blocked
 		 * stays blocked. For a host who has one group after another.
 		 */
@@ -661,8 +701,14 @@ class Host
 		/** What the host wears that everybody sees ("plate:<id>", "entrance:<id>"; HostConfig::own_wears), told to everybody. */
 		void SetOwnWears(const std::vector<std::string> &wears);
 		/**
-		 * Lets a guest use mouse and keyboard (on_key_mouse), or not; everybody's list says so.
-		 * New guests get what SetKeyMouseForNewcomers() says.
+		 * Whether what is shared takes guests' mouse and keyboard at all (off at first; a console does
+		 * not). On, nobody has them by coming in: the host lets each one (SetGuestKeyMouse).
+		 */
+		void SetKeyMouseOn(bool on);
+		/**
+		 * Lets a guest use mouse and keyboard (on_key_mouse), or not; everybody's list says so. Off for
+		 * every newcomer, and only while the guest may play: who watches cannot. Holds when the player
+		 * comes back, until they are removed, their turn of the viewer queue ends or the host starts over.
 		 */
 		void SetGuestKeyMouse(uint8_t slot, bool allowed);
 		/**
@@ -678,7 +724,6 @@ class Host
 		 * What was proved stays (GuestInfo::friend_fp). Any thread.
 		 */
 		void SetFriendCheck(const friends::Identity *identity);
-		void SetKeyMouseForNewcomers(bool allowed);
 		/**
 		 * Whether the last guest out may ask for the console to be put to sleep when leaving:
 		 * only a guest alone in the room (no other admitted guest) gets kParticipantMaySleep, and
@@ -823,6 +868,9 @@ class Host
 				uint64_t last_ms = 0;
 			};
 			std::map<uint32_t, PendingMark> mark_pending;
+			/** The invite's new key is on its way to it since then (NewKey), and was last sent then; 0: it is not. */
+			uint64_t new_key_since_ms = 0;
+			uint64_t new_key_sent_ms = 0;
 			std::deque<uint32_t> chat_up_seen; // its own numbers of what it wrote lately
 			/** Not 0: a guest in a web browser, reached through the WebRTC gateway under this id. */
 			uint64_t web_peer = 0;
@@ -959,6 +1007,10 @@ class Host
 		Admission CheckAdmission(const HelloPayload &hello, bool web, uint64_t now_ms, Deferred &d);
 		/** Whether a newcomer starts out with control, by the host's earlier choice or the policy. */
 		bool StartsInControl(uint64_t player_id) const;
+		/** Whether this guest's mouse and keyboard go to the game now (SetKeyMouseOn, SetGuestKeyMouse, may play). */
+		bool KeyMouseGoes(const Guest &g) const;
+		/** They do not any more: what the guest held is let go of. */
+		void LetGoKeyMouse(const Guest &g, Deferred &d);
 		void TickPending(uint64_t now_ms, Deferred &d);
 		struct Knock
 		{
@@ -990,6 +1042,8 @@ class Host
 		void ApplyTicket(Guest &g, const HelloPayload &hello, uint64_t now_ms);
 		/** The host's own choice of who plays and who watches, so that it holds when they come back. */
 		std::map<uint64_t, bool> control_choice;
+		/** Players the host lets use mouse and keyboard, so that it holds when they come back. */
+		std::set<uint64_t> key_mouse_players;
 		/** The places players had in the room this one follows (Remember()): theirs again when they come back. */
 		std::map<uint64_t, uint8_t> remembered_slots;
 		bool locked = false;
@@ -1063,6 +1117,8 @@ class Host
 		bool SendToGuest(Guest &g, PacketType type, const std::vector<uint8_t> &payload);
 		/** One payload to several guests: those behind the relay get it with a single packet up the trunk. */
 		void SendToEach(const std::vector<Guest *> &to, PacketType type, const std::vector<uint8_t> &payload);
+		/** One webcam picture of the player at `slot`, in its fragments. */
+		void SendCamFrame(const std::vector<Guest *> &to, uint8_t slot, uint32_t seq, const uint8_t *data, size_t size);
 		void SendState(Guest &g, uint64_t now_ms);
 		void BroadcastState(uint64_t now_ms);
 		void SendVideoConfig(Guest &g);
@@ -1111,6 +1167,10 @@ class Host
 		void PassNews(PacketType type, const std::vector<uint8_t> &payload, uint64_t now_ms);
 		void RepeatEmotes(uint64_t now_ms);
 		void ResendChats(uint64_t now_ms);
+		/** The invite's new key to the guests who are to have it, until they say it is there (or never do). */
+		void TickNewKey(uint64_t now_ms);
+		void SendNewKey(Guest &g, uint64_t now_ms);
+		uint32_t new_key_number = 0;
 		/** Keeps the pictures of link previews to a few. */
 		void TrackChatImage(const BlobHash &hash);
 		/** Applies a read mark or reaction and tells every guest; false if it changed nothing. */
@@ -1126,7 +1186,7 @@ class Host
 		Guest *FindBySlot(uint8_t slot);
 		void TickMeet(uint64_t now_ms, Deferred &d);
 		/** On the meeting point's thread: guests that want in. */
-		void OnMeetNotes(const std::vector<MeetNote> &notes);
+		void OnMeetNotes(const std::vector<MeetNote> &notes, const Secret &key);
 		HostReach BuildReach();
 
 		HostConfig config;
@@ -1179,8 +1239,8 @@ class Host
 			uint8_t index = 0;
 		};
 		std::map<uint8_t, GuestFeedback> guest_feedback; // by slot
-		/** Whether guests who come may use mouse and keyboard (SetKeyMouseForNewcomers). */
-		bool key_mouse_for_newcomers = false;
+		/** What is shared takes guests' mouse and keyboard (SetKeyMouseOn). */
+		bool key_mouse_on = false;
 		uint32_t state_seq = 1;
 		uint64_t fast_state_until_ms = 0;
 
@@ -1268,6 +1328,8 @@ class Host
 		StunResolver stun_resolver;
 		StunProbe stun;
 		uint64_t meet_id = 0;
+		/** Ours at the meeting point (MeetConfig::host_key), from the app, the room before or the first Start(). */
+		Secret meet_host_key{};
 		uint64_t meet_started_ms = 0;
 		bool have_note = false;
 		MeetNote last_note;
@@ -1313,8 +1375,14 @@ class Host
 		// ever switched off after that (FallBackFromRelay()); the rest is with the mutex.
 		std::atomic<bool> relay_on{false};
 		bool relay_fell_back = false;
-		/** The session goes on without the relay: guests join this computer from now on. */
+		/** The keys strangers hold (KeyWentToStrangers()). */
+		std::set<Secret> stranger_keys;
+		/** Without the relay, and strangers hold the key: nothing of this computer's goes out until it has a new one. */
+		std::atomic<bool> holds_back{false};
+		/** The session goes on without the relay: guests join this computer from now on, or once it has a new key. */
 		void FallBackFromRelay(uint64_t now_ms, Deferred &d, const std::string &why);
+		/** What FallBackFromRelay() ends with, at once or after the new key: this computer's own addresses, its own gateway. */
+		void StartDirect(uint64_t now_ms, Deferred &d);
 		struct Trunk
 		{
 			RelayState state = RelayState::Off;

@@ -62,6 +62,32 @@ DialogView {
         return false;
     }
 
+    /** Opens a file with renderer settings: refused with the reason, or asked first, as it replaces them all. */
+    function importFile() {
+        const found = Chiaki.settings.choosePlaceboSettingsFile() || {};
+        if (found.problem)
+            say("warning", qsTr("Not opened"), found.problem + "\n\n" + qsTr("Your settings stay as they are."), "");
+        if (!found.file)
+            return;
+        question.ask(qsTr("Replace your renderer settings?"),
+            qsTr("All of them are replaced by those in the file. The ones you have now are kept in a file first, so you can go back."),
+            () => {
+                const done = Chiaki.settings.openPlaceboSettingsFile(found.file) || {};
+                if (done.problem)
+                    say("warning", qsTr("Not opened"), done.problem, "");
+                else
+                    say("done", qsTr("Settings opened"), qsTr("Your renderer settings from before are kept in this file. To go back, choose “Import…” again and open it."), done.kept || "");
+            }, null, { kind: "warning", kicker: qsTr("Renderer"), yes: qsTr("Replace"), no: qsTr("Cancel") });
+    }
+
+    function say(kind, title, text, file) {
+        note.kind = kind;
+        note.title = title;
+        note.text = text;
+        note.file = file;
+        note.open();
+    }
+
     /** The row (or the item) that should be on screen when `item` has the focus. */
     function rowOf(item, flick) {
         for (let p = item; p && p !== flick.contentItem; p = p.parent) {
@@ -150,6 +176,24 @@ DialogView {
             }
         }
 
+        // Asked and said in this window, not in the main one: with OpenGL this page stands over it in its own
+        ConfirmDialog {
+            id: question
+        }
+
+        C.ModalDialog {
+            id: note
+            property string file: ""
+            kicker: qsTr("Renderer")
+            primaryText: qsTr("OK")
+
+            C.DetailLine {
+                visible: note.file.length > 0
+                label: qsTr("File")
+                detail: note.file
+            }
+        }
+
         // ------------------------------------------------ the sections, down the left side
 
         Flickable {
@@ -225,6 +269,7 @@ DialogView {
                                     rightMargin: 10
                                 }
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: entry.modelData
                                 color: entry.current ? "#ffffff" : "#d9d5f2"
                                 font.pixelSize: 14
@@ -355,7 +400,7 @@ DialogView {
                             small: true
                             lastInFocusChain: true
                             text: qsTr("Import…")
-                            onClicked: Chiaki.settings.importPlaceboSettings()
+                            onClicked: dialog.importFile()
                             KeyNavigation.up: exportButton
                             KeyNavigation.left: exportButton
                         }

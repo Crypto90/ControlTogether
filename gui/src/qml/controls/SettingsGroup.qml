@@ -32,6 +32,7 @@ ColumnLayout {
         Text {
             visible: text.length > 0
             width: Math.min(implicitWidth, parent.width)
+            textFormat: Text.PlainText
             text: group.note
             wrapMode: Text.WordWrap
             color: Theme.textDim

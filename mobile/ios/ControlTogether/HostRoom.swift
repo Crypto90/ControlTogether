@@ -210,7 +210,7 @@ struct HostRoomPanel: View {
         switch host.relay {
         case 1: return "Connecting to the relay…"
         case 2: return "Friends join through the relay."
-        case 3: return host.relayFallback ? "The relay did not take your key: friends join this device directly." : "The relay: " + host.relayError
+        case 3: return host.relayFallback ? "The relay is not used: friends join this device directly and learn its internet address." : "The relay: " + host.relayError
         default: return host.relayProblem.isEmpty ? nil : "The relay: " + host.relayProblem
         }
     }
@@ -234,8 +234,10 @@ struct HostRoomPanel: View {
         menuFor = p.slot
         SmPopups.shared.show(from: frame, returnTo: "tile.\(p.slot)", onClose: { menuFor = nil }) {
             Text(name).font(Ct.font(15, .heavy)).foregroundColor(Ct.text).padding(.horizontal, 10).padding(.vertical, 6)
+            // Who only watches has no use for them
             if h.gameComputer && h.keyMouseNewcomers {
-                SmEntry(text: allowed ? "No mouse and keyboard" : "Allow mouse and keyboard", icon: "keyboard", id: "player.keys") { h.setKeyMouse(p.slot, !allowed) }
+                SmEntry(text: allowed ? "No mouse and keyboard" : "Allow mouse and keyboard", icon: "keyboard",
+                        enabled: p.canControl && h.mode != "host", id: "player.keys") { h.setKeyMouse(p.slot, !allowed) }
             }
             // Remote desktop: in a private room only, as the desktop's
             if h.gameComputer && !h.isPublic {
@@ -372,7 +374,7 @@ private struct NewInviteButton: View {
         SquareButton(icon: "refresh", label: "New invite", size: 34, id: "host.newinvite") {
             let h = host
             SmPopups.shared.show(from: frame, returnTo: "host.newinvite") {
-                Text("The invites and links you handed out stop working. Who is in stays; whose connection breaks needs the new one to come back.")
+                Text("The invites and links you handed out stop working. Who is in stays and gets the new one by itself: remove first whom you do not want back. With an older app they need it from you once their connection breaks.")
                     .font(Ct.font(12)).foregroundColor(Ct.textSoft).frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10).padding(.vertical, 6)
                 SmEntry(text: "Make a new invite", icon: "refresh", id: "newinvite.make") { h.newInvite() }

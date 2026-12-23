@@ -153,8 +153,21 @@ class MusicCoverProvider : public QQuickImageProvider
 		MusicCoverProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
 		QImage requestImage(const QString &id, QSize *size, const QSize &requested_size) override;
 
+		/** At most kMost of them are kept, the ones shown last. */
 		static void Set(const QString &id, const QImage &image);
+		/**
+		 * One of the player's own covers as the room gets it (a small JPEG): in a long list the large
+		 * picture may have had to go, it is made from this one then. Kept until ForgetOwn().
+		 */
+		static void SetOwn(const QString &id, const QByteArray &jpeg);
 		static bool Has(const QString &id);
+		/** The session is over: what the others' music looked like. */
+		static void ForgetRoom();
+		/** The list is empty or gone: the player's own covers. */
+		static void ForgetOwn();
+
+		/** A cover of 640 x 640 takes 1.6 MB. */
+		static constexpr int kMost = 32;
 };
 
 #endif // PSRPT_ROOMMUSICFILES_H

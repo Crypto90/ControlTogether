@@ -328,6 +328,7 @@ Rectangle {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: sw.text
                     font: sw.font
                     color: sw.foreground
@@ -345,6 +346,7 @@ Rectangle {
 
         Text {
             id: tagText
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             font.pixelSize: 9
             font.weight: Font.ExtraBold
@@ -992,6 +994,7 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     font.pixelSize: 12
                     color: C.Theme.wait
+                    textFormat: Text.PlainText
                     text: problem
                 }
 
@@ -1003,6 +1006,7 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     font.pixelSize: 12
                     color: panel.hosting && panel.session.coplayReachGood ? C.Theme.textDim : C.Theme.wait
+                    textFormat: Text.PlainText
                     text: reach
                 }
 
@@ -1029,6 +1033,7 @@ Rectangle {
                             readonly property var q: parent.parent.q
                             readonly property int waiting: q.lineCount !== undefined ? q.lineCount : (q.line || []).length
                             color: q.on ? C.Theme.good : C.Theme.textDim
+                            textFormat: Text.PlainText
                             text: q.on ? (q.managerName ? qsTr("%1 runs it · %2 playing, %3 in line").arg(q.managerName).arg((q.playing || []).length).arg(waiting)
                                                         : qsTr("On · %1 playing, %2 in line").arg((q.playing || []).length).arg(waiting))
                                  : parent.parent.remote ? qsTr("%1 lets you run their queue for your stream").arg(q.hostName || qsTr("The host"))
@@ -1094,6 +1099,7 @@ Rectangle {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 12
                             color: panel.players.length > places + 1 ? C.Theme.wait : C.Theme.textDim
+                            textFormat: Text.PlainText
                             text: (places === 1 ? qsTr("You and 1 friend") : qsTr("You and up to %1 friends").arg(places))
                                   + " · " + (panel.players.length > places + 1 ? qsTr("%1 here: nobody new gets in").arg(panel.players.length)
                                                                               : qsTr("%1 here").arg(panel.players.length))
@@ -1110,10 +1116,10 @@ Rectangle {
                     }
                 }
 
-                // A public room open to newcomers: how they get in (the words of the room list)
+                // Open to newcomers: how they get in (the words of the room list)
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: panel.publicRoom && !panel.session.coplayLocked
+                    visible: panel.hosting && !panel.session.coplayLocked
                     spacing: 6
 
                     PanelLabel {
@@ -1124,8 +1130,13 @@ Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 36
                         model: [qsTr("Ask to join"), qsTr("Join as viewers"), qsTr("Join and play")]
-                        currentIndex: panel.publicRoom ? panel.session.coplayJoinPolicy : 0
-                        onActivated: (index) => panel.session.coplayJoinPolicy = index
+                        currentIndex: panel.hosting ? panel.session.coplayJoinPolicy : 0
+                        onActivated: (index) => {
+                            panel.session.coplayJoinPolicy = index;
+                            // Kept for the next private session, as on phones
+                            if (!panel.publicRoom)
+                                Chiaki.settings.coplayPrivateJoinPolicy = index;
+                        }
                         Accessible.name: qsTr("Who gets in")
                     }
                 }
@@ -1158,6 +1169,7 @@ Rectangle {
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             color: C.Theme.text
+                            textFormat: Text.PlainText
                             text: parent.parent.what
                         }
 
@@ -1270,6 +1282,7 @@ Rectangle {
                         font.pixelSize: 12
                         color: C.Theme.textDim
                         readonly property real mbps: Math.round((bitrateBox.rate.kbps || 0) / 100) / 10
+                        textFormat: Text.PlainText
                         text: bitrateBox.kind === "console"
                               ? (bitrateBox.rate.auto ? qsTr("%1 Mbit/s, as Settings, Stream quality says. Another one starts the console's stream anew: a few seconds without a picture, everybody stays.").arg(mbps)
                                                       : qsTr("%1 Mbit/s for this session. Another one starts the console's stream anew: a few seconds without a picture, everybody stays.").arg(mbps))
@@ -1350,6 +1363,7 @@ Rectangle {
                                 font.pixelSize: 13
                                 font.weight: Font.ExtraBold
                                 color: "#2a0f02"
+                                textFormat: Text.PlainText
                                 text: (knock.knocker.name || "?").trim().charAt(0).toUpperCase()
                             }
                         }
@@ -1424,6 +1438,7 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     font.pixelSize: 12
                     color: C.Theme.textDim
+                    textFormat: Text.PlainText
                     text: [qsTr("Everybody's buttons count at the same time."), qsTr("One player at a time, the others rest."), qsTr("Your friends watch."),
                            qsTr("Every player is a player of their own: you 1, your friends 2, 3 and 4.")][panel.hosting ? panel.session.coplayMixMode : 0] || ""
                 }
@@ -1464,6 +1479,16 @@ Rectangle {
                             width: tiles.tileWidth
                         }
                     }
+                }
+
+                // The overlay leaves them out as our own stream does; what else OBS takes from this computer has them
+                Text {
+                    Layout.fillWidth: true
+                    visible: Chiaki.overlayUrl.length > 0 && panel.players.some((p) => !!p.noStreams && !p.you)
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 12
+                    color: C.Theme.textSoft
+                    text: qsTr("Somebody here asked to be left out of streams. The OBS overlay leaves them out. If OBS captures this window or the computer's sound, they are in it.")
                 }
             }
 
@@ -1614,6 +1639,7 @@ Rectangle {
                             font.pixelSize: 10
                             font.weight: Font.ExtraBold
                             color: "#ffffff"
+                            textFormat: Text.PlainText
                             // A message that mentions you: "@"
                             text: panel.session && panel.session.coplayChatMentioned ? "@" : panel.unread > 99 ? "99+" : panel.unread
                         }
@@ -1963,6 +1989,7 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: jamPopup.problem.length > 0
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
                 text: jamPopup.problem
                 font.pixelSize: 12
                 color: C.Theme.bad
@@ -2066,7 +2093,7 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 font.pixelSize: 13
                 color: C.Theme.textSoft
-                text: qsTr("The invites and links you handed out stop working. Who is in stays; whose connection breaks needs the new one to come back.")
+                text: qsTr("The invites and links you handed out stop working. Who is in stays and gets the new one by itself: remove first whom you do not want back. With an older app they need it from you once their connection breaks.")
             }
         }
 
@@ -2167,6 +2194,7 @@ Rectangle {
                 y: 24
                 font.pixelSize: 11
                 color: C.Theme.textDim
+                textFormat: Text.PlainText
                 text: {
                     const p = playerMenu.player;
                     if (!p)
@@ -2235,12 +2263,13 @@ Rectangle {
             visible: panel.hosting && panel.eachOwn && !!playerMenu.player && !playerMenu.player.host
         }
 
-        // A game on this computer: mouse and keyboard, for the players the host allows
+        // A game on this computer (not a game computer's): mouse and keyboard, for the players the host allows,
+        // while they may play
         MenuEntry {
             readonly property bool allowed: !!playerMenu.player && !!playerMenu.player.keyMouse
-            visible: panel.hosting && !!panel.session && panel.session.pcSource && Chiaki.settings.coplayPcKeyMouse
-                     && !!playerMenu.player && !playerMenu.player.host
-            enabled: visible
+            visible: panel.hosting && !!panel.session && panel.session.pcSource && !panel.session.gameComputer
+                     && Chiaki.settings.coplayPcKeyMouse && !!playerMenu.player && !playerMenu.player.host
+            enabled: visible && !!playerMenu.player && !!playerMenu.player.canControl && !panel.hostOnly
             iconName: "keyboard"
             text: allowed ? qsTr("No mouse and keyboard") : qsTr("Allow mouse and keyboard")
             onTriggered: panel.session.coplaySetKeyMouse(playerMenu.slot, !allowed)

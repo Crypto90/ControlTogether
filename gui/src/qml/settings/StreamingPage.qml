@@ -116,6 +116,7 @@ C.SettingsPage {
                     color: C.Theme.text
                     font.pixelSize: 14
                     font.weight: Font.ExtraBold
+                    textFormat: Text.PlainText
                     text: page.places.filter((p) => p.on).length > 1 ? qsTr("Together about %1 Mbit/s of upload").arg(page.mbits(Math.round(page.live.upload / 100) * 100))
                                                                       : qsTr("About %1 Mbit/s of upload").arg(page.mbits(Math.round(page.live.upload / 100) * 100))
                 }

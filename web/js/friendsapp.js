@@ -10,7 +10,7 @@
 //                 {type: 'join', invite, web, title, name}  Join on a friend who hosts
 //                 {type: 'count', news, online, on}  what the Friends buttons show (on: friends are
 //                                                 on here, which the app's checks in the background need;
-//                                                 left out while a check holds them)
+//                                                 left out while a check holds them or they cannot be read)
 //                 {type: 'event', kind, name, text, title, group, chat, note}  a request, a message, a
 //                                                 friend hosting; note: the system's notification for it
 //                                                 (friends/check.js noteFor), for an app in the background
@@ -174,13 +174,13 @@ function startPanel() {
   };
   panel = new FriendsPanel({
     fetch: appFetch,
-    app: true,
+    app: window.CtNative ? 'android' : 'ios',
     onJoin: (card, name) => post({ type: 'join', invite: card.invite || '', web: card.web || '', title: card.title || '', name: name || '' }),
     onCount: (news, online) => {
       takeBack();
       const count = { type: 'count', news, online };
-      // While a look in the background holds them, whether friends are on is not known here
-      if (panel && !/another tab/.test(panel.fr.problem)) count.on = panel.fr.enabled;
+      // While a look in the background holds them, or they cannot be read, whether friends are on is not known here
+      if (panel && !panel.fr.unreadable && !/another tab/.test(panel.fr.problem)) count.on = panel.fr.enabled;
       post(count);
     },
     onEvent: (kind, detail, more) => post({
@@ -284,11 +284,12 @@ function startPanel() {
       let state = 'off';
       try {
         await panel.start();
+        if (panel.fr.unreadable) await panel.tryAgain();
         if (panel.fr.enabled) {
           await panel.fr.refresh();
           await panel.settled(20000);
           state = 'ok';
-        }
+        } else if (panel.fr.unreadable) state = 'unreadable';
       } catch (e) {
         state = 'unreadable';
       }

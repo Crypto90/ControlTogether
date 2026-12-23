@@ -39,6 +39,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             visible: card.title.length > 0
+            textFormat: Text.PlainText
             text: card.title
             wrapMode: Text.WordWrap
             color: Theme.text
@@ -55,6 +56,7 @@ Rectangle {
             lineHeight: 1.15
             color: Theme.textSoft
             font.pixelSize: 14
+            textFormat: Text.PlainText
             text: card.text
         }
 
@@ -73,6 +75,7 @@ Rectangle {
             lineHeight: 1.15
             color: Theme.textDim
             font.pixelSize: 13
+            textFormat: Text.PlainText
             text: card.footnote
         }
     }

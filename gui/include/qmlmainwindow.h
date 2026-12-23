@@ -235,6 +235,8 @@ signals:
     void menuRequested();
     /** Ctrl+T (⌘T): the Play Together chat. */
     void chatRequested();
+    /** With a session every grabInput() is forgotten: what still lies over the game takes the input anew now. */
+    void inputHoldsDropped();
     void directStreamChanged();
     void queueDepthAverageChanged();
     void pendingFrameAgeChanged();

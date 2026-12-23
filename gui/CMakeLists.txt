@@ -52,8 +52,11 @@ set(SOURCE_FILES
 	include/chatvoice.h
 	src/chatvoice.cpp
 	include/outsideenvironment.h
+	include/localhttp.h
 	include/overlayserver.h
 	src/overlayserver.cpp
+	include/streampeople.h
+	src/streampeople.cpp
 	include/controllermanager.h
 	src/controllermanager.cpp
 	include/psnaccountid.h
@@ -126,6 +129,7 @@ set(SOURCE_FILES
 	src/presssounds.cpp
 	include/roommusicfiles.h
 	src/roommusicfiles.cpp
+	include/safeimage.h
 	include/devicecheck.h
 	src/devicecheck.cpp
 	include/gamecomputersetup.h
@@ -571,6 +575,16 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(automation-test "${CMAKE_SOURCE_DIR}/test/automation.cpp" include/automation.h src/automation.cpp)
 	target_include_directories(automation-test PRIVATE include)
 	target_link_libraries(automation-test Qt::Core Qt::Network)
+	# The players as a stream may show them, and who the last scene names (test/streampeople.cpp)
+	add_executable(streampeople-test "${CMAKE_SOURCE_DIR}/test/streampeople.cpp" include/streampeople.h src/streampeople.cpp)
+	target_include_directories(streampeople-test PRIVATE include)
+	target_link_libraries(streampeople-test Qt::Core)
+	# The OBS overlay's server over real sockets, with stand-ins for the session and the rest (test/overlayserver.cpp)
+	add_executable(overlayserver-test "${CMAKE_SOURCE_DIR}/test/overlayserver.cpp" "${CMAKE_SOURCE_DIR}/test/overlay/streamsession.h"
+		include/overlayserver.h src/overlayserver.cpp include/skins.h src/skins.cpp res/overlay/overlay.qrc)
+	target_include_directories(overlayserver-test BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/test/overlay" include)
+	target_link_libraries(overlayserver-test coplay Qt::Core Qt::Gui Qt::Network Qt::Svg)
+	set_target_properties(overlayserver-test PROPERTIES AUTOMOC ON AUTORCC ON)
 	# Keys from the system while another program is in front (test/globalhotkey.cpp)
 	add_executable(globalhotkey-test "${CMAKE_SOURCE_DIR}/test/globalhotkey.cpp" include/globalhotkey.h src/globalhotkey.cpp)
 	target_include_directories(globalhotkey-test PRIVATE include)
@@ -663,6 +677,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(supporterlinks-test "${CMAKE_SOURCE_DIR}/test/supporterlinks.cpp" include/supporterlinks.h src/supporterlinks.cpp)
 	target_include_directories(supporterlinks-test PRIVATE include $<TARGET_PROPERTY:chiaki-lib,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_link_libraries(supporterlinks-test coplay Qt::Core Qt::Network)
+	# Pictures from other people (test/safeimage.cpp): what is read of them, and the picture of a link preview
+	add_executable(safeimage-test "${CMAKE_SOURCE_DIR}/test/safeimage.cpp" include/safeimage.h include/coplaylinkpreview.h src/coplaylinkpreview.cpp)
+	target_include_directories(safeimage-test PRIVATE include)
+	target_link_libraries(safeimage-test coplay Qt::Core Qt::Gui Qt::Network)
 	# The room's music player (test/roommusicfiles.cpp): a folder, its tags and cover, playing, the next track, shuffle
 	add_executable(musicfiles-test "${CMAKE_SOURCE_DIR}/test/roommusicfiles.cpp" include/roommusicfiles.h src/roommusicfiles.cpp
 		include/sounddecoder.h src/sounddecoder.cpp)

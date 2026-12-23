@@ -57,6 +57,7 @@ export class DeviceCheck {
     this.micError = '';
     /** What the browser calls the microphone it opened; "" until one was. */
     this.micName = '';
+    this.micTurn = 0; // counted up by stopMic(): a microphone that comes after it is let go again
     this.speakerTesting = false;
     /** 1 the left, 2 the right, 3 both; 0 while nothing plays. */
     this.speakerSide = 0;
@@ -81,11 +82,12 @@ export class DeviceCheck {
       return;
     }
     this.micTesting = true;
+    const turn = this.micTurn;
     this.onChange();
     try {
       // The same microphone, treated the same way, as the voice chat opens
       const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
-      if (!this.micTesting) {
+      if (turn !== this.micTurn) {
         for (const track of stream.getTracks()) track.stop();
         return;
       }
@@ -106,6 +108,7 @@ export class DeviceCheck {
       analyser.connect(silent);
       silent.connect(this.micContext.destination);
       if (this.micContext.state === 'suspended') await this.micContext.resume().catch(() => {});
+      if (turn !== this.micTurn) return;
       const samples = new Float32Array(analyser.fftSize);
       this.micPoll = setInterval(() => {
         analyser.getFloatTimeDomainData(samples);
@@ -119,6 +122,7 @@ export class DeviceCheck {
       this.micLimit = setTimeout(() => this.stopMic(), TEST_MS);
       this.onChange();
     } catch (e) {
+      if (turn !== this.micTurn) return;
       this.stopMic();
       this.micError = e && e.name === 'NotAllowedError' ? 'the browser was not allowed to use it'
         : e && e.name === 'NotFoundError' ? 'none was found' : String((e && e.message) || e);
@@ -127,6 +131,7 @@ export class DeviceCheck {
   }
 
   stopMic() {
+    this.micTurn++;
     clearInterval(this.micPoll);
     clearTimeout(this.micLimit);
     if (this.micStream) for (const track of this.micStream.getTracks()) track.stop();

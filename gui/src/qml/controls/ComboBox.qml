@@ -37,6 +37,7 @@ ComboBox {
         }
 
         contentItem: Text {
+            textFormat: Text.PlainText
             text: entry.text
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter

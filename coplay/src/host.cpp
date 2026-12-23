@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/host.h>
+#include <coplay/imagecheck.h>
 #include <coplay/ownership.h>
 #include <coplay/skin.h>
 #include <coplay/supporter.h>
@@ -43,6 +44,8 @@ static const uint32_t kFriendCheckMinIntervalMs = 250;
 /** An unacknowledged chat message goes out again after this long, until this long has passed. */
 static const uint32_t kChatResendMs = 400;
 static const uint32_t kChatGiveUpMs = 20000;
+/** A new invite's key goes to who is in once the meeting point has the new room for this host, or after this long. */
+static const uint32_t kNewKeyWaitMs = 5000;
 static const size_t kChatLogSize = 100;
 /** Link preview pictures kept for the guests to fetch. */
 static const size_t kMaxChatImages = 24;
@@ -81,14 +84,7 @@ static uint16_t NextConfigId(PictureStep step, uint16_t id)
 
 static std::string CleanName(const std::string &name, uint8_t slot)
 {
-	std::string out;
-	for(char c : name)
-	{
-		if(static_cast<unsigned char>(c) >= 0x20 && c != 0x7f)
-			out.push_back(c);
-	}
-	if(out.size() > kMaxNameLength)
-		out.resize(kMaxNameLength);
+	std::string out = PlainName(name);
 	if(out.empty())
 		out = "Guest " + std::to_string(slot);
 	return out;
@@ -115,6 +111,7 @@ Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 {
 	if(config.max_guests > kRoomGuests)
 		config.max_guests = kRoomGuests;
+	config.name = PlainName(config.name);
 	hello_key = DeriveHelloKey(config.secret);
 	welcome_key = DeriveWelcomeKey(config.secret);
 	mixer.SetSource(InputMixer::kHostSource, PadState(), NowMs());
@@ -164,6 +161,7 @@ bool Host::Start(std::string *error)
 	meet_on = config.meet.Enabled();
 	relay_on = config.relay.Valid();
 	relay_fell_back = false;
+	holds_back = false;
 	if(relay_on)
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -204,8 +202,16 @@ bool Host::Start(std::string *error)
 		// Before the network thread, which hands it the note; it asks nobody until it has one
 		MeetConfig meet = config.meet;
 		meet.continues = meet.continues || room_counted;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(meet_host_key == Secret{})
+				meet_host_key = config.meet.host_key;
+			if(meet_host_key == Secret{})
+				RandomBytes(meet_host_key.data(), meet_host_key.size());
+			meet.host_key = meet_host_key;
+		}
 		meet_worker = std::make_unique<MeetWorker>(meet, config.secret, MeetRole::Host,
-			[this](const std::vector<MeetNote> &notes) { OnMeetNotes(notes); },
+			[this](const std::vector<MeetNote> &notes, const Secret &key) { OnMeetNotes(notes, key); },
 			[this](const std::vector<std::string> &texts) { OnOtherNotes(texts); });
 	}
 	thread = std::thread(&Host::ThreadMain, this);
@@ -229,6 +235,7 @@ HostMemory Host::Memory()
 	m.admitted = admitted_players;
 	m.refused = refused_players;
 	m.control = control_choice;
+	m.key_mouse = key_mouse_players;
 	// Who is here keeps their place; who was remembered and is not back yet too
 	m.places = remembered_slots;
 	for(const auto &entry : guests)
@@ -239,6 +246,8 @@ HostMemory Host::Memory()
 	m.counted = room_counted || (meet_worker && meet_worker->Counted());
 	m.had_friend = had_friend;
 	m.counted_friends = counted_friends;
+	m.meet_host_key = meet_host_key;
+	m.stranger_keys = stranger_keys;
 	return m;
 }
 
@@ -249,10 +258,14 @@ void Host::Remember(const HostMemory &m)
 	refused_players.insert(m.refused.begin(), m.refused.end());
 	for(const auto &c : m.control)
 		control_choice[c.first] = c.second;
+	key_mouse_players.insert(m.key_mouse.begin(), m.key_mouse.end());
 	remembered_slots = m.places;
 	room_counted = room_counted || m.counted;
 	had_friend = had_friend || m.had_friend;
 	counted_friends.insert(m.counted_friends.begin(), m.counted_friends.end());
+	if(m.meet_host_key != Secret{})
+		meet_host_key = m.meet_host_key;
+	stranger_keys.insert(m.stranger_keys.begin(), m.stranger_keys.end());
 }
 
 void Host::StopWith(ByeReason reason)
@@ -269,6 +282,9 @@ void Host::StopWith(ByeReason reason)
 		{
 			if(entry.second->confirmed)
 			{
+				// It comes back with the new invite's key, which may not have arrived yet
+				if(reason == ByeReason::Reconnecting && entry.second->new_key_since_ms)
+					SendNewKey(*entry.second, NowMs());
 				SendBye(*entry.second, reason);
 				SendBye(*entry.second, reason);
 				browsers = browsers || entry.second->web_peer != 0;
@@ -557,13 +573,15 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 		d.logs.push_back(g.name + " " + why);
 	mixer.RemoveSource(g.slot);
 	guest_feedback.erase(g.slot);
-	if((g.key_mouse_allowed || g.desktop_allowed) && g.have_key_mouse)
+	// Nothing it held stays held on the host's computer
+	if(KeyMouseGoes(g))
+		LetGoKeyMouse(g, d);
+	if(g.desktop_allowed && g.have_key_mouse)
 	{
-		// Nothing it held stays held on the host's computer
 		KeyMouseUpdate gone;
 		gone.slot = g.slot;
 		gone.gone = true;
-		gone.desktop = g.desktop_allowed;
+		gone.desktop = true;
 		d.key_mouse.push_back(gone);
 	}
 	BlobRef avatar = g.avatar;
@@ -784,7 +802,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->hello_nonce = hello.guest_nonce;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
-	g->key_mouse_allowed = key_mouse_for_newcomers;
+	g->key_mouse_allowed = hello.player_id && key_mouse_players.count(hello.player_id);
 	g->auto_picture = AutoPicture(config.auto_picture);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())
@@ -822,6 +840,8 @@ void Host::HandlePacket(const uint8_t *data, size_t size, const Address &from, u
 		HandleRelayPacket(data, size, from, now_ms, d);
 		return;
 	}
+	if(holds_back)
+		return; // strangers hold the key: this computer is not here for them
 	// A STUN server telling this socket's address on the internet
 	if(meet_on && stun.Handle(data, size, from, now_ms))
 		return;
@@ -1025,7 +1045,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				d.dj_name = g.name;
 			}
 			// Its cover: asked for from it, handed out once it is here
-			const bool cover_here = m.cover.Valid() && blobs.Has(m.cover);
+			const bool cover_here = blobs.HasPicture(m.cover);
 			if(m.cover.Valid() && !cover_here && !(g.dj_cover.hash == m.cover.hash && g.dj_cover.size == m.cover.size))
 			{
 				g.dj_cover = m.cover;
@@ -1144,7 +1164,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				gone.desktop = was_desktop;
 				d.key_mouse.push_back(gone);
 			}
-			if(g.key_mouse_allowed || u.desktop)
+			if(KeyMouseGoes(g) || u.desktop)
 				d.key_mouse.push_back(u);
 			break;
 		}
@@ -1245,10 +1265,12 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			// The host does not pass this one's webcam on
 			if(g.cam_blocked || !ReadCamFragmentHeader(r, h))
 				break;
-			std::vector<uint8_t> out;
-			out.reserve(1 + size);
-			out.push_back(g.slot);
-			out.insert(out.end(), payload, payload + size);
+			// Passed on whole, once it is known to be a picture
+			if(!g.cam.OnFragment(h, r.cursor(), r.remaining(), now_ms))
+				break;
+			const std::vector<uint8_t> &frame = g.cam.Frame();
+			if(!IsSaneImage(frame.data(), frame.size(), kMaxCamSide))
+				break;
 			std::vector<Guest *> to;
 			for(auto &entry : guests)
 			{
@@ -1256,9 +1278,8 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				if(&other != &g && other.confirmed && (other.want & kWantCams))
 					to.push_back(&other);
 			}
-			SendToEach(to, PacketType::Cam, out);
-			if(g.cam.OnFragment(h, r.cursor(), r.remaining(), now_ms))
-				d.cams.emplace_back(g.slot, g.cam.Frame());
+			SendCamFrame(to, g.slot, h.frame_seq, frame.data(), frame.size());
+			d.cams.emplace_back(g.slot, frame);
 			break;
 		}
 		case PacketType::Nack:
@@ -1310,6 +1331,12 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			const uint32_t mark = r.U32();
 			if(r.ok())
 				g.mark_pending.erase(mark);
+			break;
+		}
+		case PacketType::NewKeyAck: {
+			const uint32_t number = r.U32();
+			if(r.ok() && number == new_key_number)
+				g.new_key_since_ms = 0;
 			break;
 		}
 		case PacketType::ChatDeleteUp: {
@@ -1373,7 +1400,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			// The cover of the music it plays to the room
 			if(g.slot == dj_slot && g.dj_cover.Valid() && chunk.hash == g.dj_cover.hash)
 			{
-				if(blobs.OnChunk(chunk, r.cursor(), r.remaining()))
+				if(blobs.OnChunk(chunk, r.cursor(), r.remaining()) && blobs.HasPicture(g.dj_cover))
 				{
 					music_now.cover = g.dj_cover;
 					SendMusicNow(now_ms);
@@ -1431,6 +1458,11 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			}
 			if(blobs.OnChunk(chunk, r.cursor(), r.remaining()))
 			{
+				if(!blobs.HasPicture(g.avatar))
+				{
+					d.logs.push_back(g.name + "'s picture is no JPEG, PNG or WebP of a usual size: it is not shown");
+					break;
+				}
 				// Complete: from now on the others are told about it
 				d.guests_changed = true;
 				state_seq++;
@@ -1679,6 +1711,7 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 	SendInputs(now_ms);
 	PollBlobs(now_ms);
 	ResendChats(now_ms);
+	TickNewKey(now_ms);
 	RepeatEmotes(now_ms);
 	// What the room's music is: again every two seconds, for those who came later or lost it (also
 	// that guests may play their own, while nothing plays)
@@ -1752,6 +1785,8 @@ void Host::TickMeet(uint64_t now_ms, Deferred &d)
 		TickMeetRelay(now_ms, d);
 		return;
 	}
+	if(holds_back)
+		return; // the note that is there names the relay, and stays until there is a new key
 	TickUnreached(now_ms, d);
 	std::vector<Address> servers;
 	if(stun_resolver.Take(servers))
@@ -1819,6 +1854,8 @@ void Host::TickMeet(uint64_t now_ms, Deferred &d)
 				else if(current.meet == MeetState::Failed)
 					d.logs.push_back("The meeting point cannot be asked (" + current.meet_error + "): friends need the forwarded port");
 			}
+			if(current.meet_taken && !reach.meet_taken)
+				d.logs.push_back("Another host shares with this invite at the meeting point: friends do not find this one without a new invite");
 			if(current.mapping != reach.mapping && current.mapping == PortMapping::PerDestination)
 				d.logs.push_back("This router gives every connection a new port (symmetric NAT): only some friends get in without a forwarded port");
 			if(current.mapping != reach.mapping && current.mapping == PortMapping::Stable)
@@ -1839,11 +1876,13 @@ HostReach Host::BuildReach()
 		r.relay_error = trunk.error;
 		r.relay_refusal = trunk.refusal;
 		r.relay_fallback = relay_fell_back;
+		r.needs_new_key = holds_back;
 		r.relay_max_kbps = trunk.state == RelayState::Ok ? trunk.max_kbps : 0;
 	}
 	r.meet = meet_worker ? meet_worker->State() : MeetState::Off;
 	if(r.meet == MeetState::Failed)
 		r.meet_error = meet_worker->Error();
+	r.meet_taken = meet_worker && meet_worker->Taken();
 	Address seen = stun.Public();
 	if(seen.IsValid())
 		r.public_address = seen.ToString();
@@ -1858,7 +1897,7 @@ HostReach Host::Reach()
 	return reach;
 }
 
-void Host::OnMeetNotes(const std::vector<MeetNote> &notes)
+void Host::OnMeetNotes(const std::vector<MeetNote> &notes, const Secret &key)
 {
 	// With a relay the guests send to it, which nothing stands in front of
 	if(relay_on)
@@ -1866,6 +1905,10 @@ void Host::OnMeetNotes(const std::vector<MeetNote> &notes)
 	bool newcomer = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
+		if(holds_back)
+			return; // a packet to them would show them this computer
+		if(key != config.secret)
+			return; // read in the room of an earlier invite, whose guests are not met any more
 		uint64_t now_ms = NowMs();
 		for(const MeetNote &note : notes)
 		{
@@ -1957,7 +2000,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		Participant p;
 		p.slot = other.slot;
 		p.flags = static_cast<uint8_t>((other.can_control ? kParticipantCanControl : 0) | (other.in_control ? kParticipantInControl : 0)
-			| (MaySleep(other) ? kParticipantMaySleep : 0) | (other.key_mouse_allowed ? kParticipantKeyMouse : 0)
+			| (MaySleep(other) ? kParticipantMaySleep : 0) | (KeyMouseGoes(other) ? kParticipantKeyMouse : 0)
 			| (config.guests_may_wake ? kParticipantMayWake : 0) | (other.browser ? kParticipantWeb : 0)
 			| (other.supporter ? kParticipantSupporter : 0));
 		p.name = other.name;
@@ -1970,8 +2013,8 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 			if(player != guest_feedback.end() && player->second.player_index)
 				p.player = static_cast<uint8_t>(player->second.index + 1);
 		}
-		// Only once it is here completely, or the others would ask for it in vain
-		if(blobs.Has(other.avatar))
+		// Only once it is here completely, or the others would ask for it in vain; and only a picture
+		if(blobs.HasPicture(other.avatar))
 			p.avatar = other.avatar;
 		p.look = ShownLook(other);
 		p.wears = other.wears;
@@ -2574,7 +2617,11 @@ void Host::PushCamFrame(const uint8_t *data, size_t size)
 	}
 	if(to.empty())
 		return;
-	uint32_t seq = ++cam_seq;
+	SendCamFrame(to, 0, ++cam_seq, data, size);
+}
+
+void Host::SendCamFrame(const std::vector<Guest *> &to, uint8_t slot, uint32_t seq, const uint8_t *data, size_t size)
+{
 	uint32_t count = CamFragmentCount(size);
 	std::vector<uint8_t> fragment;
 	std::vector<uint8_t> payload;
@@ -2583,7 +2630,7 @@ void Host::PushCamFrame(const uint8_t *data, size_t size)
 		if(!BuildCamFragment(seq, data, size, i, fragment))
 			return;
 		payload.clear();
-		payload.push_back(0); // the host's slot
+		payload.push_back(slot);
 		payload.insert(payload.end(), fragment.begin(), fragment.end());
 		SendToEach(to, PacketType::Cam, payload);
 	}
@@ -2663,6 +2710,8 @@ void Host::AddTicket(const std::string &ticket, const TicketRights &rights, uint
 	if(ticket.empty() || ticket.size() > kMaxTicketLength)
 		return;
 	std::lock_guard<std::mutex> lock(mutex);
+	if(relay_fell_back)
+		return; // a viewer would come to this computer itself
 	Ticket &t = tickets[ticket];
 	t.rights = rights;
 	t.expires_ms = NowMs() + valid_ms;
@@ -2678,6 +2727,15 @@ void Host::SetQueueDoor(bool on)
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	queue_door = on;
+	// (without the relay it calls nobody)
+	if(on && !relay_fell_back)
+		stranger_keys.insert(config.secret);
+}
+
+void Host::KeyWentToStrangers(const Secret &key)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	stranger_keys.insert(key);
 }
 
 std::vector<std::string> Host::OpenTickets()
@@ -2729,7 +2787,10 @@ void Host::EndTurn(uint8_t slot)
 		if(!g->ticket.empty())
 			tickets.erase(g->ticket);
 		if(g->player_id)
+		{
 			admitted_players.erase(g->player_id);
+			key_mouse_players.erase(g->player_id);
+		}
 		SendBye(*g, ByeReason::TurnOver);
 		SendBye(*g, ByeReason::TurnOver);
 		RemoveGuest(g->conn_id, d, "'s turn is over");
@@ -2946,13 +3007,16 @@ size_t Host::MaxGuests()
 	return config.max_guests;
 }
 
-void Host::SetSecret(const Secret &secret)
+void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 {
 	Deferred d;
+	std::set<uint32_t> to_tell;
+	uint32_t number = 0;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		if(secret == config.secret)
 			return;
+		const bool strangers_had_it = stranger_keys.count(config.secret) > 0;
 		config.secret = secret;
 		hello_key = DeriveHelloKey(secret);
 		welcome_key = DeriveWelcomeKey(secret);
@@ -2965,13 +3029,59 @@ void Host::SetSecret(const Secret &secret)
 		// Addresses met through the old room are not sent to any more
 		punches.clear();
 		d.logs.push_back("New invite: the ones handed out before do not get in any more");
+		// The next viewers of a queue get this one (without the relay there are none)
+		if(queue_door && !relay_fell_back)
+			stranger_keys.insert(secret);
 		// The relay lets guests in with the invite's key: it gets the new one at once
+		const uint64_t now = NowMs();
 		if(relay_on)
-			SendTrunkKeepalive(NowMs());
+			SendTrunkKeepalive(now);
+		// Who is in keeps coming back by themselves, with the new key; one still on its way is of no use now
+		number = ++new_key_number;
+		for(auto &entry : guests)
+		{
+			Guest &g = *entry.second;
+			const bool told = tell == NewKeyFor::GuestsInside && g.ticket.empty();
+			g.new_key_since_ms = 0;
+			g.new_key_sent_ms = 0;
+			if(told)
+				to_tell.insert(entry.first);
+			// Strangers may have come in with the key before: then this one is theirs, too
+			if(told && strangers_had_it)
+				stranger_keys.insert(secret);
+		}
 	}
 	// Set before the network thread started and kept until it has ended
 	if(meet_worker)
 		meet_worker->SetSecret(secret);
+	{
+		// Only now, with the note's room and seal changed too: from here on nothing goes to the old key
+		std::lock_guard<std::mutex> lock(mutex);
+		// Nor is what the meeting point said of the old room true of the new one
+		if(meet_worker)
+		{
+			reach.meet = meet_worker->State();
+			reach.meet_taken = meet_worker->Taken();
+			d.reach_changed = true;
+		}
+		// Unless another key was made meanwhile, which says itself who is told
+		if(number == new_key_number)
+		{
+			const uint64_t now = NowMs();
+			for(auto &entry : guests)
+			{
+				if(to_tell.count(entry.first))
+					entry.second->new_key_since_ms = now;
+			}
+			TickNewKey(now);
+		}
+		if(holds_back && !stranger_keys.count(secret))
+		{
+			holds_back = false;
+			d.logs.push_back("Guests with the new invite join this computer directly");
+			StartDirect(NowMs(), d);
+		}
+	}
 	Fire(d);
 	// Browsers on their way in had their answers sealed with the old key
 	OnWebAnswers();
@@ -2996,6 +3106,7 @@ void Host::StartOver(const Secret &secret)
 		}
 		admitted_players.clear();
 		control_choice.clear();
+		key_mouse_players.clear();
 		if(!knocks.empty())
 		{
 			knocks.clear();
@@ -3024,7 +3135,19 @@ void Host::SetMixMode(MixMode mode)
 		std::lock_guard<std::mutex> lock(mutex);
 		if(mixer.Mode() == mode)
 			return;
+		std::vector<Guest *> with_key_mouse;
+		for(auto &entry : guests)
+		{
+			if(KeyMouseGoes(*entry.second))
+				with_key_mouse.push_back(entry.second.get());
+		}
 		mixer.SetMode(mode);
+		// Only the host plays: everybody else watches, with these too
+		for(Guest *g : with_key_mouse)
+		{
+			if(!KeyMouseGoes(*g))
+				LetGoKeyMouse(*g, d);
+		}
 		uint64_t now = NowMs();
 		if(mode == MixMode::LastActive && turn_policy == TurnPolicy::Turns)
 			StartTurn(control_holder, now);
@@ -3042,6 +3165,41 @@ MixMode Host::GetMixMode()
 	return mixer.Mode();
 }
 
+bool Host::KeyMouseGoes(const Guest &g) const
+{
+	return key_mouse_on && g.key_mouse_allowed && g.can_control && mixer.Mode() != MixMode::HostOnly;
+}
+
+void Host::LetGoKeyMouse(const Guest &g, Deferred &d)
+{
+	if(!g.have_key_mouse)
+		return;
+	KeyMouseUpdate gone;
+	gone.slot = g.slot;
+	gone.gone = true;
+	d.key_mouse.push_back(gone);
+}
+
+void Host::SetKeyMouseOn(bool on)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(key_mouse_on == on)
+			return;
+		for(auto &entry : guests)
+		{
+			if(!on && KeyMouseGoes(*entry.second))
+				LetGoKeyMouse(*entry.second, d);
+		}
+		key_mouse_on = on;
+		state_seq++;
+		BroadcastState(NowMs());
+		d.guests_changed = true;
+	}
+	Fire(d);
+}
+
 void Host::SetGuestKeyMouse(uint8_t slot, bool allowed)
 {
 	Deferred d;
@@ -3050,14 +3208,14 @@ void Host::SetGuestKeyMouse(uint8_t slot, bool allowed)
 		Guest *g = FindBySlot(slot);
 		if(!g || g->key_mouse_allowed == allowed)
 			return;
+		if(!allowed && KeyMouseGoes(*g))
+			LetGoKeyMouse(*g, d);
 		g->key_mouse_allowed = allowed;
-		if(!allowed && g->have_key_mouse)
-		{
-			KeyMouseUpdate gone;
-			gone.slot = slot;
-			gone.gone = true;
-			d.key_mouse.push_back(gone);
-		}
+		// Holds when the player comes back
+		if(g->player_id && allowed)
+			key_mouse_players.insert(g->player_id);
+		else if(g->player_id)
+			key_mouse_players.erase(g->player_id);
 		state_seq++;
 		BroadcastState(NowMs());
 		d.guests_changed = true;
@@ -3225,12 +3383,6 @@ void Host::HandleFriendProof(Guest &g, const uint8_t *payload, size_t size, uint
 	d.guests_changed = true;
 }
 
-void Host::SetKeyMouseForNewcomers(bool allowed)
-{
-	std::lock_guard<std::mutex> lock(mutex);
-	key_mouse_for_newcomers = allowed;
-}
-
 void Host::SetGuestCanControl(uint8_t slot, bool allowed)
 {
 	Deferred d;
@@ -3239,6 +3391,9 @@ void Host::SetGuestCanControl(uint8_t slot, bool allowed)
 		Guest *g = FindBySlot(slot);
 		if(!g || g->can_control == allowed)
 			return;
+		// Who only watches does not use the mouse and keyboard either
+		if(!allowed && KeyMouseGoes(*g))
+			LetGoKeyMouse(*g, d);
 		g->can_control = allowed;
 		// Holds when the player comes back, whatever the join policy says
 		if(g->player_id)
@@ -3767,6 +3922,9 @@ void Host::KickGuest(uint8_t slot, bool block)
 			refused_players.insert(g->player_id);
 			admitted_players.erase(g->player_id);
 		}
+		// Let in again, they come without the host's mouse and keyboard
+		if(g->player_id)
+			key_mouse_players.erase(g->player_id);
 		SendBye(*g, ByeReason::Kicked);
 		SendBye(*g, ByeReason::Kicked);
 		RemoveGuest(g->conn_id, d, block ? "was removed and blocked" : "was removed");
@@ -3957,7 +4115,7 @@ std::vector<GuestInfo> Host::Guests()
 		info.twitch = g.twitch;
 		info.can_control = g.can_control;
 		info.in_control = g.in_control;
-		info.key_mouse = g.key_mouse_allowed;
+		info.key_mouse = KeyMouseGoes(g);
 		info.desktop = g.desktop_allowed;
 		info.friend_proven = g.friend_proven;
 		info.friend_fp = g.friend_fp;
@@ -3970,7 +4128,7 @@ std::vector<GuestInfo> Host::Guests()
 		info.cam_blocked = g.cam_blocked;
 		info.chat_blocked = g.chat_blocked;
 		info.ticket = g.ticket;
-		if(blobs.Has(g.avatar))
+		if(blobs.HasPicture(g.avatar))
 			info.avatar = g.avatar;
 		info.look = ShownLook(g);
 		info.wears = g.wears;
@@ -4124,7 +4282,7 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 		ForwardWebNotes(texts);
 		return;
 	}
-	if(!web)
+	if(!web || holds_back)
 		return;
 	for(const std::string &text : texts)
 	{
@@ -4155,7 +4313,7 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 void Host::OnWebAnswers()
 {
 	// With a relay, the relay answers browsers (this gateway only waits for going on without it)
-	if(relay_on)
+	if(relay_on || holds_back)
 		return;
 	// On the gateway's own thread, which outlives this call: the gateway does too
 	WebGateway *gateway;
@@ -4372,7 +4530,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->hello_nonce = hello.guest_nonce;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
-	g->key_mouse_allowed = key_mouse_for_newcomers;
+	g->key_mouse_allowed = hello.player_id && key_mouse_players.count(hello.player_id);
 	g->auto_picture = AutoPicture(config.auto_picture);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())
@@ -4495,7 +4653,7 @@ void Host::HandleChatUp(Guest &g, ByteReader &r, uint64_t now_ms, Deferred &d)
 	{
 		// The others will ask us for it, and we ask the writer
 		chat_blob_from[m.embed.image.hash] = g.conn_id;
-		chat_blobs.Want(m.embed.image);
+		chat_blobs.WantPicture(m.embed.image);
 		TrackChatImage(m.embed.image.hash);
 	}
 	PostChat(m, now_ms);
@@ -4586,6 +4744,36 @@ void Host::ResendChats(uint64_t now_ms)
 			}
 			++it;
 		}
+	}
+}
+
+void Host::SendNewKey(Guest &g, uint64_t now_ms)
+{
+	NewKey k;
+	k.number = new_key_number;
+	k.secret = config.secret;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteNewKey(w, k);
+	g.new_key_sent_ms = now_ms;
+	SendToGuest(g, PacketType::NewKey, payload);
+}
+
+void Host::TickNewKey(uint64_t now_ms)
+{
+	// First the new room at the meeting point is this host's. One that does not answer holds nobody up for long
+	const bool waits = meet_worker && meet_worker->State() != MeetState::Ok;
+	for(auto &entry : guests)
+	{
+		Guest &g = *entry.second;
+		if(!g.new_key_since_ms || !g.confirmed)
+			continue;
+		if(ElapsedMs(now_ms, g.new_key_since_ms) > kChatGiveUpMs)
+			g.new_key_since_ms = 0; // an app from before: it never answers
+		else if(waits && ElapsedMs(now_ms, g.new_key_since_ms) < kNewKeyWaitMs)
+			continue;
+		else if(!g.new_key_sent_ms || ElapsedMs(now_ms, g.new_key_sent_ms) >= kChatResendMs)
+			SendNewKey(g, now_ms);
 	}
 }
 

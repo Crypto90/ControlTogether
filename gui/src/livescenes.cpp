@@ -23,6 +23,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -350,13 +351,14 @@ void LiveScenes::SetSession(StreamSession *new_session)
 	// one: the old object is still there when its successor comes
 	const bool successor = session && new_session;
 	session = new_session;
+	if(successor)
+		seen.NewPlaces();
 	if(session && !successor)
 	{
 		// A new session: Thanks for watching counts from here
 		session_start_ms = NowMs();
 		session_end_ms = 0;
-		seen_names.clear();
-		seen_slots.clear();
+		seen.Clear();
 		game_picture.clear();
 		talk_lobby_done = false;
 		speaker_all = Speaker();
@@ -777,24 +779,28 @@ void LiveScenes::Refresh()
 	// For the lobby's layouts: who is here and who talks, all of them and without oneself
 	QList<int> present_all, present_others, talking_all, talking_others;
 	int host_slot = -1;
+	QHash<int, QString> left_out_names; // slot -> "Player N"
 	if(session)
 	{
 		QVariantList list = session->GetCoPlayPlayers();
 		if(list.isEmpty())
 			list.append(session->coplayOwnPlayer());
+		seen.Update(list, session->CoPlayRemovedNames());
 		const QVariantMap talking = session->GetCoPlayTalking();
 		const int cam_serial = session->GetCoPlayCamSerial();
 		for(const QVariant &entry : std::as_const(list))
 		{
-			QVariantMap p = entry.toMap();
+			const QVariantMap p = streampeople::Shown(entry.toMap());
 			const int slot = p.value("slot").toInt();
 			const bool you = p.value("you").toBool();
-			const bool left_out = p.value("noStreams").toBool() && !you;
+			const bool left_out = streampeople::LeftOut(p);
 			QVariantMap m;
 			m["slot"] = slot;
-			m["name"] = left_out ? tr("Player %1").arg(slot + 1) : p.value("name").toString();
+			m["name"] = p.value("name").toString();
 			if(m["name"].toString().trimmed().isEmpty())
-				m["name"] = tr("Player %1").arg(slot + 1);
+				m["name"] = streampeople::Numbered(slot);
+			if(left_out && slot > 0)
+				left_out_names.insert(slot, m["name"].toString());
 			m["initial"] = Initial(m["name"].toString());
 			m["host"] = p.value("host").toBool();
 			m["you"] = you;
@@ -802,8 +808,8 @@ void LiveScenes::Refresh()
 			m["voice"] = p.value("voice").toBool();
 			m["muted"] = p.value("muted").toBool() || p.value("silenced").toBool();
 			m["talking"] = !left_out && talking.value(QString::number(slot)).toBool();
-			m["camera"] = !left_out && p.value("camera").toBool();
-			const QString avatar = left_out ? QString() : p.value("avatar").toString();
+			m["camera"] = p.value("camera").toBool();
+			const QString avatar = p.value("avatar").toString();
 			if(m["voice"].toBool())
 				in_voice++;
 			if(m["host"].toBool())
@@ -824,7 +830,7 @@ void LiveScenes::Refresh()
 			}
 
 			QVariantMap qml = m;
-			qml["avatarUrl"] = left_out ? QString() : p.value("avatarUrl").toString();
+			qml["avatarUrl"] = p.value("avatarUrl").toString();
 			qml["camUrl"] = m["camera"].toBool() ? QStringLiteral("image://coplaycam/%1/%2").arg(slot).arg(cam_serial) : QString();
 			players.append(qml);
 
@@ -832,13 +838,6 @@ void LiveScenes::Refresh()
 			page["avatarUrl"] = avatar.isEmpty() ? QString() : QStringLiteral("/avatar/%1").arg(avatar);
 			page["camUrl"] = m["camera"].toBool() ? QStringLiteral("/cam/%1.mjpg").arg(slot) : QString();
 			page_players.append(page);
-
-			if(!seen_slots.contains(slot) || !seen_names.contains(m["name"].toString()))
-			{
-				seen_slots.insert(slot);
-				if(!seen_names.contains(m["name"].toString()))
-					seen_names.append(m["name"].toString());
-			}
 		}
 	}
 	d["players"] = players;
@@ -906,9 +905,13 @@ void LiveScenes::Refresh()
 	QVariantMap queue_shown;
 	if(queue.value(QStringLiteral("on")).toBool() && !queue.value(QStringLiteral("link")).toString().isEmpty())
 	{
+		// Who is in the room by now and asked to be left out of streams: as everywhere
 		QStringList playing, next;
 		for(const QVariant &v : queue.value(QStringLiteral("playing")).toList())
-			playing << v.toMap().value(QStringLiteral("name")).toString();
+		{
+			const QVariantMap e = v.toMap();
+			playing << left_out_names.value(e.value(QStringLiteral("slot")).toInt(), e.value(QStringLiteral("name")).toString());
+		}
 		const QVariantList line = queue.value(QStringLiteral("line")).toList();
 		for(const QVariant &v : line)
 		{
@@ -917,7 +920,8 @@ void LiveScenes::Refresh()
 			next << v.toMap().value(QStringLiteral("name")).toString();
 		}
 		// The streamer the viewers know: the guest who runs the queue, on its stream and the host's alike
-		const QString runner = runs_queue ? own_name : queue.value(QStringLiteral("managerName")).toString();
+		const QString manager = left_out_names.value(queue.value(QStringLiteral("managerSlot")).toInt(), queue.value(QStringLiteral("managerName")).toString());
+		const QString runner = runs_queue ? own_name : manager;
 		queue_shown[QStringLiteral("title")] = tr("Play with %1").arg(!runner.isEmpty() ? runner : host_for_steps);
 		queue_shown[QStringLiteral("seats")] = queue.value(QStringLiteral("seats")).toInt();
 		queue_shown[QStringLiteral("playing")] = playing;
@@ -927,7 +931,6 @@ void LiveScenes::Refresh()
 		queue_shown[QStringLiteral("more")] = std::max(0, waiting - static_cast<int>(next.size()));
 		// "!join CODE" only where the app reads a chat of the stream, on whichever platform
 		// (on the host's own stream while a guest runs it: that guest's chat, as the page says)
-		const QString manager = queue.value(QStringLiteral("managerName")).toString();
 		const bool reads_chat = manager.isEmpty() ? session->CoPlayQueueReadsChat()
 			: queue.contains(QStringLiteral("chatRead")) ? queue.value(QStringLiteral("chatRead")).toBool()
 			: !queue.value(QStringLiteral("chatOf")).toString().isEmpty(); // a host before 1.4.5
@@ -1011,6 +1014,7 @@ void LiveScenes::Refresh()
 	const int together_min = static_cast<int>(together_ms / 60000);
 	d["togetherText"] = together_min >= 60 ? tr("%1 h %2 min").arg(together_min / 60).arg(together_min % 60)
 		: tr("%n min", "", std::max(1, together_min));
+	const QStringList seen_names = seen.Names();
 	d["seenNames"] = seen_names;
 	d["seenCount"] = seen_names.size();
 

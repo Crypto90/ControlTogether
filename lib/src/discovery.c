@@ -42,7 +42,7 @@ CHIAKI_EXPORT ChiakiTarget chiaki_discovery_host_system_version_target(ChiakiDis
 {
 	// traslate discovered system_version into ChiakiTarget
 
-	int version = atoi(host->system_version);
+	int version = host->system_version ? atoi(host->system_version) : 0;
 	bool is_ps5 = chiaki_discovery_host_is_ps5(host);
 
 	if(version >= 8050001 && is_ps5)
@@ -135,6 +135,11 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_discovery_srch_response_parse(ChiakiDiscove
 	}
 
 	chiaki_http_response_fini(&http_response);
+
+	// Every console says these, awake or in rest mode: without them it is not one
+	if(!response->host_id || !response->host_name || !response->system_version)
+		return CHIAKI_ERR_INVALID_DATA;
+
 	return CHIAKI_ERR_SUCCESS;
 }
 

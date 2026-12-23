@@ -683,6 +683,7 @@ Item {
                             color: "white"
                             font.pixelSize: Math.round(parent.height * 0.46)
                             font.weight: Font.Black
+                            textFormat: Text.PlainText
                             text: (view.name || "?").trim().charAt(0).toUpperCase()
                         }
                     }
@@ -772,6 +773,7 @@ Item {
                     Text {
                         visible: !!parent.sd && parent.sd.font !== "pixel"
                         y: -height / 2
+                        textFormat: Text.PlainText
                         text: parent.sd ? parent.sd.text : ""
                         color: parent.sd ? parent.sd.c : "white"
                         font.pixelSize: Motion.LAYOUT.sub.size * view.u
@@ -844,6 +846,7 @@ Item {
                                         height: title.px * 1.2
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
+                                        textFormat: Text.PlainText
                                         text: ld && ld.ch ? ld.ch : title.chars[index]
                                         color: "white"
                                         font.pixelSize: title.px

@@ -69,7 +69,11 @@ Item {
         return Chiaki.session.coplayPlayers.filter((p) => p.camera);
     }
 
+    /** How often this view holds the input: not at all any more once the window has let go of everything. */
+    property int holds: 0
+
     function grabInput(item) {
+        holds++;
         Chiaki.window.grabInput();
         restoreFocusItems.push(hostWindow ? hostWindow.activeFocusItem : null);
         if (item)
@@ -77,9 +81,14 @@ Item {
     }
 
     function releaseInput() {
-        Chiaki.window.releaseInput();
+        // Only its own: a view that goes after its session must not take the input from what lies over the next
+        if (holds > 0) {
+            holds--;
+            Chiaki.window.releaseInput();
+        }
         let item = restoreFocusItems.pop();
-        if (item && item.visible)
+        // A question of the window (Main.qml) that lies over it all keeps the keys
+        if (item && item.visible && !root.asking)
             item.forceActiveFocus(Qt.TabFocusReason);
     }
 
@@ -163,6 +172,15 @@ Item {
         id: menuController
         property bool closing: false
         property bool open: false
+        /** It holds the input (view.grabInput): once, also when a page lay over it and it shows again. */
+        property bool holding: false
+
+        function hold(item) {
+            if (holding)
+                return;
+            holding = true;
+            view.grabInput(item);
+        }
 
         property real lastToggleTime: 0
         function toggle() {
@@ -175,7 +193,7 @@ Item {
             else {
                 if (useSeparateMenuWindow) {
                     view.updateSeparateMenuGeometry();
-                    view.grabInput(null);
+                    hold(null);
                 }
                 // Opened again while it slid out: that slide never ends (its hidden() never comes),
                 // and a closing left standing made every later close() do nothing
@@ -190,7 +208,10 @@ Item {
                 return;
             closing = true;
             open = false;
-            view.releaseInput();
+            if (holding) {
+                holding = false;
+                view.releaseInput();
+            }
             view.updateOverlayInteractionActive();
         }
     }
@@ -378,7 +399,14 @@ Item {
         Item {
             id: failedKeys
             visible: view.sessionError
-            onVisibleChanged: if (visible) view.grabInput(failedKeys)
+            onVisibleChanged: if (visible) view.grabInput(null)
+            /** Not under a question of the window (Main.qml): that has the keys until it is closed. */
+            readonly property bool takesKeys: visible && !root.asking
+            onTakesKeysChanged: if (takesKeys) Qt.callLater(takeKeys)
+            function takeKeys() {
+                if (takesKeys)
+                    forceActiveFocus(Qt.TabFocusReason);
+            }
             Keys.onReturnPressed: root.showMainView()
             Keys.onEnterPressed: root.showMainView()
             Keys.onEscapePressed: root.showMainView()
@@ -403,15 +431,24 @@ Item {
         anchors.fill: parent
         opacity: Chiaki.window.hasVideo && Chiaki.session && Chiaki.session.cantDisplay ? 1.0 : 0.0
         visible: opacity
+        // Hidden, its button must not have the keys: a game's Cross would press it
+        enabled: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
 
         onVisibleChanged: {
             if (visible) {
                 menuController.close();
-                view.grabInput(goToHomeButton);
+                view.grabInput(null);
             } else {
                 view.releaseInput();
             }
+        }
+        /** Not under a question of the window (Main.qml): that has the keys until it is closed. */
+        readonly property bool takesKeys: visible && !root.asking
+        onTakesKeysChanged: if (takesKeys) Qt.callLater(takeKeys)
+        function takeKeys() {
+            if (takesKeys)
+                goToHomeButton.forceActiveFocus(Qt.TabFocusReason);
         }
 
         Rectangle {
@@ -460,6 +497,7 @@ Item {
 
                         Text {
                             width: parent.width
+                            textFormat: Text.PlainText
                             text: qsTr("Remote Play").toUpperCase()
                             color: C.Theme.wait
                             font.pixelSize: 11
@@ -647,12 +685,22 @@ Item {
             sessionLoading = false;
         updateSceneInput();
     }
-    Component.onDestruction: Chiaki.window.setSceneInput(false, false)
+    // Gone after the next session's view is there, it must not take that one's: only what it has still
+    Component.onDestruction: {
+        if (lobbyTakesInput)
+            Chiaki.window.setSceneInput(false, false);
+        for (; holds > 0; holds--)
+            Chiaki.window.releaseInput();
+    }
+
+    /** Nothing lies over the picture, of this view or of the window (Main.qml): what does has the keys until it goes. */
+    readonly property bool uncovered: holds === 0 && !root.overGame && !root.cardOpen
+    onUncoveredChanged: if (uncovered) Qt.callLater(updateSceneInput)
 
     function updateSceneInput() {
         Chiaki.window.setSceneInput(lobbyTakesInput, lobbyTakesInput && talkOnly);
         // Arrows, Return and Escape, and a controller's buttons, for its people
-        if (lobbyTakesInput && talkOnly && localSceneLoader.item && !menuController.open)
+        if (lobbyTakesInput && talkOnly && localSceneLoader.item && uncovered)
             localSceneLoader.item.sceneItem.forceActiveFocus();
     }
 
@@ -756,6 +804,7 @@ Item {
                 wrapMode: Text.WordWrap
                 font.pixelSize: 17
                 color: "#d4d4e8"
+                textFormat: Text.PlainText
                 text: qsTr("No game is shared. Voice chat, webcams and the chat work as in a game: %1 opens the stream menu, where Scenes shows the lobby again.").arg(view.menuKeys)
             }
         }
@@ -769,8 +818,9 @@ Item {
         visible: !useSeparateMenuWindow && (menuController.open || menuController.closing)
         enabled: !useSeparateMenuWindow && menuController.open
         onVisibleChanged: {
-            if (visible)
-                view.grabInput(inlineMenuContent.item ? inlineMenuContent.item.initialFocusItem : null);
+            // Not one that only slides out still, shown again as a page over it goes
+            if (visible && menuController.open)
+                menuController.hold(inlineMenuContent.item ? inlineMenuContent.item.initialFocusItem : null);
         }
 
         Loader {
@@ -1012,6 +1062,7 @@ Item {
             color: "#fde4a8"
             font.pixelSize: 14
             font.bold: true
+            textFormat: Text.PlainText
             text: {
                 const id = Chiaki.scenes ? Chiaki.scenes.shown : "";
                 const list = Chiaki.scenes ? Chiaki.scenes.scenes : [];
@@ -1057,6 +1108,7 @@ Item {
             color: "#e7dcff"
             font.pixelSize: 14
             font.bold: true
+            textFormat: Text.PlainText
             text: Chiaki.keyMouse.catchKey.length > 0
                   ? qsTr("The mouse aims · %1 lets it go · %2 opens the menu").arg(Chiaki.keyMouse.catchKey).arg(menuKeys)
                   : qsTr("The mouse aims · %1 opens the menu and lets it go").arg(menuKeys)
@@ -1214,6 +1266,7 @@ Item {
                 }
 
                 Label {
+                    textFormat: Text.PlainText
                     text: Chiaki.reconnectStatus
                     color: "white"
                     font.pixelSize: 14
@@ -1307,6 +1360,7 @@ Item {
                 }
 
                 Label {
+                    textFormat: Text.PlainText
                     text: qsTr("ControlTogether %1 is out").arg(updateBanner.version)
                     color: "white"
                     font.pixelSize: 14
@@ -1724,6 +1778,10 @@ Item {
     Connections {
         target: Chiaki.window
 
+        function onInputHoldsDropped() {
+            view.holds = 0;
+        }
+
         function onLoadingTransitionCompleteChanged() {
             if (Chiaki.window.loadingTransitionComplete) {
                 sessionLoading = false;
@@ -1736,6 +1794,9 @@ Item {
 
         function onMenuRequested() {
             if (sessionPinDialog.opened || sessionStopDialog.opened || separateSessionPinWindow.visible || separateSessionStopWindow.visible)
+                return;
+            // Under a page or a question of the main window (Main.overGame) the menu would open unseen
+            if (root.overGame && !menuController.open)
                 return;
             menuController.toggle();
             Chiaki.window.requestOverlayUpdate();

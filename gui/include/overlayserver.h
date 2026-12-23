@@ -25,7 +25,8 @@ class TwitchElements;
  * the players of a session, who is in control and everybody's controller,
  * their webcams, and plays their conversation.
  *
- * A very small HTTP server on this computer only. The page and the controller
+ * A very small HTTP server on this computer only, which answers at its own address
+ * and not other web pages (localhttp.h). The page and the controller
  * skins come out of the application's resources; the live data is pushed to
  * the page as server-sent events, webcams as motion JPEG and the conversation
  * as a stream of raw audio.
@@ -79,7 +80,8 @@ class OverlayServer : public QObject
 		class LiveEntrances *entrances = nullptr;
 		void OnNewConnection();
 		void OnReadyRead(QTcpSocket *socket);
-		void Handle(QTcpSocket *socket, const QByteArray &method, const QString &path, const QString &query);
+		/** own_page: the page of this server that is asked sent it (localhttp.h). */
+		void Handle(QTcpSocket *socket, const QByteArray &method, const QString &path, const QString &query, bool own_page);
 		void Respond(QTcpSocket *socket, int status, const QByteArray &content_type, const QByteArray &body, bool cacheable = false);
 		void ServeResource(QTcpSocket *socket, const QString &resource, bool cacheable);
 		void ServePad(QTcpSocket *socket, const QString &skin);
@@ -87,6 +89,7 @@ class OverlayServer : public QObject
 		void ServeFile(QTcpSocket *socket, const QString &path, const QByteArray &type);
 		void SendEvent(QTcpSocket *socket, const QByteArray &event, const QByteArray &json);
 		void StartCam(QTcpSocket *socket, int slot);
+		void SendPicture(QTcpSocket *socket, const QByteArray &jpeg);
 		void StartVoice(QTcpSocket *socket);
 		void UpdateVoiceTap();
 		void UpdateTimer();

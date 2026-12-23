@@ -17,6 +17,7 @@
 
 #include "listcache.h"
 #include "looksfetch.h"
+#include "streampeople.h"
 
 class QNetworkAccessManager;
 class Settings;
@@ -34,7 +35,7 @@ class StreamSession;
  * game, the countdown, the session's time and the state of the connection.
  *
  * Whoever asked to be left out of streams (MediaFlags::kMediaNoStreams) appears as
- * "Player N", without picture or webcam. Scenes never show addresses or invites:
+ * "Player N", without picture or webcam (streampeople.h). Scenes never show addresses or invites:
  * how to get in is the public page of public rooms, or "ask for an invite".
  *
  * What the player fills in once (channel, next stream, minutes, texts) is kept in
@@ -356,8 +357,7 @@ class LiveScenes : public QObject
 		qint64 session_start_ms = 0;
 		qint64 session_end_ms = 0;
 		/** Everybody who was in the session (as streams may show them), for Thanks for watching. */
-		QStringList seen_names;
-		QSet<int> seen_slots;
+		streampeople::Seen seen;
 		QString qr_url;
 		QByteArray qr_svg;
 		QVariantList qr_rows;

@@ -24,6 +24,7 @@ Rectangle {
 
         Text {
             id: label
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             color: Theme.text
             font.pixelSize: cap.small ? 11 : 12

@@ -35,6 +35,7 @@ export class OwnMusic {
     this.pausedAt = 0;
     this.stream = null;
     this.tabSource = null;
+    this.tabTurn = 0; // counted up by stopTab(): a tab that is chosen after it is let go again
     this.capture = null;
     this.encoder = null;
     this.time = 0;
@@ -222,12 +223,18 @@ export class OwnMusic {
     } catch (e) {
       return e.message;
     }
+    const turn = ++this.tabTurn;
     let stream;
     try {
       // A picture has to be asked for too; only its sound is used
       stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, systemAudio: 'include', preferCurrentTab: false });
     } catch (e) {
       return e && e.name === 'NotAllowedError' ? '' : 'The tab could not be shared: ' + (e && e.message ? e.message : e);
+    }
+    // The session was left, or other music chosen, while the browser asked which tab
+    if (turn !== this.tabTurn) {
+      for (const t of stream.getTracks()) t.stop();
+      return '';
     }
     const audio = stream.getAudioTracks()[0];
     if (!audio) {
@@ -256,6 +263,7 @@ export class OwnMusic {
   }
 
   stopTab() {
+    this.tabTurn++;
     if (this.tabSource) this.tabSource.disconnect();
     if (this.stream) for (const t of this.stream.getTracks()) t.stop();
     this.tabSource = null;

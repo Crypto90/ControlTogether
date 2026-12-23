@@ -94,6 +94,7 @@ Rectangle {
                     visible: panel.live.live && panel.onAir > 0
                     color: C.Theme.textDim
                     font.pixelSize: 13
+                    textFormat: Text.PlainText
                     text: panel.time(panel.live.stats.seconds || 0)
                 }
             }
@@ -325,6 +326,7 @@ Rectangle {
 
             Text {
                 id: problem
+                textFormat: Text.PlainText
                 visible: text.length > 0
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap

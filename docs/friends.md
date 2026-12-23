@@ -153,7 +153,8 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
 - **Joining from the friends list:** a friend who hosts can let friends in with one click. Their
   status then carries the session's invite, sealed for friends only; **Join** works like a recent
   session. Setting: **Friends can join my sessions** (on or off); how they come in is the session's
-  own rule (**Ask to join**, **Join as viewers** or **Join and play**).
+  own rule (**Who gets in**: **Ask to join**, **Join as viewers** or **Join and play**; on a computer
+  a private session's starts with **Join and play**, on phones and tablets with **Ask to join**).
 - **How it travels:** each player keeps one status note on the server, sealed with their **friends
   key**, which every friend got over the private conversation. A status is out of date within three
   minutes anyway, so it needs no ratchet: the friends key moves on every day (a stolen day key reads
@@ -213,6 +214,16 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
 - **History** stays on the devices (the app: a file in its data folder; a browser: IndexedDB). The
   server keeps nothing it has delivered. A newly linked device gets the history from the device that
   links it, if the player wants; the backup file can carry it too.
+- **Friends that cannot be read** (a browser's database that fails, a password store that is locked)
+  are never written over. A browser and the phone apps offer **Try again** and, after a question,
+  **Start new…**, which keeps the old record under another name in the same database until friends
+  are switched off there. If the database does not open at all, that cannot work either: the panel then
+  says what does, and what goes with it. In a browser that is deleting the page's data, in the Android
+  app the app's data, on an iPhone or iPad the app; after that a backup or another device brings the
+  friends back. On a computer **Switch on friends** reads the file once more and keeps one that still
+  cannot be read as `friends-….unreadable` beside the new one. Switched on again while the server is
+  still being told that they are switched off (10 seconds at most), it starts new as well and keeps the
+  old file in the same way.
 - **Read and typing:** "seen" is kept per chat and told to the others in the next message or status;
   no typing indicators (they would cost a request each).
 - **What the server still learns:** which inboxes and group boxes exist, how often and how much is

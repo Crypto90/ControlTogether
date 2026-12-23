@@ -27,6 +27,12 @@ DialogView {
      * and its invites stay as they are (QmlBackend::switchSource), so their parts of the page are not here.
      */
     property bool switching: false
+    /** The room it was opened in is over: nothing is left to share something else in. */
+    readonly property bool roomGone: switching && !Chiaki.session
+    onRoomGoneChanged: {
+        if (roomGone && StackView.status === StackView.Active)
+            close();
+    }
     /** For Main.qml: registering a console through PSN began here, and comes back here. */
     readonly property bool hostPage: true
 
@@ -88,6 +94,8 @@ DialogView {
     property var pcTargets: []
     /** The one chosen, or null. */
     property var pcTarget: null
+    /** The capture card chosen before that is not plugged in now, or null: another one is only taken when chosen. */
+    property var pcGone: null
     /** Why friends could only watch (no controller driver); empty if they can play. */
     property string pcPadsProblem: ""
     /** Set up controllers (Chiaki.pcSetUpControllers): one click where the system can ask for permission. */
@@ -110,16 +118,19 @@ DialogView {
         if (pcUnsupported)
             return;
         const list = Chiaki.pcTargets();
-        // The same one as before, else what was shared last time, else the first (a game, if one runs)
-        const keep = pcTarget || Chiaki.pcLastTarget();
+        // The same one as before, else what was shared last time, else the first (a game, if one runs). Never the
+        // first capture device, nor anything in the place of a card that is gone: it could be the webcam
+        const keep = pcTarget || pcGone || Chiaki.pcLastTarget();
         let found = null;
         if (keep && keep.kind) {
             found = list.find((t) => t.kind === keep.kind && t.handle === keep.handle)
                 || list.find((t) => t.kind === keep.kind && t.kind === "window" && t.app && t.app === keep.app && t.title === keep.title)
+                || list.find((t) => t.kind === keep.kind && t.kind === "device" && t.title === keep.title)
                 || null;
         }
         pcTargets = list;
-        pcTarget = found || (list.length > 0 ? list[0] : null);
+        pcGone = !found && keep && keep.kind === "device" ? keep : null;
+        pcTarget = found || (pcGone ? null : list.find((t) => t.kind !== "device")) || null;
         pcPadsProblem = Chiaki.pcPadsProblem();
         pcPermission = Chiaki.pcPermission();
         pcKeyMouseProblem = Chiaki.pcKeyMouseProblem();
@@ -138,13 +149,24 @@ DialogView {
     // A console on a capture card: friends get the card's picture and sound (pcsource.h)
     /** The capture devices there are, read when a console is chosen. */
     property var cardDevices: []
-    /** Which of them is the card (Chiaki.settings.coplayCardTarget): the same device, else the same name, else the first. */
+    /**
+     * Which of them is the card chosen (Chiaki.settings.coplayCardTarget): the same device, else the same name; -1
+     * when it is not plugged in or none was chosen yet. Never another in its place: the system cannot tell a capture
+     * card from a webcam, and the friends would see the room instead of the game.
+     */
     readonly property int cardIndex: {
         const t = Chiaki.settings.coplayCardTarget;
         if (!t || !t.kind)
-            return 0;
+            return -1;
         const i = cardDevices.findIndex((d) => d.token === t.token);
-        return i >= 0 ? i : Math.max(0, cardDevices.findIndex((d) => d.title === t.title));
+        return i >= 0 ? i : cardDevices.findIndex((d) => d.title === t.title);
+    }
+    /** The name of the card chosen when it is not plugged in; else empty. */
+    readonly property string cardGone: cardIndex < 0 && Chiaki.settings.coplayCardTarget ? Chiaki.settings.coplayCardTarget.title || "" : ""
+    /** The card as it is plugged in now is the one to use; one that is not there stays the one chosen. */
+    function keepCard() {
+        if (Chiaki.settings.coplayCard && cardIndex >= 0)
+            Chiaki.settings.coplayCardTarget = cardDevices[cardIndex];
     }
     function refreshCard() {
         cardDevices = Chiaki.cardDevices();
@@ -195,8 +217,16 @@ DialogView {
     readonly property bool roomWeb: !!Chiaki.settings.coplayWebSupported && !!Chiaki.settings.coplayWebGuests
     /** How the room is played, by Chiaki.settings.coplayMixMode, in the words of the room list. */
     readonly property var controlNames: [qsTr("Together"), qsTr("One at a time"), qsTr("Only me"), qsTr("Each their own")]
-    /** How one gets in, by Chiaki.settings.coplayJoinPolicy, in the words of the room list. */
+    /** How one gets in, by door, in the words of the room list. */
     readonly property var doorNames: [qsTr("Ask to join"), qsTr("Join as viewers"), qsTr("Join and play")]
+    /** Who gets in: a private session and a public room each keep a choice of their own. */
+    readonly property int door: publicRoom ? Chiaki.settings.coplayJoinPolicy : Chiaki.settings.coplayPrivateJoinPolicy
+    function chooseDoor(index) {
+        if (publicRoom)
+            Chiaki.settings.coplayJoinPolicy = index;
+        else
+            Chiaki.settings.coplayPrivateJoinPolicy = index;
+    }
     /** What each way of controlling means, under the choice. */
     readonly property var controlHints: [qsTr("Everybody's buttons count at the same time."), qsTr("Whoever moves takes over; the others rest."), qsTr("Your friends watch."), qsTr("Every player is a player of their own: you 1, your friends 2, 3 and 4. For games with local multiplayer.")]
     /** Each their own controller only for a game on this computer: a console takes one. */
@@ -279,8 +309,7 @@ DialogView {
             else if (pcChosen)
                 Chiaki.switchSource({ kind: "pc", target: pcTarget });
             else {
-                if (Chiaki.settings.coplayCard && cardDevices.length > 0)
-                    Chiaki.settings.coplayCardTarget = cardDevices[cardIndex];
+                keepCard();
                 Chiaki.switchSource({ kind: "console", index: chosen.index, nickname: chosen.discovered ? chosen.name : "" });
             }
             // A session that started anew took the window already (Main.showStreamView, which takes this page
@@ -307,8 +336,7 @@ DialogView {
             return;
         }
         // The capture card shown is the one the friends get the picture of
-        if (Chiaki.settings.coplayCard && cardDevices.length > 0)
-            Chiaki.settings.coplayCardTarget = cardDevices[cardIndex];
+        keepCard();
         Chiaki.hostConsole(chosen.index, chosen.discovered ? chosen.name : "");
     }
 
@@ -383,6 +411,7 @@ DialogView {
 
                 Label {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: card.title
                     color: card.compact && !card.chosen ? "#e7e4fa" : C.Theme.text
                     font.pixelSize: card.compact ? 13 : 15
@@ -394,6 +423,7 @@ DialogView {
                 Label {
                     Layout.fillWidth: true
                     visible: text.length > 0
+                    textFormat: Text.PlainText
                     text: card.subtitle
                     color: card.subtitleColor
                     font.pixelSize: 13
@@ -514,6 +544,7 @@ DialogView {
             border.color: inviteRow.copyButton.visualFocus ? C.Theme.focus : Qt.rgba(1, 1, 1, 0.12)
         }
         copyButton.contentItem: Text {
+            textFormat: Text.PlainText
             text: inviteRow.copyButton.text
             font: inviteRow.copyButton.font
             color: C.Theme.text
@@ -793,6 +824,16 @@ DialogView {
                                         text: qsTr("Nothing to share yet. Start your game, then press Refresh.")
                                     }
 
+                                    Label {
+                                        Layout.fillWidth: true
+                                        visible: !!dialog.pcGone && !dialog.pcTarget
+                                        wrapMode: Text.WordWrap
+                                        textFormat: Text.PlainText
+                                        color: C.Theme.wait
+                                        font.pixelSize: 13
+                                        text: dialog.pcGone ? qsTr("“%1” is not plugged in. Plug it in and press Refresh, or choose something else.").arg(dialog.pcGone.title) : ""
+                                    }
+
                                     // Games first, then the other windows, then the screens
                                     ColumnLayout {
                                         Layout.fillWidth: true
@@ -840,6 +881,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         color: C.Theme.textSoft
                                         font.pixelSize: 13
+                                        textFormat: Text.PlainText
                                         text: dialog.pcWindowNote
                                     }
 
@@ -877,6 +919,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: C.Theme.textDim
                                             font.pixelSize: 12
+                                            textFormat: Text.PlainText
                                             text: parent.picture
                                                   ? qsTr("%1 × %2 in the window's own shape, wide screens too, at %3 frames a second (Settings, Stream quality).")
                                                     .arg(parent.picture.width).arg(parent.picture.height).arg(parent.picture.fps)
@@ -927,6 +970,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: C.Theme.textDim
                                             font.pixelSize: 12
+                                            textFormat: Text.PlainText
                                             text: !parent.picture ? ""
                                                   : parent.relayLimited
                                                   ? qsTr("%1 Mbit/s, the most the relay asks for each friend. This computer sends it once, and the relay sends each friend a copy.").arg(Math.round(parent.relayKbps / 100) / 10)
@@ -980,7 +1024,7 @@ DialogView {
                                         Layout.fillWidth: true
                                         implicitHeight: 52
                                         title: qsTr("Mouse and keyboard")
-                                        subtitle: checked ? qsTr("Friends you allow use theirs in the game: the mouse one at a time, keys together. Never in other windows.")
+                                        subtitle: checked ? qsTr("For friends you allow in the player menu: the mouse one at a time, keys together. Never in other windows.")
                                                           : qsTr("Off: friends play with controllers only")
                                         checked: Chiaki.settings.coplayPcKeyMouse
                                         onToggled: {
@@ -999,6 +1043,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: "#fbd98c"
                                             font.pixelSize: 13
+                                            textFormat: Text.PlainText
                                             text: dialog.pcKeyMouseProblem
                                         }
 
@@ -1019,6 +1064,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         color: "#9ff0cc"
                                         font.pixelSize: 13
+                                        textFormat: Text.PlainText
                                         text: qsTr("Found: %1. The room says so, and changes when you start another game.").arg(dialog.pcGame)
                                     }
 
@@ -1042,6 +1088,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: "#fbd98c"
                                             font.pixelSize: 13
+                                            textFormat: Text.PlainText
                                             text: dialog.pcPermission
                                         }
 
@@ -1073,6 +1120,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: "#fbd98c"
                                             font.pixelSize: 13
+                                            textFormat: Text.PlainText
                                             text: dialog.pcPadsProblem
                                         }
 
@@ -1082,6 +1130,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: C.Theme.textSoft
                                             font.pixelSize: 13
+                                            textFormat: Text.PlainText
                                             text: dialog.pcSetUpNote
                                         }
 
@@ -1089,6 +1138,7 @@ DialogView {
                                         Label {
                                             Layout.fillWidth: true
                                             visible: text !== "" && (!dialog.pcCanSetUp || dialog.pcSetUpFailed)
+                                            textFormat: Text.PlainText
                                             text: Chiaki.pcFixCommand()
                                             wrapMode: Text.WrapAnywhere
                                             color: C.Theme.textSoft
@@ -1135,6 +1185,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         color: C.Theme.textDim
                                         font.pixelSize: 12
+                                        textFormat: Text.PlainText
                                         text: Chiaki.pcNote()
                                     }
                                 }
@@ -1151,6 +1202,7 @@ DialogView {
                                     wrapMode: Text.WordWrap
                                     color: C.Theme.textSoft
                                     font.pixelSize: 13
+                                    textFormat: Text.PlainText
                                     text: dialog.gcChosen && dialog.chosen.target && dialog.chosen.target.kind
                                           ? qsTr("It shares “%1”.").arg(dialog.chosen.target.title)
                                           : qsTr("It shares its whole screen, as a console does.")
@@ -1174,6 +1226,7 @@ DialogView {
                                 wrapMode: Text.WordWrap
                                 color: C.Theme.textDim
                                 font.pixelSize: 12
+                                textFormat: Text.PlainText
                                 text: !picture ? ""
                                       : qsTr("%1p at %2 frames a second, %3 (Settings, Stream quality). While friends are there, at most %4 Mbit/s for each.")
                                         .arg(picture.height).arg(picture.fps)
@@ -1208,7 +1261,26 @@ DialogView {
                                     Accessible.name: qsTr("Capture card")
                                     model: dialog.cardDevices.map((d) => d.title)
                                     currentIndex: dialog.cardIndex
-                                    onActivated: (index) => Chiaki.settings.coplayCardTarget = dialog.cardDevices[index]
+                                    // A new list alone would select its first one
+                                    onModelChanged: currentIndex = Qt.binding(() => dialog.cardIndex)
+                                    displayText: currentIndex < 0 ? qsTr("Choose a capture card") : currentText
+                                    onActivated: (index) => {
+                                        if (dialog.cardDevices[index])
+                                            Chiaki.settings.coplayCardTarget = dialog.cardDevices[index];
+                                    }
+                                }
+
+                                // Without the card the console's own picture goes out, and the page says so
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: !!Chiaki.settings.coplayCard && dialog.cardIndex < 0 && text.length > 0
+                                    wrapMode: Text.WordWrap
+                                    textFormat: Text.PlainText
+                                    color: C.Theme.wait
+                                    font.pixelSize: 13
+                                    text: dialog.cardGone.length > 0
+                                          ? qsTr("Your capture card “%1” is not plugged in. Without it your friends get the console's own picture.").arg(dialog.cardGone)
+                                          : dialog.cardDevices.length > 0 ? qsTr("Choose your capture card. Without one your friends get the console's own picture.") : ""
                                 }
                             }
                         }
@@ -1255,10 +1327,9 @@ DialogView {
                                 }
                             }
 
-                            // What a public room is called, and who gets in
+                            // What a public room is called, and who gets in, which a private session has too
                             C.Card {
                                 Layout.fillWidth: true
-                                visible: dialog.publicRoom
                                 radius: 18
                                 implicitHeight: publicColumn.implicitHeight + 28
 
@@ -1303,6 +1374,7 @@ DialogView {
 
                                     GridLayout {
                                         Layout.fillWidth: true
+                                        visible: dialog.publicRoom
                                         columns: page.mainWidth >= 560 ? 2 : 1
                                         columnSpacing: 12
                                         rowSpacing: 12
@@ -1355,6 +1427,7 @@ DialogView {
                                                         }
                                                         visible: titleField.length === 0 && titleField.preeditText.length === 0
                                                         elide: Text.ElideRight
+                                                        textFormat: Text.PlainText
                                                         text: dialog.defaultTitle
                                                         color: C.Theme.textDim
                                                         font: titleField.font
@@ -1446,10 +1519,10 @@ DialogView {
                                                     required property int index
 
                                                     compact: true
-                                                    chosen: Chiaki.settings.coplayJoinPolicy === index
+                                                    chosen: dialog.door === index
                                                     title: modelData.text
                                                     subtitle: modelData.sub
-                                                    onClicked: Chiaki.settings.coplayJoinPolicy = index
+                                                    onClicked: dialog.chooseDoor(index)
 
                                                     C.Icon {
                                                         iconName: doorChoice.modelData.icon
@@ -1582,6 +1655,7 @@ DialogView {
                                             readonly property int friends: Math.min(Chiaki.settings.coplayMaxGuests, dialog.relayAddress.length > 0 ? 15 : 7)
                                             Layout.fillWidth: true
                                             wrapMode: Text.WordWrap
+                                            textFormat: Text.PlainText
                                             text: friends === 1 ? qsTr("You and 1 friend")
                                                 : qsTr("You and up to %1 friends").arg(friends)
                                             color: C.Theme.textDim
@@ -1629,6 +1703,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: C.Theme.textDim
                                             font.pixelSize: 12
+                                            textFormat: Text.PlainText
                                             text: dialog.controlHints[dialog.mixMode] || dialog.controlHints[0]
                                         }
                                     }
@@ -1772,6 +1847,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             font.pixelSize: 13
                                             color: C.Theme.textSoft
+                                            textFormat: Text.PlainText
                                             text: (Chiaki.settings.supporterStatus || {}).valid
                                                   ? qsTr("♥ With your supporter key, valid until %1.").arg(Chiaki.settings.supporterStatus.until)
                                                   : qsTr("Needs your supporter key, under Settings › Supporter.")
@@ -1802,6 +1878,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         font.pixelSize: 12
                                         color: (Chiaki.settings.coplayRelayProblem || "").length > 0 ? "#ffb4a2" : "#9ff0cc"
+                                        textFormat: Text.PlainText
                                         text: (Chiaki.settings.coplayRelayProblem || "").length > 0 ? Chiaki.settings.coplayRelayProblem
                                               : relayCard.mode === 1
                                                 ? qsTr("Friends join through the project's relay. If it does not take the key, they join this computer directly.")
@@ -1818,6 +1895,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         font.pixelSize: 12
                                         color: C.Theme.textDim
+                                        textFormat: Text.PlainText
                                         text: qsTr("Through the relay at most %1 Mbit/s for each friend: the picture keeps within it.").arg(Math.round(kbps / 100) / 10)
                                     }
 
@@ -1922,6 +2000,7 @@ DialogView {
                                                 color: "#ffffff"
                                                 font.pixelSize: 28
                                                 font.weight: Font.ExtraBold
+                                                textFormat: Text.PlainText
                                                 text: (dialog.roomGame || dialog.roomTitle || "?").trim().charAt(0).toUpperCase()
                                             }
                                         }
@@ -1971,6 +2050,7 @@ DialogView {
                                                 color: C.Theme.text
                                                 font.pixelSize: 15
                                                 font.weight: Font.ExtraBold
+                                                textFormat: Text.PlainText
                                                 text: dialog.roomTitle
                                             }
 
@@ -1994,6 +2074,7 @@ DialogView {
                                             elide: Text.ElideRight
                                             color: C.Theme.textSoft
                                             font.pixelSize: 12
+                                            textFormat: Text.PlainText
                                             text: dialog.roomGame
                                                   ? qsTr("%1 plays %2").arg(dialog.hostName).arg(dialog.roomGame)
                                                   : qsTr("Hosted by %1").arg(dialog.hostName)
@@ -2026,7 +2107,7 @@ DialogView {
                                             C.Badge {
                                                 small: true
                                                 tone: "door"
-                                                text: dialog.doorNames[Chiaki.settings.coplayJoinPolicy] || dialog.doorNames[0]
+                                                text: dialog.doorNames[dialog.door] || dialog.doorNames[0]
                                             }
                                             C.Badge {
                                                 small: true
@@ -2083,7 +2164,7 @@ DialogView {
                                         lineHeight: 1.15
                                         text: dialog.publicRoom
                                               ? qsTr("Players find your room in the list. To send friends straight to it, copy its invite. It is new for every public session.")
-                                              : qsTr("Send this to your friends, now or while you play. It stays the same every time you host privately, until you make a new one in the Play Together settings.")
+                                              : qsTr("Send this to your friends, now or while you play. It stays the same every time you host privately, until you make a new one in the Play Together settings, or the app has to: then it says so.")
                                     }
                                 }
 
@@ -2323,6 +2404,7 @@ DialogView {
                         maximumLineCount: 1
                         color: C.Theme.textSoft
                         font.pixelSize: 14
+                        textFormat: Text.PlainText
                         text: dialog.summary
                     }
 
@@ -2390,6 +2472,7 @@ DialogView {
                         color: C.Theme.text
                         font.pixelSize: 22
                         font.weight: Font.ExtraBold
+                        textFormat: Text.PlainText
                         text: dialog.title
                     }
 

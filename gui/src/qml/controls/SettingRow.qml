@@ -59,6 +59,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 visible: text.length > 0
+                textFormat: Text.PlainText
                 text: row.title
                 wrapMode: Text.WordWrap
                 color: Theme.text
@@ -69,6 +70,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 visible: text.length > 0
+                textFormat: Text.PlainText
                 text: row.description
                 wrapMode: Text.WordWrap
                 color: Theme.textDim
@@ -77,6 +79,7 @@ Item {
 
             Text {
                 visible: row.hint.length > 0
+                textFormat: Text.PlainText
                 text: qsTr("Default: %1").arg(row.hint.replace(/^\((.*)\)$/, "$1"))
                 color: Theme.textDim
                 opacity: 0.8

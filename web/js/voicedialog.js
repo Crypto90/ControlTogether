@@ -179,7 +179,7 @@ export class VoiceDialog {
     this.streamsSwitch = toggle('Leave me out of their streams', prefs.noStreams, (on) => this.h.onPref('noStreams', on));
     const streams = group('When others go live', [row({
       title: 'Leave me out of their streams',
-      subtitle: 'Your voice, webcam and name stay out of what the other players stream. Players with an older version of the app do not know this yet.',
+      subtitle: 'Your voice, webcam and name stay out of what the other players stream with the app or its OBS overlay. A recording of the app\'s window or of their computer\'s sound still has them. Players with an older version of the app do not know this yet.',
       textMin: 180,
       switch: this.streamsSwitch,
     })]);

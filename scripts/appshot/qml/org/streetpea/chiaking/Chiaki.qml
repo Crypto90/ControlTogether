@@ -9,6 +9,9 @@ import "twitch.js" as Twitch
 // and addresses only (203.0.113.x is the documentation range).
 BackendBase {
     id: chiaki
+    // How often the console was sent to its home screen (test/qml/tst_overgame.qml)
+    property int wentHome: 0
+    function sessionGoHome() { wentHome++; }
     readonly property url people: Qt.resolvedUrl("../../../../data/people/")
     readonly property url rooms: Qt.resolvedUrl("../../../../data/rooms/")
     readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")
@@ -62,6 +65,7 @@ BackendBase {
         coplayRoomLanguage: "en"
         coplayLanguages: [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["pt", "Português"], ["ja", "日本語"]]
         coplayJoinPolicy: 0
+        coplayPrivateJoinPolicy: 2
         coplayMaxGuests: 3
         coplayMixMode: 0
         coplayMeetOn: true
@@ -104,15 +108,27 @@ BackendBase {
         // a QWindow's own: shown, not hidden or minimized (the pages' scenes move only then)
         property int visibility: 2
         systemKeys: true
-        function grabInput() {}
-        function releaseInput() {}
+        // how often the menus and pages hold the input, as QmlMainWindow counts it (test/qml/tst_overgame.qml)
+        property int held: 0
+        function grabInput() { held++; }
+        function releaseInput() { held = Math.max(0, held - 1); }
+        // ... and forgets it all with a session
+        function dropHolds() { held = 0; inputHoldsDropped(); }
+        // the scene on the screen has the pointer, and the keys
+        property bool scenePointer: false
+        property bool sceneKeys: false
+        function setSceneInput(pointer, keys) { scenePointer = pointer; sceneKeys = keys; }
     }
     // host:pc: this computer's main screen to share (QmlBackend::pcTargets), and what it sends for a height
     // and bit rate (QmlBackend::pcPicture, PcSource::BitrateFor), at the stream's 60 frames a second
     function pcTargets() {
-        return page === "host:pc" || fresh ? [{ kind: "screen", handle: 1, title: "Main screen", name: "Main screen", width: 2560, height: 1440 }] : [];
+        return (page === "host:pc" || fresh ? [{ kind: "screen", handle: 1, title: "Main screen", name: "Main screen", width: 2560, height: 1440 }] : []).concat(cards);
     }
-    function pcLastTarget() { return pcTargets()[0] || ({}); }
+    function pcLastTarget() { return lastTarget || pcTargets()[0] || ({}); }
+    // the capture cards and webcams plugged in, and what was shared last (test/qml/tst_hostcard.qml)
+    property var cards: []
+    property var lastTarget: null
+    function cardDevices() { return cards; }
     function pcPicture(target, height, kbps) {
         const h = Math.min(Math.max(height || 1080, 360), 2160);
         const width = (Math.floor(h * 16 / 9) + 1) & ~1;
@@ -297,6 +313,7 @@ BackendBase {
             read: { "1": 5, "2": 5, "3": 4 }
         })
         function coplayOwnPlayer() { return chiaki.players[0]; }
+        function coplayStreamPlayers() { return coplayPlayers; }
         // a moment of play: Alex runs with the left stick and holds R2, Nova jumps (Cross),
         // Leo looks around, Mia opens the map (Triangle); the console gets all of it
         function coplayPadStates() {
@@ -590,6 +607,13 @@ BackendBase {
               last: "You: sent you the room link", at: chiaki.evening - 26 * 3600000, unread: 0, mentions: 0, muted: false }
         ]
         unread: 2
+        // the messages of a chat, and what was sent (test/qml/tst_chatdrafts.qml)
+        property var said: ({})
+        property var sent: []
+        property var removed: []
+        function removeFromGroup(chat, fp, ban) { removed = [chat, fp, ban]; }
+        function messages(chat) { return said[chat] || []; }
+        function send(chat, text, answers) { sent = sent.concat([[chat, text, answers]]); }
         function isGroup(id) { return String(id).startsWith("g-"); }
         function group(id) { return ({ name: "Friday racing", members: [], admin: true }); }
     }

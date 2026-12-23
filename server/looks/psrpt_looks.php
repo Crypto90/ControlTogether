@@ -394,7 +394,8 @@ function psrpt_looks_answer(int $status, array $body): void
 /**
  * Answers at once and goes on afterwards: for lost and move, whose answer is the same whatever they
  * find, so that neither it nor how long it took says whether an address bought anything. The answer
- * goes out whole (its length said, not compressed) before the work starts; the caller exits.
+ * goes out whole (its length said, not compressed) before the work starts; the caller exits. Without
+ * PHP-FPM the connection stays open until then, which only a proxy in front keeps from the caller.
  */
 function psrpt_looks_answer_first(int $status, array $body): void
 {
@@ -1908,6 +1909,12 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
 function psrpt_looks_move_hash(string $code_hash, string $owner, string $number): string
 {
     return hash('sha256', 'psrpt-looks-move:' . $code_hash . ':' . $owner . ':' . $number);
+}
+
+/** In the place of a number's hash where no number was sent: no number has this one, and nobody can tell. */
+function psrpt_looks_no_number(): string
+{
+    return bin2hex(random_bytes(32));
 }
 
 /** Takes an installation out of a membership's places, so that another one can take its place. */
@@ -4049,15 +4056,19 @@ if ($action === 'move') {
         exit;
     }
     [$handle, $record] = $locked;
-    if (!psrpt_looks_live($record) || !psrpt_looks_marked($record, $mark)
-        || !psrpt_looks_limit($codes, 'move:' . $code_hash, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_MOVES_PER_DAY', (string) PSRPT_LOOKS_MOVES_PER_DAY)), $now)) {
+    if (!psrpt_looks_live($record)) {
         psrpt_looks_unlock($handle);
         exit;
     }
-    // A new number replaces one sent before, for whichever installation
+    $sends = psrpt_looks_marked($record, $mark)
+        && psrpt_looks_limit($codes, 'move:' . $code_hash, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_MOVES_PER_DAY', (string) PSRPT_LOOKS_MOVES_PER_DAY)), $now);
+    // A new number replaces one sent before, for whichever installation. Also when none is sent: the code
+    // then waits for one that nobody can type, so that move_confirm says the same to whoever asks with
+    // the right address and with another
     $number = sprintf('%06d', random_int(0, 999999));
-    $record['move'] = ['owner' => $owner, 'number' => psrpt_looks_move_hash($code_hash, $owner, $number), 'until' => $now + 3600, 'tries' => 0];
-    if (psrpt_looks_unlock($handle, $record)) {
+    $record['move'] = ['owner' => $owner, 'number' => $sends ? psrpt_looks_move_hash($code_hash, $owner, $number) : psrpt_looks_no_number(),
+        'until' => $now + 3600, 'tries' => 0];
+    if (psrpt_looks_unlock($handle, $record) && $sends) {
         [$subject, $text, $html] = psrpt_looks_mail_number('move', $number, substr($code, -4));
         psrpt_looks_send($mailer, $address, $subject, $text, $html);
     }
@@ -4188,20 +4199,28 @@ if ($action === 'link') {
     }
     // An address that bought something, or any address for an installation that has gifts to keep with it
     $bought = (bool) psrpt_looks_codes_of_mark($codes, $mark);
-    if ((!$bought && $gift_hash === '' && !psrpt_looks_gifts_to_keep($codes, $owner))
-        || !psrpt_looks_limit($codes, 'link:' . $mark, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_LINKS_PER_DAY', (string) PSRPT_LOOKS_LINKS_PER_DAY)), $now)
-        || !psrpt_looks_limit($codes, 'linkby:' . $owner, 10, $now)) {
-        exit;
-    }
+    $sends = ($bought || $gift_hash !== '' || psrpt_looks_gifts_to_keep($codes, $owner))
+        && psrpt_looks_limit($codes, 'link:' . $mark, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_LINKS_PER_DAY', (string) PSRPT_LOOKS_LINKS_PER_DAY)), $now)
+        && psrpt_looks_limit($codes, 'linkby:' . $owner, 10, $now);
     $dir_owners = $codes . DIRECTORY_SEPARATOR . 'owners';
     if (!is_dir($dir_owners) && !@mkdir($dir_owners, 0700, true) && !is_dir($dir_owners)) {
         exit;
     }
-    // A new number replaces one sent before
+    // Those nobody typed a number for: an hour is over
+    if (random_int(1, 20) === 1) {
+        foreach (glob($dir_owners . DIRECTORY_SEPARATOR . '*.linking') ?: [] as $old) {
+            if ((int) @filemtime($old) < $now - 7200) {
+                @unlink($old);
+            }
+        }
+    }
+    // A new number replaces one sent before. Also when none is sent: the installation then waits for one
+    // that nobody can type (and nothing of the address is kept), so that link_confirm says the same
+    // whether or not the address bought anything
     $number = sprintf('%06d', random_int(0, 999999));
-    $pending = ['mark' => $mark, 'number' => psrpt_looks_link_hash($owner, $mark, $number), 'until' => $now + 3600, 'tries' => 0]
-        + ($gift_hash !== '' ? ['gift' => $gift_hash] : []);
-    if (psrpt_looks_replace(psrpt_looks_link_file($codes, $owner, 'linking'), (string) json_encode($pending))) {
+    $pending = ['mark' => $sends ? $mark : bin2hex(random_bytes(32)), 'number' => $sends ? psrpt_looks_link_hash($owner, $mark, $number) : psrpt_looks_no_number(),
+        'until' => $now + 3600, 'tries' => 0] + ($sends && $gift_hash !== '' ? ['gift' => $gift_hash] : []);
+    if (psrpt_looks_replace(psrpt_looks_link_file($codes, $owner, 'linking'), (string) json_encode($pending)) && $sends) {
         [$subject, $text, $html] = psrpt_looks_mail_number($bought ? 'link' : 'keep', $number);
         psrpt_looks_send($mailer, $address, $subject, $text, $html);
     }

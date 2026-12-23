@@ -326,6 +326,29 @@ export function backupFileName(date = new Date()) {
   return `ControlTogether friends ${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}.psrpt-backup`;
 }
 
+/**
+ * What helps when the friends here can neither be read nor put aside, because what they are kept in does not open:
+ * deleting it, with all else that is kept beside it. That is a page's data in the browser's settings, an app's in
+ * Android's; on an iPhone or iPad only the app itself can be deleted.
+ * @param {''|'android'|'ios'} app the app around the panel; '' in a browser
+ * @param {string} site the page's address, as the browser's settings name it
+ */
+export function storeClosedText(app, site) {
+  const back = 'If you had friends here, a backup file or another device that has them brings them back after that (From a backup or my other device…). Without either they are lost with the data.';
+  if (!app) {
+    return 'This browser cannot open what it keeps for this page. Close the page\'s other tabs, restart the browser, make sure that this device has free space, then try again.\n\n'
+      + `If that never helps, delete this page's data: in the browser's settings, ${site} among the cookies and site data. All else the page keeps here goes with it: your name, settings, the sessions joined before.\n\n`
+      + back;
+  }
+  const android = app === 'android';
+  return 'The app cannot open what it keeps your friends in. Restart this device, make sure that it has free space, then try again.\n\n'
+    + (android ? 'If that never helps, delete the app\'s data: in this device\'s settings, open ControlTogether among the apps, then Storage, and choose Clear storage or Clear data (clearing the cache is not enough).'
+      : 'If that never helps, delete the app (Delete App; Offload App keeps the data) and install it again as the first time.')
+    + ' All else in the app goes with it: consoles, settings, purchases. Before, Settings › Setting sets saves the consoles and settings of the set in use to a file'
+    + `${android ? ' (not on a TV)' : ''}; after, your codes or your linked Ko-fi address bring the purchases back.\n\n`
+    + back;
+}
+
 /** What is wrong with a passphrase for saving ("save") or opening ("restore") a backup; empty if nothing. */
 export function passphraseProblem(mode, one, two_) {
   if (String(one || '').length < 8) return 'The passphrase needs at least 8 characters.';

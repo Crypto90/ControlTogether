@@ -923,6 +923,14 @@ ClientCallbacks ct_session::Callbacks()
 		if(s->cb.emote)
 			s->cb.emote(s->cb.user, ctclip::NewsJson(c).c_str());
 	};
+	// The host made a new invite and handed it to us: joining again goes by it, and the app keeps it
+	cb.on_new_invite = [s](const Invite &invite) {
+		{
+			std::lock_guard<std::mutex> lock(s->choice_mutex);
+			s->config.invite.secret = invite.secret;
+		}
+		s->Event("{\"event\":\"invite\",\"invite\":" + Quote(WithNewScheme(EncodeInvite(invite))) + "}");
+	};
 	cb.on_avatar = [s](const BlobRef &b) { s->OnBlob(b, false); };
 	cb.on_skin = [s](const BlobRef &b) { s->OnBlob(b, false); };
 	cb.on_inputs = [s](const InputsSnapshot &in) {

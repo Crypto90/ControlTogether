@@ -203,14 +203,48 @@ int main(int argc, char **argv)
 	player.Play(0);
 	CHECK(player.Current() == 1 && player.Playing());
 
+	std::printf("covers: a room's go with it, the player's own come back in a long list\n");
+	const QString own = player.Tracks()[0].cover;
+	MusicCoverProvider covers;
+	QSize size;
+	auto shown = [&](const QString &id) { return covers.requestImage(id + QStringLiteral("/1"), &size, QSize()); };
+	CHECK(shown(own).size() == QSize(640, 480) && size == QSize(640, 480));
+	QImage small_cover(64, 64, QImage::Format_RGB32);
+	small_cover.fill(Qt::red);
+	for(int i = 0; i < 3 * MusicCoverProvider::kMost; i++)
+	{
+		MusicCoverProvider::Set(QStringLiteral("room-%1").arg(i), small_cover);
+		CHECK(!shown(QStringLiteral("room-0")).isNull()); // looked at all the time: it stays
+	}
+	int kept = 0;
+	for(int i = 0; i < 3 * MusicCoverProvider::kMost; i++)
+		kept += MusicCoverProvider::Has(QStringLiteral("room-%1").arg(i));
+	CHECK(kept == MusicCoverProvider::kMost && !MusicCoverProvider::Has(QStringLiteral("room-1")));
+	CHECK(MusicCoverProvider::Has(own) && shown(own).size() == QSize(320, 320)); // from the room's small one
+	MusicCoverProvider::ForgetRoom();
+	CHECK(!MusicCoverProvider::Has(QStringLiteral("room-0")) && shown(QStringLiteral("room-0")).isNull() && MusicCoverProvider::Has(own));
+
 	std::printf("cleared: nothing plays\n");
 	player.Clear();
+	CHECK(!MusicCoverProvider::Has(own));
 	CHECK(player.Tracks().isEmpty() && player.Current() == -1 && !player.Playing());
 	Rest(100);
 	const int cleared = frames;
 	Rest(150);
 	CHECK(frames == cleared);
 	CHECK(samples > 0);
+
+	std::printf("a file whose cover is no picture has none\n");
+	const QString odd = dir.filePath(QStringLiteral("Odd"));
+	QDir().mkpath(odd);
+	WriteWav(odd + QStringLiteral("/1 Odd.wav"), 0.2, 440, "Odd", "", "");
+	QFile svg(odd + QStringLiteral("/cover.jpg"));
+	CHECK(svg.open(QIODevice::WriteOnly));
+	svg.write("<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><rect width='64' height='64' fill='red'/></svg>");
+	svg.close();
+	player.Add({ odd }, false);
+	CHECK(WaitFor([&] { return player.Tracks().size() == 1 && player.Tracks()[0].read; }));
+	CHECK(player.Tracks()[0].title == QStringLiteral("Odd") && player.Tracks()[0].cover.isEmpty());
 
 	std::printf("%s\n", failures ? "FAILED" : "all passed");
 	return failures ? 1 : 0;

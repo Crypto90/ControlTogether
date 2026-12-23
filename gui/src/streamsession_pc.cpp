@@ -161,9 +161,9 @@ void StreamSession::PcStart()
 	Event(&connected);
 	PcPlugPads();
 
-	// Friends' mouse and keyboard, where the host lets them (Host page)
+	// Friends' mouse and keyboard, where the host wants them (Host page) and for whom it lets (coplaySetKeyMouse)
 	if(coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr)
-		host->SetKeyMouseForNewcomers(pc_key_mouse);
+		host->SetKeyMouseOn(pc_key_mouse);
 	if(pc_key_mouse)
 	{
 		pc_input = std::make_unique<PcInput>(target);

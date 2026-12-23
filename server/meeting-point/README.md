@@ -17,16 +17,19 @@ if you run that one, or want one of your own.
   extensions beyond what PHP ships with.
 - A folder PHP can write to that is **not** served to the web. By default
   `psrpt-meet` in the system's temporary folder; set `PSRPT_MEET_DIR` (as an
-  environment variable, or the constant at the top of the file) for another.
+  environment variable, or the constant at the top of the file) for another. Best
+  one that outlives a restart of the web server and its container, because whose
+  room is whose is kept there, too (below).
 - One web server instance. The notes are files on that machine; two servers
   behind a load balancer would each know half of them. (For that, the storage
   part of the script, about 60 lines, is the piece to replace with a database.)
 
 Load: a sharing host asks every 3 seconds, a guest a handful of times while it
 connects. A request is about 400 bytes and takes a file lock, a read and a
-write. A room is a file of a few hundred bytes that disappears half a minute
-after the last note in it. Raise `PSRPT_MEET_POLL_MS` to slow all hosts down if
-the server ever gets busy; the apps follow it.
+write. A room is a file of a few hundred bytes that is swept ten minutes after the
+last note in it, or once nobody is in it and the server is full. Raise
+`PSRPT_MEET_POLL_MS` to slow all hosts down if the server ever gets busy; the apps
+follow it.
 
 ## Installing
 
@@ -37,7 +40,7 @@ the server ever gets busy; the apps follow it.
        psrpt-meet 1
        info ControlTogether meeting point. Nothing to see here: the app talks to it.
 
-3. Run the self-test against it (22 checks, leaves only notes that expire):
+3. Run the self-test against it (37 checks, leaves only notes that expire):
 
        server/meeting-point/selftest.sh https://example.org/psrpt_meet.php
 
@@ -47,7 +50,8 @@ the server ever gets busy; the apps follow it.
    so friends need not enter anything.
 
 Without an argument, `selftest.sh` starts PHP's built-in server and tests the
-file in this folder (24 checks, including that notes expire).
+file in this folder (41 checks, including that notes expire).
+`php test/server/meet.test.php` checks the limits below the same way.
 
 ## What to tell a reverse proxy or web application firewall
 
@@ -56,6 +60,10 @@ file in this folder (24 checks, including that notes expire).
 - **Rate limit:** per client address, allow at least 2 requests per second.
   Several players behind one address (a household, a carrier's shared IPv4
   address) each need their own share, so more is better.
+- **The client's address:** a proxy that does not pass it on as the connection's
+  own is named in `PSRPT_MEET_CLIENT_HEADER` (`X-Real-IP`, `X-Forwarded-For`).
+  Without it the limits below are off, because connections from a private
+  address are most likely the proxy, and so everybody.
 - **No bot challenge** (JavaScript, cookie or captcha) on this path: the client
   is an app, not a browser. It sends `User-Agent: ControlTogether/<version>`.
 - **Status codes:** malformed requests get 400. Everything an honest app can
@@ -64,9 +72,54 @@ file in this folder (24 checks, including that notes expire).
   deserves it. 503 means "no room left" or "cannot write".
 - **Caching:** none. The script sends `Cache-Control: no-store`.
 
-The app is careful on its side: after any failed request it waits 15 seconds,
+The app is careful on its side: after a failed request a host waits 3 seconds,
 then twice as long each time up to 5 minutes. An endpoint that is missing or
 down sees a few requests per minute and app, not one every 3 seconds.
+
+## Whose room it is, and what one address may take
+
+The invite of a public room is on the list for everybody. So a host's app also
+sends a token of its own (`token=`, 32 hex digits), another one for each room, that
+nobody else has:
+
+- While a fresh note of a host with a token is here, no other host's note is taken
+  in that room. The others are told `taken 1`, and learn nothing of the guests who
+  want to join. The app says so to its host, who can make a new invite.
+- The room is kept for that host after its last note for as long as it was there, half a
+  minute at least and ten minutes at most (`PSRPT_MEET_OWNER_TTL`, 600 seconds), so that
+  a short outage of its line or of this server does not give it to whoever asks next. An app waits up to five minutes
+  between two tries. Guests get no note of it in that time, and it counts as no session.
+  A host that comes back finds its room its own, also from another address.
+- An app that lost its token (installed anew, say) but still has the invite gets the
+  room again as soon as its old note is gone, half a minute, when it comes from the
+  address of that note; from another address, or behind a proxy nobody has named, only
+  after that time. A new invite works at once.
+- A host of an older app (no token) is not pushed out either; only a host with a
+  token has the room to itself. When the older app restarts, its new note takes the
+  place of its old one, which came from the same address (told by the hash below; from
+  another address, or behind a proxy nobody has named, a second start within half a
+  minute may have to wait that long).
+- The host keeps its token over restarts, so that it finds its room its own.
+
+What this does not do: a guest cannot tell the host from somebody else with the
+invite who was here first. Only a key of the host's own in the invite ends that.
+
+Limits, so that one address does not fill the server or a room:
+
+- `PSRPT_MEET_ROOMS_PER_ADDRESS` (60; `0`: no limit): new rooms one address may
+  open in ten minutes, and as many from before that it may keep in them. A room is
+  opened when a session starts, or by a guest who comes before the host. In each ten
+  minutes (by the clock) it counts once more, for its host, or for a guest while no
+  host is there; beyond the limit the note is not taken until the next ten minutes.
+  So the rooms of one address do not add up: it has about 120 with notes here at most
+  (180 for the half minute until older notes are gone). A guest is never refused where
+  the host is. Of an IPv6 address the first 64 bits count, and four
+  times as many rooms for the first 48.
+- A note opens a room only if it is as long as a sealed one.
+- When there are `PSRPT_MEET_MAX_ROOMS` (5000), those that are only kept for hosts who
+  are away make place first.
+- Of the ten guests' notes in a room, the address with the most of them makes room
+  first, so that one address does not take every place.
 
 ## Friends in a web browser
 
@@ -144,15 +197,22 @@ The files are not removed; one takes under 100 bytes.
 ## What it stores, and what it can see
 
 - Stored: per room a list of `id`, `role`, sealed note and time, for 30 seconds
-  after the note was last posted. No IP addresses, no names, no log. With
-  `PSRPT_MEET_STATS_DIR` set, also the day's counts (above): numbers only.
+  after the note was last posted; older ones are handed to nobody and go with the next
+  post in the room or with its file. Next to them which host the room is kept for and
+  since when it is there, for ten minutes at most. No IP addresses, no names, no log. With `PSRPT_MEET_STATS_DIR` set, also
+  the day's counts (above): numbers only.
 - The notes are sealed with a key derived from the invite; the script cannot
   open them. The room name is derived from the invite's key in one direction
   only and is of no use for joining.
+- For the limits, and for an older app that restarts: how many rooms an address
+  opened and kept in these ten minutes, and next to each note, under a keyed hash of
+  the address that changes every day. Of a host's token only a hash.
 - Like any web server it sees the IP address a request comes from, and the web
   server in front of it may log that as it logs everything else.
 - It cannot join a session, and it cannot make anybody send packets anywhere:
   for both it would have to write a valid note.
+- Everybody with the invite can open the notes a guest reads. The token keeps the
+  host's place for the host, no more.
 
 ## On gamernova.net
 
@@ -165,8 +225,9 @@ infrastructure notes on 2026-11-20):
   only 400, 405 and 444 count towards a ban, which this script only sends for
   malformed requests. Nothing has to change there.
 - **One web container** serves the site, so the file storage fits. The
-  container's temporary folder is emptied when it is rebuilt, which costs
-  nothing: notes live for 30 seconds.
+  container's temporary folder is emptied when it is rebuilt. The notes are back
+  with the hosts' next posts, but whose room is whose is forgotten. `PSRPT_MEET_DIR`
+  set to a folder that is kept, as the day's counts have one, keeps that too.
 - **The site's own rules for a new public entry point** apply if the file goes
   into the website's repository rather than being copied next to it: a row in
   the threat model (public `POST` without a session, so also in the register of
@@ -178,6 +239,9 @@ infrastructure notes on 2026-11-20):
   sets `PSRPT_MEET_ORIGINS` to this project's page and the site itself: the
   servers there are for this project's app and page, and a fork's page brings
   its own (README.md, "Forks and your own servers").
+- **Limits per address:** Apache takes the client's address from BunkerWeb's
+  header (as the room list's limit needs it), so `PSRPT_MEET_CLIENT_HEADER` stays
+  empty there.
 - **The day's counts:** `api/psrpt_meet.config.php` sets `PSRPT_MEET_STATS_DIR`
   to `psrpt_stats_data/` in the document root (kept like the site's other data,
   closed to the web); the site's admin panel shows them in its

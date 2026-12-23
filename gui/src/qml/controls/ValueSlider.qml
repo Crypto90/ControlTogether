@@ -71,6 +71,7 @@ Slider {
         width: control.valueWidth
         horizontalAlignment: Text.AlignRight
         elide: Text.ElideLeft
+        textFormat: Text.PlainText
         text: control.valueText
         color: Theme.text
         font.pixelSize: 13

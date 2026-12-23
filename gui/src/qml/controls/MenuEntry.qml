@@ -49,6 +49,7 @@ MenuItem {
             id: entryText
             x: parent.iconSpace
             y: Math.round((parent.height - implicitHeight - (parent.hasDetail ? detailText.implicitHeight + 1 : 0)) / 2)
+            textFormat: Text.PlainText
             text: entry.text
             font: entry.font
             color: entry.danger ? "#ffb3c4" : Theme.text
@@ -59,6 +60,7 @@ MenuItem {
             visible: parent.hasDetail
             x: parent.iconSpace
             y: entryText.y + entryText.implicitHeight + 1
+            textFormat: Text.PlainText
             text: entry.detail
             font.pixelSize: 12
             font.weight: Font.Normal

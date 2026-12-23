@@ -246,10 +246,28 @@ class Settings : public QObject
 		explicit Settings(const QString &conf, QObject *parent = nullptr);
 
 		void ExportSettings(QString filepath);
-		void ImportSettings(QString filepath);
+		/** What opening a settings file would do. */
+		struct ImportCheck
+		{
+			/** Why it is refused, in words; empty if it can be opened. */
+			QString problem;
+			/** The set it is of ("" the default one), and whether that is on this computer already: it is replaced then. */
+			QString set;
+			bool known = false;
+			/** What is in the file, as ProfileSummary() says it of a set. */
+			QVariantMap summary;
+		};
+		ImportCheck CheckSettingsFile(const QString &filepath) const;
+		/**
+		 * Puts a file's settings in the place of its set's, which are kept in a file first (`kept`, one that opens
+		 * again the same way; empty where the set is new). False if nothing was changed, and why (`problem`).
+		 */
+		bool ImportSettings(const QString &filepath, QString *problem, QString *kept);
 
 		void ExportPlaceboSettings(QString filepath);
-		void ImportPlaceboSettings(QString filepath);
+		/** Why a file of renderer settings is refused; empty if it can be opened. */
+		QString PlaceboFileProblem(const QString &filepath) const;
+		bool ImportPlaceboSettings(const QString &filepath, QString *problem, QString *kept);
 
 		QMap<QString, QString> GetPlaceboValues();
 
@@ -347,6 +365,9 @@ class Settings : public QObject
 		/** Who gets into a public room: 0 the host lets each in, 1 everybody watches first, 2 everybody plays. */
 		int GetCoPlayJoinPolicy() const			{ return qBound(0, settings.value("coplay/join_policy", 0).toInt(), 2); }
 		void SetCoPlayJoinPolicy(int p)			{ settings.setValue("coplay/join_policy", qBound(0, p, 2)); }
+		/** Who gets into a private session, whoever has the invite, the room code or the room link: the same numbers. */
+		int GetCoPlayPrivateJoinPolicy() const	{ return qBound(0, settings.value("coplay/private_join_policy", 2).toInt(), 2); }
+		void SetCoPlayPrivateJoinPolicy(int p)	{ settings.setValue("coplay/private_join_policy", qBound(0, p, 2)); }
 		/** The list of public rooms: empty is the built-in one, "off" none. */
 		QString GetCoPlayRoomsServer() const	{ return settings.value("coplay/rooms_server").toString(); }
 		void SetCoPlayRoomsServer(const QString &s)	{ settings.setValue("coplay/rooms_server", s); }
@@ -385,6 +406,14 @@ class Settings : public QObject
 		void SetCoPlayWebUrl(const QString &s)	{ settings.setValue("coplay/web_url", s); }
 		QString GetCoPlaySecret() const			{ return settings.value("coplay/secret").toString(); }
 		void SetCoPlaySecret(const QString &s)	{ settings.setValue("coplay/secret", s); }
+		/**
+		 * The private invite's key as it was when strangers last had it: a viewer the queue called, or whoever
+		 * follows the room link (StreamSession::CoPlayKeyWentToStrangers()). A new invite is another key.
+		 */
+		QString GetCoPlaySecretWithStrangers() const	{ return settings.value("coplay/secret_with_strangers").toString(); }
+		void SetCoPlaySecretWithStrangers(const QString &s)	{ settings.setValue("coplay/secret_with_strangers", s); }
+		/** This app's own at the meeting point (coplay::MeetConfig::host_key), made the first time it is asked for. */
+		QString GetCoPlayMeetKey();
 		QString GetCoPlayName() const			{ return settings.value("coplay/name").toString(); }
 		void SetCoPlayName(const QString &n)	{ settings.setValue("coplay/name", n); }
 		int GetCoPlayMixMode() const			{ return settings.value("coplay/mix_mode", 0).toInt(); }

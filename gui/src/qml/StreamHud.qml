@@ -35,7 +35,7 @@ Item {
     /**
      * Drawn for our live stream (StreamView's live overlay), never on screen: no chat, no
      * questions for the host, and whoever asked to be left out of streams appears without
-     * name, picture or webcam.
+     * name, picture, webcam and what they wear (streampeople.h).
      */
     property bool broadcast: false
 
@@ -76,11 +76,7 @@ Item {
         let list = session.coplayPlayers;
         if (list.length === 0)
             return (cfg.solo || editing) ? [session.coplayOwnPlayer()] : [];
-        if (!broadcast)
-            return list;
-        return list.map((p) => (p.noStreams && !p.you)
-            ? Object.assign({}, p, { name: qsTr("Player %1").arg(p.slot + 1), avatarUrl: "", camera: false })
-            : p);
+        return broadcast ? session.coplayStreamPlayers() : list;
     }
     readonly property var camPlayers: players.filter((p) => !!p.camera)
     // Only the webcam of who is talking (cfg.cams_speaker): whose it is. It stays while they talk and after they
@@ -266,6 +262,7 @@ Item {
             opacity: 0.85
             font.pixelSize: 10
             font.bold: true
+            textFormat: Text.PlainText
             text: battery.cable ? qsTr("cable") : battery.level + " %"
         }
     }
@@ -392,6 +389,7 @@ Item {
                             color: "#04262a"
                             font.pixelSize: 12
                             font.bold: true
+                            textFormat: Text.PlainText
                             text: el.title
                         }
                     }
@@ -418,6 +416,7 @@ Item {
                             color: "white"
                             font.pixelSize: 12
                             font.bold: true
+                            textFormat: Text.PlainText
                             text: parent.modelData.label
                         }
                         MouseArea {
@@ -555,6 +554,7 @@ Item {
                                 // Without a box behind it, an outline keeps it readable on any game picture
                                 style: hud.plain ? Text.Outline : Text.Normal
                                 styleColor: Qt.rgba(0, 0, 0, 0.85)
+                                textFormat: Text.PlainText
                                 text: chip.modelData.name || qsTr("Player %1").arg(chip.modelData.slot + 1)
                             }
 
@@ -567,6 +567,7 @@ Item {
                                     color: "#7dd3fc"
                                     font.pixelSize: 9
                                     font.bold: true
+                                    textFormat: Text.PlainText
                                     text: qsTr("P%1").arg(chip.modelData.player)
                                 }
 
@@ -612,6 +613,7 @@ Item {
                                     color: hud.control.paused ? "#f5b942" : (hud.turnClock && hud.turnLeft <= 30000 ? hud.red : hud.cyan)
                                     font.pixelSize: 9
                                     font.bold: true
+                                    textFormat: Text.PlainText
                                     text: !hud.turnClock ? qsTr("TURN") : hud.control.paused ? qsTr("PAUSED %1").arg(hud.clockText(hud.turnLeft))
                                                                          : hud.clockText(hud.turnLeft)
                                 }
@@ -713,6 +715,7 @@ Item {
                             font.pixelSize: 11
                             font.bold: true
                             color: "white"
+                            textFormat: Text.PlainText
                             text: camTile.modelData.name || ""
                         }
                     }
@@ -766,6 +769,7 @@ Item {
                             color: "white"
                             font.pixelSize: 11
                             font.bold: true
+                            textFormat: Text.PlainText
                             text: padColumn.modelData.name || qsTr("Player %1").arg(padColumn.modelData.slot + 1)
                         }
                     }
@@ -812,6 +816,7 @@ Item {
                         color: "white"
                         font.pixelSize: 11
                         font.bold: true
+                        textFormat: Text.PlainText
                         text: ownPad.title
                     }
                 }
@@ -978,6 +983,7 @@ Item {
                         color: "white"
                         font.pixelSize: 13
                         font.weight: Font.ExtraBold
+                        textFormat: Text.PlainText
                         text: hud.nameOf(flying.modelData.slot)
                     }
                 }
@@ -1154,6 +1160,7 @@ Item {
                     color: "white"
                     font.pixelSize: 14
                     font.bold: true
+                    textFormat: Text.PlainText
                     text: toast.text
                 }
 

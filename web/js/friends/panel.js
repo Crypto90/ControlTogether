@@ -463,7 +463,7 @@ export class FriendsPanel {
    *   through themselves (mobile/), as the desktop app does, without a page's Origin
    * @param {boolean} [o.hosts] the app around the panel hosts sessions (the phone and tablet apps):
    *   "Friends can join my sessions" is offered, and a hosted session's card goes into chats (setHosted)
-   * @param {boolean} [o.app] in the phone, tablet and TV apps: the friends live on this device, not in a browser
+   * @param {'android'|'ios'} [o.app] in the phone, tablet and TV apps: the friends live on this device, not in a browser
    * @param {(gift: {code: string, id: string, chat: string, what: string}) => void} [o.onGift] the app opens a gift
    *   (redeems its code on its Controller skins page) and answers with giftOpened(); without it (a browser)
    *   the card says to open it in the app
@@ -484,6 +484,9 @@ export class FriendsPanel {
     /** "main" (off, lists or a chat) or "settings" */
     this.face = 'main';
     this.chat = '';
+    /** What was begun in the other chats, {text, reply} by chat, and the chat whose text is in the field now. */
+    this.drafts = new Map();
+    this.draftChat = '';
     this.tab = 0;
     /** A sheet over the panel: "" none, "newgroup", "members" (of the open group), "plan" (for the open chat). */
     this.sheet = '';
@@ -567,8 +570,14 @@ export class FriendsPanel {
 
   /** The client and its store, once: the store is opened only when friends are wanted. */
   start() {
-    this.started ||= (async () => {
-      await this.fr.setStorage(new IndexedDbStore());
+    this.started ||= this.read(() => this.fr.setStorage(new IndexedDbStore()));
+    return this.started;
+  }
+
+  /** The friends as `fill` brings them into the client, and what goes with them. */
+  read(fill) {
+    return (async () => {
+      await fill();
       if (this.o.server) await this.fr.setServer(this.o.server);
       await this.profile.ready;
       await this.fr.setProfile(this.profile.name, this.profile.small);
@@ -588,7 +597,31 @@ export class FriendsPanel {
       this.pushKnown = true;
       this.changed();
     })();
-    return this.started;
+  }
+
+  /** Once more, after the friends could not be read. */
+  async tryAgain(fill = () => this.fr.readAgain()) {
+    if (this.trying) return;
+    this.trying = true;
+    this.render();
+    this.started = this.read(fill);
+    try {
+      await this.started;
+    } finally {
+      this.trying = false;
+    }
+    this.render();
+    if (this.isOpen) this.focusFirst();
+  }
+
+  /** Giving up the friends that cannot be read: only after a clear question, and they are put aside, not deleted. */
+  async askStartNew() {
+    const here = this.o.app ? 'on this device' : 'in this browser';
+    if (!(await ask('Start new, without your old friends?',
+      `Try again first: it often works a moment later, or after a restart.\n\nStarting new puts your old friends, chats and keys aside. They stay ${here} until friends are switched off here, but they are not shown any more, and your friends have to add you again. A backup or another device of yours can still bring them back.`,
+      { kind: 'warning', danger: true, yes: 'Start new', focus: 'no' }))) return;
+    await this.tryAgain(() => this.fr.startNew());
+    if (this.fr.unreadable) await info('Nothing was changed', V.storeClosedText(this.o.app || '', location.hostname));
   }
 
   /**
@@ -775,6 +808,8 @@ export class FriendsPanel {
   /** Opens the panel at the lists, or at a chat (a friend's fingerprint or a group's id). */
   async show(chat = '') {
     this.start();
+    // What could not be read when the page opened often can be by now
+    if (this.fr.unreadable) this.tryAgain();
     this.face = 'main';
     this.sheet = '';
     this.chat = chat || '';
@@ -867,7 +902,8 @@ export class FriendsPanel {
   }
 
   changed() {
-    remember(ON_KEY, this.fr.enabled ? '1' : null);
+    // Not known while they cannot be read, or another tab has them: what is remembered stays
+    if (!this.fr.unreadable && !/another tab/.test(this.fr.problem)) remember(ON_KEY, this.fr.enabled ? '1' : null);
     this.syncPush();
     // Friends came on (switched on, restored, linked) while notifications are wanted: the
     // subscription for a closed page, once each time
@@ -891,7 +927,7 @@ export class FriendsPanel {
   /** Where the keys start on a face: what one does there first. */
   focusFirst() {
     const face = this.currentFace();
-    let target = face === this.offFace ? this.onButton
+    let target = face === this.offFace ? (this.fr.unreadable ? this.againButton : this.onButton)
       : face === this.listsFace ? this.tabButtons[this.tab]
         : face === this.chatFace && !this.chatForm.hidden ? this.messageInput
           : face === this.sheetFace && this.sheet !== 'members'
@@ -1021,8 +1057,12 @@ export class FriendsPanel {
     this.offWhy = el('p', 'fr-off-why');
     this.onButton = pillButton('brand', 'Switch on friends', 'people', () => this.switchOn(), false);
     this.onButton.classList.add('fr-on-button');
-    const restore = textLink('From a backup or my other device…', () => this.openSettings());
-    col.append(top, words, privacy, this.offProblem, this.offWhy, this.onButton, restore,
+    this.offRestore = textLink('From a backup or my other device…', () => this.openSettings());
+    // Friends that could not be read: again, or new after a question, but never over them unasked
+    this.againButton = pillButton('brand', 'Try again', 'refresh', () => this.tryAgain(), false);
+    this.againButton.classList.add('fr-on-button');
+    this.offNew = textLink('Start new…', () => this.askStartNew());
+    col.append(top, words, privacy, this.offProblem, this.offWhy, this.onButton, this.offRestore, this.againButton, this.offNew,
       el('p', 'fr-off-foot', 'Friends see the name and picture of your profile.'));
     scroll.append(col);
     f.append(scroll);
@@ -1387,7 +1427,8 @@ export class FriendsPanel {
       label: 'Message',
       maxLength: 4000,
       onSend: (text, reply) => {
-        if (!this.chat) return false;
+        // Only what was written in this chat goes into it
+        if (!this.chat || this.draftChat !== this.chat) return false;
         this.fr.send(this.chat, text, reply ? reply.id : '');
         this.stickToEnd = true;
         return true;
@@ -1624,7 +1665,10 @@ export class FriendsPanel {
     this.joinRow = row({ title: 'Link to my other device',
       subtitle: 'Your friends from a computer or browser that has them: there, choose Link another device, and paste its link here.',
       controls: [this.joinInput, this.joinButton] });
-    const friendsGroup = group('Friends', [this.onRow, this.restoreRow, this.joinRow]);
+    this.againPill = pill('primary', 'Try again', 'refresh', () => this.tryAgain());
+    this.againRow = row({ title: 'Your friends could not be read', subtitle: 'Trying again often works a moment later. Starting new leaves the old friends behind.',
+      controls: [this.againPill, pill('ghost', 'Start new…', '', () => this.askStartNew())] });
+    const friendsGroup = group('Friends', [this.onRow, this.againRow, this.restoreRow, this.joinRow]);
 
     // ---- What friends see (a browser hosts no sessions: "Friends can join my sessions" is for the apps that do, o.hosts)
     this.statusSwitch = toggle('Show my status', true, (on) => {
@@ -1816,6 +1860,9 @@ export class FriendsPanel {
     }
     this.chat = '';
     this.sheet = '';
+    this.drafts.clear();
+    this.draftChat = '';
+    this.chatInput.clear();
     await this.fr.disable();
     this.face = 'main';
     this.render();
@@ -1976,29 +2023,33 @@ export class FriendsPanel {
 
   /** The last ten messages others wrote here, opened, to the people who run the friends server. */
   async askReport() {
+    // The chat asked about, also when another one is opened meanwhile (a notification)
+    const chat = this.chat;
     const g = this.chatGroup();
     const f = this.chatFriend();
     const who = g ? g.name : f ? f.name : 'this chat';
     if (!(await ask(`Report ${who}?`,
       'The last ten messages others wrote here go, opened, to the people who run the friends server. Nobody else gets to read them, and the server could not read them before. You can block somebody as well.'))) return;
-    const messages = this.fr.messages(this.chat);
+    const messages = this.fr.messages(chat);
     const ids = [];
     for (let i = messages.length - 1; i >= 0 && ids.length < 10; i--) {
       if (!messages[i].mine && !messages[i].system) ids.push(messages[i].id);
     }
-    this.fr.report(this.chat, ids, '');
+    this.fr.report(chat, ids, '');
   }
 
   async askLeave(g) {
+    const chat = this.chat;
     if (!(await ask(`Leave ${g.name}?`, 'You no longer get its messages. The chat so far stays in this browser.'))) return;
-    this.fr.leaveGroup(this.chat);
+    this.fr.leaveGroup(chat);
   }
 
   async askRemoveMember(m, ban) {
+    const chat = this.chat;
     const yes = ban
       ? await ask(`Ban ${m.name}?`, `${m.name} no longer gets the group's messages, and nobody but an admin can add them again.`)
       : await ask(`Remove ${m.name}?`, `${m.name} no longer gets the group's messages. They can be added again.`);
-    if (yes) this.fr.removeFromGroup(this.chat, m.fp, ban);
+    if (yes) this.fr.removeFromGroup(chat, m.fp, ban);
   }
 
   openChat(fp) {
@@ -2126,9 +2177,15 @@ export class FriendsPanel {
     this.offProblem.hidden = !problem;
     this.offWhy.textContent = this.pendingLink ? 'Switch on friends to add the friend whose link you opened.'
       : this.chat ? 'Switch on friends, or bring them from your other device, to read that chat.' : '';
-    this.offWhy.hidden = !this.offWhy.textContent;
+    const unreadable = this.fr.unreadable || !!this.trying;
+    this.offWhy.hidden = unreadable || !this.offWhy.textContent;
     // Another tab of the page is this browser's device
     this.onButton.disabled = /another tab/.test(problem);
+    this.onButton.hidden = unreadable;
+    this.offRestore.hidden = unreadable;
+    this.againButton.hidden = !unreadable;
+    this.againButton.disabled = !!this.trying;
+    this.offNew.hidden = !unreadable;
   }
 
   /** Replaces a list's rows only when what they show changed, keeping the focus on the same row. */
@@ -2370,7 +2427,21 @@ export class FriendsPanel {
     return b;
   }
 
+  /** What is being written and what it answers belong to their chat: kept there while the page is open, until sent. */
+  swapDraft() {
+    if (this.draftChat === this.chat) return;
+    const text = this.messageInput.value;
+    const reply = this.chatInput.reply;
+    if (this.draftChat && (text || reply)) this.drafts.set(this.draftChat, { text, reply });
+    this.closeChatPickers();
+    const draft = this.drafts.get(this.chat) || { text: '', reply: null };
+    this.drafts.delete(this.chat);
+    this.chatInput.write(draft.text, draft.reply);
+    this.draftChat = this.chat;
+  }
+
   renderChat() {
+    this.swapDraft();
     const fr = this.fr;
     const f = this.chatFriend();
     const g = this.chatGroup();
@@ -2420,12 +2491,7 @@ export class FriendsPanel {
       [...readers], lives, person, members, avatars, names, open, new Date(now).toDateString()]);
     if (this.drawn.messages === key) return;
     const otherChat = this.drawn.messagesChat !== this.chat;
-    if (otherChat) {
-      this.barKey = '';
-      this.closeChatPickers();
-      // Answering is for the chat it was started in
-      this.chatInput.setReply(null);
-    }
+    if (otherChat) this.barKey = '';
     this.drawn.messages = key;
     this.drawn.messagesChat = this.chat;
     const had = this.messageList.contains(document.activeElement) ? document.activeElement.dataset.key : '';
@@ -2617,8 +2683,12 @@ export class FriendsPanel {
     const fr = this.fr;
     const on = fr.enabled;
     this.onSwitch.checked = on;
-    // Another tab of the page is this browser's device: nothing to switch on, restore or link here
-    const elsewhere = !on && /another tab/.test(fr.problem);
+    // Another tab of the page is this browser's device, or the friends here could not be read: nothing to
+    // switch on, restore or link here
+    const unreadable = !on && (fr.unreadable || !!this.trying);
+    const elsewhere = unreadable || (!on && /another tab/.test(fr.problem));
+    this.againRow.hidden = !unreadable;
+    this.againPill.disabled = !!this.trying;
     this.onSwitch.disabled = elsewhere;
     this.restoreRow.setEnabled(!elsewhere);
     this.joinRow.setEnabled(!elsewhere);

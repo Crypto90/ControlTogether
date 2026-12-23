@@ -250,6 +250,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool coplayRoomPreview READ coplayRoomPreview WRITE setCoplayRoomPreview NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayRoomLanguage READ coplayRoomLanguage WRITE setCoplayRoomLanguage NOTIFY coplayChanged)
     Q_PROPERTY(int coplayJoinPolicy READ coplayJoinPolicy WRITE setCoplayJoinPolicy NOTIFY coplayChanged)
+    /** Who gets into a private session, apart from the public rooms' choice (coplayJoinPolicy). */
+    Q_PROPERTY(int coplayPrivateJoinPolicy READ coplayPrivateJoinPolicy WRITE setCoplayPrivateJoinPolicy NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayRoomsServer READ coplayRoomsServer WRITE setCoplayRoomsServer NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayRoomsDefault READ coplayRoomsDefault CONSTANT)
     Q_PROPERTY(bool coplayRoomsOn READ coplayRoomsOn NOTIFY coplayChanged)
@@ -1050,6 +1052,8 @@ public:
     void setCoplayRoomLanguage(const QString &lang);
     int coplayJoinPolicy() const;
     void setCoplayJoinPolicy(int policy);
+    int coplayPrivateJoinPolicy() const;
+    void setCoplayPrivateJoinPolicy(int policy);
     QString coplayRoomsServer() const;
     void setCoplayRoomsServer(const QString &server);
     QString coplayRoomsDefault() const;
@@ -1233,8 +1237,17 @@ public:
     Q_INVOKABLE void exportSettings();
     Q_INVOKABLE QString chooseSteamBasePath();
     Q_INVOKABLE void exportPlaceboSettings();
-    Q_INVOKABLE void importSettings();
-    Q_INVOKABLE void importPlaceboSettings();
+    /**
+     * Opening a settings file, in two steps, so that the page can ask in between. The file chosen: {} without one,
+     * {problem} if it is refused, else {file, set, known, consoles, psn, streamerMode}: the set it is of, whether that
+     * is on this computer and would be replaced, and what is in the file. Then the opening: {problem} if nothing was
+     * changed, else {kept}: the file with the settings from before, empty for a new set.
+     */
+    Q_INVOKABLE QVariantMap chooseSettingsFile();
+    Q_INVOKABLE QVariantMap openSettingsFile(const QString &file);
+    /** The same for the renderer's settings: {}, {problem} or {file}, then {problem} or {kept}. */
+    Q_INVOKABLE QVariantMap choosePlaceboSettingsFile();
+    Q_INVOKABLE QVariantMap openPlaceboSettingsFile(const QString &file);
     Q_INVOKABLE void deleteProfile(QString profile);
     /** False if the name is taken or not allowed; the set in use stays in use. */
     Q_INVOKABLE bool renameProfile(const QString &from, const QString &to);
@@ -1488,6 +1501,9 @@ private:
 
     Settings *settings = {};
     CoPlayRecent *coplay_recent = {};
+    /** The settings, and the renderer's, from before the last file opened in this run: where the way back is. */
+    QString kept_settings;
+    QString kept_placebo_settings;
     /** Why switching the start with the computer failed the last time; empty if it worked. */
     QString start_with_computer_error;
     /**

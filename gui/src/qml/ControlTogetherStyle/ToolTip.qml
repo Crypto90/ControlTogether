@@ -53,6 +53,7 @@ T.ToolTip {
         Text {
             id: label
             width: parent.width
+            textFormat: Text.PlainText
             text: control.text
             font: control.font
             color: "#f3f1ff" // Theme.text
@@ -69,6 +70,7 @@ T.ToolTip {
         Text {
             id: measure
             visible: false
+            textFormat: Text.PlainText
             text: control.text
             font: control.font
         }

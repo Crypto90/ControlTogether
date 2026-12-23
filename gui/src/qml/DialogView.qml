@@ -135,6 +135,7 @@ Item {
 
             Text {
                 id: titleLabel
+                textFormat: Text.PlainText
                 Layout.maximumWidth: Math.max(120, dialog.width * 0.45)
                 elide: Text.ElideRight
                 color: Theme.text
@@ -144,6 +145,7 @@ Item {
 
             Text {
                 id: headerLabel
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: text.length > 0 && dialog.width >= 640
                 elide: Text.ElideRight

@@ -105,6 +105,27 @@ export function removeRecent(list, key) {
   return list.filter((e) => e.key !== key);
 }
 
+/** An invite's text with another key, all else as it was (the host's name, the meeting point); '' for what is no invite. */
+export function withNewKey(text, secret, pageIsLocal = false) {
+  const invite = parseInvite(text, pageIsLocal);
+  if (!invite) return '';
+  const key = base64UrlEncode(secret);
+  const next = text.replace(base64UrlEncode(invite.secret), key);
+  // Written some other way than the app and the page write it: as short as it can be
+  return keyOf(next, pageIsLocal) === key ? next : `#${key}?meet=${invite.meetUrl}`;
+}
+
+/**
+ * The host of the session with the key `before` made a new invite and handed its key over: the entry
+ * goes by that from now on, in its place, as in the app (CoPlayRecent::Replace).
+ */
+export function replaceKey(list, before, secret, pageIsLocal = false) {
+  const key = base64UrlEncode(secret);
+  if (key === before || !list.some((e) => e.key === before)) return list;
+  return list.filter((e) => e.key !== key)
+    .map((e) => (e.key === before ? { ...e, key, invite: withNewKey(e.invite, secret, pageIsLocal) } : e));
+}
+
 /**
  * The public room of the list whose invite is this one (the same key), or null: its title, game
  * and cover go into the list of sessions joined before also when it was joined with its invite,

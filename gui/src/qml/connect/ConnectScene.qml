@@ -382,6 +382,7 @@ Item {
             Text {
                 visible: s.joining
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: s.hostName.length ? s.hostName[0].toUpperCase() : ""
                 color: "white"
                 font.family: s.family
@@ -498,6 +499,7 @@ Item {
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
             text: s.title
             color: C.Theme.text
             font.family: s.family
@@ -510,6 +512,7 @@ Item {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             visible: text.length > 0
+            textFormat: Text.PlainText
             text: s.subtitle
             color: C.Theme.textSoft
             font.family: s.family
@@ -522,6 +525,7 @@ Item {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             visible: s.failed && text.length > 0
+            textFormat: Text.PlainText
             text: s.detail
             color: C.Theme.textDim
             font.family: s.family
@@ -576,6 +580,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: stepRow.modelData
                         color: stepRow.now ? C.Theme.text : stepRow.done ? C.Theme.textSoft : C.Theme.textDim
                         font.family: s.family
@@ -610,6 +615,7 @@ Item {
                 spacing: 10 * s.tu
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: s.action
                     color: "white"
                     font.family: s.family
@@ -650,6 +656,7 @@ Item {
         }
         Text {
             id: capText
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             anchors.verticalCenterOffset: -1 * s.tu
             color: "white"
@@ -685,6 +692,7 @@ Item {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: s.note
                     color: "#fde2a8"
                     font.family: s.family
@@ -722,6 +730,7 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         leftPadding: 4 * s.tu
+                        textFormat: Text.PlainText
                         text: hintRow.modelData.label
                         color: C.Theme.textSoft
                         font.family: s.family

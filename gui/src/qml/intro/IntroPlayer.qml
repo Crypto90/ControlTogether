@@ -357,6 +357,7 @@ FocusScope {
         Text {
             x: 0
             y: 0
+            textFormat: Text.PlainText
             text: film.chapters[hovered >= 0 ? hovered : player.chapter].title
             readonly property int hovered: {
                 for (let i = 0; i < segments.count; ++i) {

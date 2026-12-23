@@ -55,6 +55,28 @@ std::string FriendUnreachedMessage(const std::string &link);
  */
 std::string GuestUnreachedText(uint16_t port, bool own_router);
 
+/** The project's relay turned a session away, which goes on without it (HostReach::relay_fallback). */
+struct RelayGone
+{
+	/** "this device" instead of "this computer" (phones, tablets, TVs). */
+	bool device = false;
+	/** HostReach::relay_refusal and relay_error. */
+	uint8_t refusal = 0;
+	std::string error;
+	/** HostReach::needs_new_key: there is a new invite, and what the app closed before it made it. */
+	bool new_invite = false;
+	bool queue_ended = false;
+	bool made_private = false;
+	/** The host has a room link: it leads nowhere while this session lasts. */
+	bool link_off = false;
+};
+
+/** For the host, in two or three sentences: what happened, who needs the new invite, and that whoever joins from now on learns the host's address. */
+std::string RelayGoneText(const RelayGone &gone);
+
+/** For the host of a public room, once (ListedRoom::TellTaken()): why it is off the list, and what brings it back. */
+std::string RoomTakenText();
+
 } // namespace coplay
 
 #endif // COPLAY_REACHHELP_H

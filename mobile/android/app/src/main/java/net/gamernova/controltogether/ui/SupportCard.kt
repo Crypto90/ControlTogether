@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -128,8 +126,7 @@ fun SupportCard(
 /** One of them: a picture (or their first letter) in a ring of the card's colour. */
 @Composable
 private fun SupportFace(person: SupportPerson, modifier: Modifier = Modifier) {
-    val bytes = person.picture
-    val image = remember(bytes) { bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+    val image = rememberPicture(person.picture, 44.dp)
     Box(
         modifier.size(44.dp).clip(CircleShape).background(RING).padding(3.dp).clip(CircleShape).background(Ct.raised)
             .semantics { contentDescription = person.name },

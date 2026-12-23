@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -16,7 +17,19 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
+
+/**
+ * What the service asks Android to be, the best first (Android refuses some of it by throwing): `kinds`
+ * is what is shared, with the microphone's kind while the host talks. Without the microphone where
+ * Android 14 does not allow it (the app is behind another one, or may not record), and as a connected
+ * device alone where the screen's projection is over (another app's sound that was stopped). Before
+ * Android 11 there is no such kind, and a microphone needs none.
+ */
+internal fun sharingKinds(sdk: Int, kinds: Int, voice: Boolean): List<Int> {
+    if (sdk < 30) return listOf(kinds)
+    val microphone = if (voice) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+    return listOf(kinds, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE).flatMap { listOf(it or microphone, it) }.distinct()
+}
 
 /**
  * Keeps sharing going while the app is in the background (the game on this device, another app, the
@@ -40,6 +53,11 @@ class HostingService : Service() {
         /** This device's screen, once the service runs: the projection, or null when Android gave none. */
         @Volatile var onProjection: ((MediaProjection?) -> Unit)? = null
 
+        /** The host's voice chat is on (voice()); who is here, for the notification; the service while it runs. */
+        @Volatile private var voice = false
+        @Volatile private var people = 1
+        private var running: HostingService? = null
+
         /** Sharing one's console or game computer. */
         fun startConsole(context: Context) = start(context, Intent(context, HostingService::class.java))
 
@@ -58,7 +76,21 @@ class HostingService : Service() {
             }
         }
 
+        /**
+         * The host's voice chat goes on or off. Android 11 and newer leave an app behind another one its
+         * microphone only while a service like this one says that it uses it, and Android 14 lets it say so only
+         * while the app is in front and may record: so from the panel's switch, and once more each time the app
+         * comes to the front (MainActivity). The service itself goes on either way. On the main thread.
+         */
+        fun voice(on: Boolean) {
+            voice = on
+            if (Build.VERSION.SDK_INT < 30) return
+            running?.let { if (it.kinds != 0 && it.microphone != on) it.front(it.kinds) }
+        }
+
         fun stop(context: Context) {
+            voice = false
+            people = 1
             runCatching { context.stopService(Intent(context, HostingService::class.java)) }
         }
 
@@ -97,6 +129,7 @@ class HostingService : Service() {
 
         /** What the notification says now: who is here. */
         fun update(context: Context, people: Int) {
+            this.people = people
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             runCatching { nm.notify(ID, notification(context, people)) }
         }
@@ -133,6 +166,32 @@ class HostingService : Service() {
 
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
+    /** What Android took of what this service is (front()): the kinds without the microphone's, and whether that is with them. */
+    private var kinds = 0
+    private var microphone = false
+
+    override fun onCreate() {
+        super.onCreate()
+        running = this
+    }
+
+    /** Into the foreground as these kinds of service, or again as others; false if Android took none of it. */
+    private fun front(wanted: Int): Boolean {
+        val talking = voice && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        for (type in sharingKinds(Build.VERSION.SDK_INT, wanted, talking)) {
+            val taken = runCatching {
+                val n = notification(this, people)
+                if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, type) else startForeground(ID, n)
+            }.isSuccess
+            if (!taken) continue
+            val had = microphone
+            kinds = type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv()
+            microphone = type != kinds
+            if (microphone != had) AppLog.i(if (microphone) "Sharing: the microphone stays on behind another app" else "Sharing: without the microphone behind another app")
+            return true
+        }
+        return false
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -150,8 +209,7 @@ class HostingService : Service() {
             device -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         }
-        val started = runCatching { ServiceCompat.startForeground(this, ID, notification(this, 1), type) }.isSuccess
-        if (!started) {
+        if (!front(type)) {
             if (device) onProjection?.invoke(null)
             // The console's sharing goes on without the other app's sound
             if (!keep) stopSelf()
@@ -189,6 +247,7 @@ class HostingService : Service() {
     }
 
     override fun onDestroy() {
+        if (running === this) running = null
         runCatching { wake?.release() }
         runCatching { wifi?.release() }
         wake = null

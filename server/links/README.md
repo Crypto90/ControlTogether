@@ -7,8 +7,9 @@ the supporter hosts right now, whatever invite it has ([docs/supporters.md](../.
 apps ([below](#the-rooms-preview)).
 
 While a supporter with a room link hosts, their app sends the session's invite
-here: when the session starts, when it gets a new invite, and every five minutes
-(`PSRPT_LINKS_REFRESH_MS`); when it ends, the app takes it back. Whoever opens
+here: when the session starts (with a relay, once it is connected), when it gets a
+new invite, and every five minutes (`PSRPT_LINKS_REFRESH_MS`); when it ends, or the
+project's relay turns it away, the app takes it back. Whoever opens
 the link, on the page for web browsers or by pasting it into the app's Join,
 gets that invite from here and joins as with the invite itself. While nobody
 hosts on it, the link says so.

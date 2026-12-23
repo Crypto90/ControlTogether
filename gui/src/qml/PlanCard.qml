@@ -312,6 +312,7 @@ Item {
                                         color: choice.chosen ? "#ffffff" : C.Theme.textSoft
                                         font.pixelSize: 12
                                         font.weight: choice.chosen ? Font.ExtraBold : Font.DemiBold
+                                        textFormat: Text.PlainText
                                         text: choice.modelData.label
                                     }
                                 }

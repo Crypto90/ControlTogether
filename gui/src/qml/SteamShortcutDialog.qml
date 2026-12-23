@@ -113,6 +113,7 @@ DialogView {
                                 rightMargin: 12
                             }
                             elide: Text.ElideMiddle
+                            textFormat: Text.PlainText
                             text: dialog.steamBasePath ? dialog.steamBasePath : qsTr("Found by itself")
                             color: dialog.steamBasePath ? C.Theme.text : C.Theme.textSoft
                             font.pixelSize: 14

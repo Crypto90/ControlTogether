@@ -160,9 +160,11 @@ sudo -u psrpt-relay controltogether-relay key revoke 3f9a0c51e2b7d406 --data /va
 - **Plain keys** of the relay's own (`key add LABEL`, kept as hashes in `keys.txt`;
   see [relay.md](relay.md)) work next to the supporter keys: for testing, or for a
   friend of the project. On its first start the relay makes one called `first`.
-- **What the app says:** a key that is not valid or has run out, and the session goes
-  on without the relay: the friends join the supporter's computer directly, as
-  without one. Nothing breaks, it is only slower for a small upload.
+- **What the app says:** that the key is not valid or has run out, and that the session
+  goes on without the relay: friends join the supporter's computer directly. Where
+  strangers have the invite (viewer queue, public room, room link), the app closes those
+  first and makes a new invite, which the supporter has to send to friends again
+  ([relay.md](relay.md#good-to-know)).
 
 ## A share per key and month
 
@@ -171,8 +173,10 @@ sudo -u psrpt-relay controltogether-relay key revoke 3f9a0c51e2b7d406 --data /va
 calendar month (UTC), it gets no relay until the 1st of the next month. A session
 that crosses the share ends there; its host is told and goes on without the relay,
 exactly as with a withdrawn key, and a new session with the key is turned away. The
-app says: *The project's relay: this key used its share for this month. Your friends
-join your computer directly until the 1st.* Development builds from before the share
+app says: *Your key used its share of the project's relay for this month. Friends join
+this computer directly until the 1st and so learn its internet address; your invites and
+room work as before.* Or, where strangers have the invite, what it closed first
+([relay.md](relay.md#good-to-know)). Development builds from before the share
 hear that the key has run out, and go on without the relay as well.
 
 The count is kept in `usage.txt` (written every minute and when the relay stops), so

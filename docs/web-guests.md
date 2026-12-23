@@ -216,10 +216,11 @@ and a web page may talk to it as long as it answers with
   third-party scripts, fonts or pictures. A content security policy only
   allows its own files and the request to the meeting point. The microphone is
   only asked for when the guest switches on "Take part in the voice chat"
-  (Voice & webcam) or joins the voice chat in the stream menu.
+  (Voice & webcam) or joins the voice chat in the stream menu. Switched off or left
+  while the browser still asks, a microphone or webcam is let go again as soon as it opens.
 - **The host stays in control.** Browser guests can be muted, set to watching
   and removed like everybody else, "Make a new invite" locks all old links
-  out, and **Browsers allowed** on the Host page switches
+  out (the page of who is in gets the new key and comes back with it), and **Browsers allowed** on the Host page switches
   the whole thing off.
 
 The page is as trustworthy as where it is served from: whoever can change the
@@ -286,7 +287,9 @@ nothing to install.
 | `pad/` | the controller pictures of the display |
 
 It is published to GitHub Pages by `.github/workflows/pages.yml` whenever
-`web/` changes on `main`.
+`web/` changes on `main`, once its tests pass (one of them looks that every page's scripts
+parse and find what they import, `test/web/modules.test.mjs`) and its start page shows in the
+runner's own Chrome (`test/web/startpage.mjs`).
 
 **Versions.** The page speaks one version of the protocol, the newest. A host
 with an older app is told to update; a page left open across an update of the

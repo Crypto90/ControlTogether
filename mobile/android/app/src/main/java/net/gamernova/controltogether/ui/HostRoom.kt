@@ -113,7 +113,7 @@ fun ColumnScope.HostRoomPanel(
     when (room.relay) {
         1 -> Note("Connecting to the relay…")
         2 -> Note("Friends join through the relay.")
-        3 -> Note(if (room.relayFallback) "The relay did not take your key: friends join this device directly." else "The relay: ${room.relayError}")
+        3 -> Note(if (room.relayFallback) "The relay is not used: friends join this device directly and learn its internet address." else "The relay: ${room.relayError}")
     }
     internetText(room)?.let { Note(it) }
     upnpText(room)?.let { Note(it) }
@@ -318,7 +318,7 @@ private fun NewInviteButton(host: HostShare) {
     Box {
         SquareButton("refresh", "New invite", size = 34.dp) { open = true }
         SmMenu(open, { open = false }) {
-            Text("The invites and links you handed out stop working. Who is in stays; whose connection breaks needs the new one to come back.",
+            Text("The invites and links you handed out stop working. Who is in stays and gets the new one by itself: remove first whom you do not want back. With an older app they need it from you once their connection breaks.",
                 color = Ct.textSoft, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp).widthIn(max = 320.dp))
             SmEntry("Make a new invite", icon = "refresh") { host.newInvite(); open = false }
             Text("Or start over for the next group: everybody leaves, the chat starts empty, the game goes on.",
@@ -362,8 +362,11 @@ private fun PlayerEntries(
     val muted = p.slot in mutedHere
     val name = p.name.ifBlank { "Player ${p.slot + 1}" }
     Text(name, color = Ct.text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+    // Who only watches has no use for them
     if (host.setup.gameComputer && room.keyMouseNewcomers)
-        SmEntry(if (allowed) "No mouse and keyboard" else "Allow mouse and keyboard", icon = "keyboard") { close(); host.keyMouse(p.slot, !allowed) }
+        SmEntry(if (allowed) "No mouse and keyboard" else "Allow mouse and keyboard", icon = "keyboard", enabled = p.canControl && room.mode != "host") {
+            close(); host.keyMouse(p.slot, !allowed)
+        }
     // Remote desktop: in a private room only, as the desktop's
     if (host.setup.gameComputer && !host.setup.listed)
         SmEntry(if (control) "Take back the game computer" else "Let them control the game computer", icon = "remote-desktop") {

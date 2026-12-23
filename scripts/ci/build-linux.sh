@@ -95,6 +95,10 @@ tail -1 "$TEST_LOG"
 echo "== Local automation tests"
 build_appimage/gui/automation-test
 build_appimage/gui/globalhotkey-test
+echo "== The OBS overlay's server"
+build_appimage/gui/overlayserver-test
+echo "== The players as a stream may show them"
+build_appimage/gui/streampeople-test
 echo "== Look pack tests"
 build_appimage/gui/scenepacks-test
 echo "== What a game computer keeps"
@@ -119,6 +123,8 @@ echo "== Opening the ports on the router (the parts without a router)"
 build_appimage/gui/coplayupnp-test
 echo "== Room codes"
 build_appimage/gui/roomcode-test
+echo "== Pictures from other people"
+QT_QPA_PLATFORM=offscreen build_appimage/gui/safeimage-test
 echo "== The room's music player"
 QT_QPA_PLATFORM=offscreen build_appimage/gui/musicfiles-test
 echo "== The controller press sounds"
@@ -141,6 +147,10 @@ for t in livepreview-test websources-test streamchat-test companionhost-test; do
 done
 echo "== The upright picture of a live stream (skipped without a graphics card, as in a container)"
 build_appimage/gui/uprightpicture-test
+
+echo "== Checking the QML: names and titles of others are never read as markup"
+scripts/qmlcheck/plaintext.py --test
+scripts/qmlcheck/plaintext.py
 
 echo "== Checking the QML with Qt ${QT_VERSION:-} (docs/releasing.md, \"Checking the QML\")"
 # The Windows build uses this Qt too, and neither build starts the app's window: QML that only a

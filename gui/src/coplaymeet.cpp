@@ -49,7 +49,7 @@ static std::vector<coplay::StunServer> StunServers(const QString &stun_setting)
 	return {};
 }
 
-coplay::MeetConfig CoPlayMeet::ForHost(const QString &meet_setting, const QString &stun_setting)
+coplay::MeetConfig CoPlayMeet::ForHost(const QString &meet_setting, const QString &stun_setting, const QString &host_key)
 {
 	coplay::MeetConfig config;
 	config.url = coplay::MeetUrlFromText(meet_setting.toStdString(), DefaultUrl());
@@ -57,6 +57,8 @@ coplay::MeetConfig CoPlayMeet::ForHost(const QString &meet_setting, const QStrin
 		return config;
 	config.post = &CoPlayMeet::Post;
 	config.stun_servers = StunServers(stun_setting);
+	if(!host_key.isEmpty())
+		coplay::SecretFromString(host_key.toStdString(), config.host_key);
 	return config;
 }
 

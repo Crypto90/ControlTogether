@@ -3,14 +3,21 @@
 #include <coplay/gamecomputer.h>
 #include <settings.h>
 #include <SDL.h>
+#include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
+#include <QStandardPaths>
 #include <QUrl>
 #include <QKeySequence>
 #include <QCoreApplication>
 
+#include <filesystem>
+
 #include <chiaki/config.h>
 
+#include <coplay/invite.h>
 #include <coplay/relay.h>
 
 #ifndef PSRPT_RELAY_ADDRESS
@@ -21,6 +28,7 @@
 #endif
 
 #define SETTINGS_VERSION 2
+#define PLACEBO_SETTINGS_VERSION 0
 static const int PORT_GUESS_COUNT_DEFAULT = 75;
 static const int PORT_GUESS_SOCKS_DEFAULT = 250;
 
@@ -139,7 +147,7 @@ static void InitializePlaceboSettings(QSettings *settings)
 	if(settings->contains("placebo_settings/version"))
 		return;
 	settings->beginGroup("placebo_settings");
-	settings->setValue("version", "0");
+	settings->setValue("version", QString::number(PLACEBO_SETTINGS_VERSION));
 	settings->setValue("upscaler", "ewa_lanczos");
 	settings->setValue("deinterlace", "no");
 	settings->setValue("deinterlace_preset", "default");
@@ -312,6 +320,45 @@ static bool StaysHere(const QString &key)
 	return key.startsWith(QLatin1String("companion/"));
 }
 
+/** What no file brings or takes away: StaysHere()'s, and in the default set's store which sets there are and the one in use. */
+static bool NotFromFile(const QString &key)
+{
+	return StaysHere(key) || key.startsWith(QLatin1String("profiles/")) || key == QLatin1String("settings/current_profile");
+}
+
+static QString ProfileStoreName(const QString &profile)
+{
+	return profile.isEmpty() ? QCoreApplication::applicationName()
+		: QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile);
+}
+
+/** Everything in a store, in memory: whatever is written or cleared next may be this very store. */
+static QVariantMap AllOf(const QSettings &store)
+{
+	QVariantMap all;
+	for(const QString &key : store.allKeys())
+		all.insert(key, store.value(key));
+	return all;
+}
+
+/**
+ * Makes a store hold these values and nothing else; false if they could not be written out. It is not
+ * cleared for that: should the app end halfway, what was in it is still there.
+ */
+static bool WriteAll(QSettings &store, const QVariantMap &all)
+{
+	// What goes is taken out first: Windows does not tell names apart by upper and lower case
+	for(const QString &key : store.allKeys())
+	{
+		if(!all.contains(key))
+			store.remove(key);
+	}
+	for(auto i = all.cbegin(); i != all.cend(); ++i)
+		store.setValue(i.key(), i.value());
+	store.sync();
+	return store.status() == QSettings::NoError;
+}
+
 void Settings::ExportSettings(QString filepath)
 {
 	// append ini if not already added
@@ -372,67 +419,191 @@ QMap<QString, QString> Settings::GetPlaceboValues()
 	return placeboMap;
 }
 
-void Settings::ImportSettings(QString filepath)
+/** What is in a set's store, or in a settings file. */
+static QVariantMap Summary(QSettings &store)
 {
-	QSettings settings_backup(filepath, QSettings::IniFormat);
-	LoadRegisteredHosts(&settings_backup);
-	LoadHiddenHosts(&settings_backup);
-	LoadManualHosts(&settings_backup);
-	LoadControllerMappings(&settings_backup);
-	QString profile = settings_backup.value("settings/this_profile").toString();
-	if(profile.isEmpty())
-	{
-		QVariantMap own;
-		for(const QString &key : settings.allKeys())
-		{
-			if(StaysHere(key))
-				own.insert(key, settings.value(key));
-		}
-		settings.clear();
-		for(auto i = own.cbegin(); i != own.cend(); ++i)
-			settings.setValue(i.key(), i.value());
-		SaveRegisteredHosts();
-		SaveHiddenHosts();
-		SaveManualHosts();
-		SaveControllerMappings();
-		QStringList keys = settings_backup.allKeys();
-		for( QStringList::iterator i = keys.begin(); i != keys.end(); i++ )
-		{
-			if(!StaysHere(*i))
-				settings.setValue( *i, settings_backup.value( *i ) );
-		}
-		MigrateLegacyFrameMixerSetting(&settings, &placebo_settings, nullptr, true);
-		SetCurrentProfile(std::move(profile));
-	}
-	else
-	{
-		QSettings profile_settings(QCoreApplication::organizationName(), QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile));
-		profile_settings.clear();
-		SaveRegisteredHosts(&profile_settings);
-		SaveHiddenHosts(&profile_settings);
-		SaveManualHosts(&profile_settings);
-		SaveControllerMappings(&profile_settings);
-		QStringList keys = settings_backup.allKeys();
-		for( QStringList::iterator i = keys.begin(); i != keys.end(); i++ )
-		{
-			if(!StaysHere(*i))
-				profile_settings.setValue( *i, settings_backup.value( *i ) );
-		}
-		MigrateLegacyFrameMixerSetting(&profile_settings, &placebo_settings, nullptr, true);
-		SetCurrentProfile(std::move(profile));
-	}
+	QVariantMap out;
+	out["consoles"] = store.beginReadArray("registered_hosts");
+	store.endArray();
+	out["psn"] = !store.value("settings/psn_refresh_token").toString().isEmpty()
+		&& !store.value("settings/psn_account_id").toString().isEmpty();
+	out["streamerMode"] = store.value("settings/streamer_mode", false).toBool();
+	return out;
 }
 
-void Settings::ImportPlaceboSettings(QString filepath)
+/**
+ * Why a file is refused; empty if it can be opened. `foreign`: what to say of a file that is no such file, empty
+ * for one that is; `complete`: it has what every such file has near its end; `newer`: its version is not known here.
+ */
+static QString FileProblem(const QString &filepath, const QSettings &parsed, const QString &foreign, bool complete, bool newer)
 {
-	QSettings settings_backup(filepath, QSettings::IniFormat);
-	placebo_settings.clear();
-	QStringList keys = settings_backup.allKeys();
-	for( QStringList::iterator i = keys.begin(); i != keys.end(); i++ )
+	QFile file(filepath);
+	if(!file.open(QIODevice::ReadOnly) || parsed.status() == QSettings::AccessError)
+		return Settings::tr("The file cannot be read.");
+	if(!foreign.isEmpty())
+		return foreign;
+	// QSettings ends every line it writes: without that at its end, the file has lost some of it
+	char last = 0;
+	if(!complete || parsed.status() != QSettings::NoError || !file.seek(file.size() - 1) || !file.getChar(&last) || last != '\n')
+		return Settings::tr("The file is damaged or not complete. Save it again on the computer it comes from.");
+	return newer ? Settings::tr("The file is from a newer ControlTogether. Update the app here first.") : QString();
+}
+
+Settings::ImportCheck Settings::CheckSettingsFile(const QString &filepath) const
+{
+	ImportCheck check;
+	QSettings file(filepath, QSettings::IniFormat);
+	// Every file the app saved has these: its version, both lists (also empty ones), and near its end one of the
+	// last two (the set's name since there are sets)
+	const int version = file.value("version").toInt();
+	const bool ours = version >= 1 && (file.contains("registered_hosts/size") || file.contains("controller_mappings/size"));
+	const bool complete = file.contains("settings/this_profile") || file.contains("settings/hw_decoder");
+	check.problem = FileProblem(filepath, file, ours ? QString() : tr("This is not a settings file of ControlTogether."),
+		complete, version > SETTINGS_VERSION);
+	if(!check.problem.isEmpty())
+		return check;
+	check.set = file.value("settings/this_profile").toString();
+	// A set of the same name in other letters is the same store on Windows and on a Mac (OneStore())
+	for(const QString &p : profiles)
 	{
-		placebo_settings.setValue( *i, settings_backup.value( *i ) );
+		if(!profiles.contains(check.set) && p.compare(check.set, Qt::CaseInsensitive) == 0)
+			check.set = p;
 	}
+	check.known = check.set.isEmpty() || profiles.contains(check.set);
+	check.summary = Summary(file);
+	return check;
+}
+
+/**
+ * Writes what is about to be replaced into a file beside the settings, which the same button opens again;
+ * its path, or empty if it could not be written.
+ */
+static QString KeepBefore(const QString &name, const QVariantMap &all)
+{
+	// Windows has the settings in its registry, a Mac among every app's preferences: the app's own folder there
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+	const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+#else
+	const QString folder = QFileInfo(QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName()).fileName()).absolutePath();
+#endif
+	QString stem = QStringLiteral("ControlTogether-%1-before-%2").arg(name, QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd-HHmmss")));
+	static const QRegularExpression no_names(QStringLiteral("[/\\\\:*?\"<>|]"));
+	stem.replace(no_names, QStringLiteral("_"));
+	QString path = QDir(folder).filePath(stem + ".ini");
+	for(int n = 2; QFile::exists(path); n++)
+		path = QDir(folder).filePath(QStringLiteral("%1-%2.ini").arg(stem).arg(n));
+	// The consoles' keys and the PSN login are in it: for this user's eyes only
+	QFile file(path);
+	if(!QDir().mkpath(folder) || !file.open(QIODevice::WriteOnly))
+		return QString();
+	file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+	file.close();
+	QSettings kept(path, QSettings::IniFormat);
+	if(WriteAll(kept, all))
+		return path;
+	QFile::remove(path);
+	return QString();
+}
+
+/** Puts what a file holds in the place of what a store holds. */
+static bool ReplaceAll(QSettings &store, const QVariantMap &before, const QVariantMap &now, QString *problem)
+{
+	if(WriteAll(store, now))
+		return true;
+	WriteAll(store, before);
+	*problem = Settings::tr("The settings could not be written. Nothing was changed.");
+	return false;
+}
+
+bool Settings::ImportSettings(const QString &filepath, QString *problem, QString *kept)
+{
+	const ImportCheck check = CheckSettingsFile(filepath);
+	*problem = check.problem;
+	if(!check.problem.isEmpty())
+		return false;
+
+	QVariantMap now;
+	const QVariantMap from_file = AllOf(QSettings(filepath, QSettings::IniFormat));
+	for(auto i = from_file.cbegin(); i != from_file.cend(); ++i)
+	{
+		if(!NotFromFile(i.key()))
+			now.insert(i.key(), i.value());
+	}
+
+	// The set the file is of, which need not be the one in use
+	settings.sync();
+	default_settings.sync();
+	QSettings store(QCoreApplication::organizationName(), ProfileStoreName(check.set));
+	store.setFallbacksEnabled(false);
+	const QVariantMap before = AllOf(store);
+	QVariantMap keep;
+	for(auto i = before.cbegin(); i != before.cend(); ++i)
+	{
+		if(NotFromFile(i.key()))
+			now.insert(i.key(), i.value());
+		else
+			keep.insert(i.key(), i.value());
+	}
+	if(check.known)
+	{
+		// What CheckSettingsFile() looks for, also where a set never had a console
+		for(const char *list : { "registered_hosts/size", "hidden_hosts/size", "manual_hosts/size", "controller_mappings/size" })
+		{
+			if(!keep.contains(list))
+				keep.insert(list, 0);
+		}
+		if(!keep.contains("version"))
+			keep.insert("version", SETTINGS_VERSION);
+		keep.insert("settings/this_profile", check.set);
+		*kept = KeepBefore(check.set.isEmpty() ? QStringLiteral("Default") : check.set, keep);
+		if(kept->isEmpty())
+		{
+			*problem = tr("The settings you have could not be kept in a file first. Nothing was changed.");
+			return false;
+		}
+	}
+	if(!ReplaceAll(store, before, now, problem))
+		return false;
+	if(check.set == GetCurrentProfile())
+	{
+		LoadRegisteredHosts();
+		LoadHiddenHosts();
+		LoadManualHosts();
+		LoadControllerMappings();
+	}
+	MigrateLegacyFrameMixerSetting(&store, &placebo_settings, nullptr, true);
+	SetCurrentProfile(check.set);
+	return true;
+}
+
+QString Settings::PlaceboFileProblem(const QString &filepath) const
+{
+	const QSettings file(filepath, QSettings::IniFormat);
+	bool complete = false;
+	const int version = file.value("placebo_settings/version").toInt(&complete);
+	return FileProblem(filepath, file, file.childGroups().contains("placebo_settings") ? QString()
+		: tr("There are no renderer settings in this file."), complete, version > PLACEBO_SETTINGS_VERSION);
+}
+
+bool Settings::ImportPlaceboSettings(const QString &filepath, QString *problem, QString *kept)
+{
+	*problem = PlaceboFileProblem(filepath);
+	if(!problem->isEmpty())
+		return false;
+	placebo_settings.sync();
+	QSettings store(QCoreApplication::organizationName(), QStringLiteral("pl_render_params"));
+	store.setFallbacksEnabled(false);
+	const QVariantMap before = AllOf(store);
+	*kept = KeepBefore(QStringLiteral("renderer"), before);
+	if(kept->isEmpty())
+	{
+		*problem = tr("The settings you have could not be kept in a file first. Nothing was changed.");
+		return false;
+	}
+	if(!ReplaceAll(store, before, AllOf(QSettings(filepath, QSettings::IniFormat)), problem))
+		return false;
 	MigrateLegacyFrameMixerSetting(&settings, &placebo_settings, nullptr, true);
+	return true;
 }
 
 uint32_t Settings::GetLogLevelMask()
@@ -2207,10 +2378,17 @@ void Settings::DeleteProfile(QString profile)
 	LoadControllerMappings();
 }
 
-static QString ProfileStoreName(const QString &profile)
+/** Whether two stores of different names are one and the same, both written out. */
+static bool OneStore(const QSettings &a, const QSettings &b)
 {
-	return profile.isEmpty() ? QCoreApplication::applicationName()
-		: QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile);
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+	// The registry and a Mac's disk (as it comes) take names for the same that differ in upper and lower case alone
+	return a.applicationName().normalized(QString::NormalizationForm_C)
+		.compare(b.applicationName().normalized(QString::NormalizationForm_C), Qt::CaseInsensitive) == 0;
+#else
+	std::error_code none;
+	return std::filesystem::equivalent(a.fileName().toStdString(), b.fileName().toStdString(), none);
+#endif
 }
 
 bool Settings::RenameProfile(const QString &from, const QString &to)
@@ -2230,25 +2408,22 @@ bool Settings::RenameProfile(const QString &from, const QString &to)
 		settings.sync();
 	QSettings old_store(QCoreApplication::organizationName(), ProfileStoreName(from));
 	QSettings new_store(QCoreApplication::organizationName(), ProfileStoreName(to));
-	new_store.clear();
-	const QStringList keys = old_store.allKeys();
-	for(const QString &key : keys)
-		new_store.setValue(key, old_store.value(key));
-	new_store.sync();
-	if(new_store.status() != QSettings::NoError)
+	old_store.setFallbacksEnabled(false);
+	new_store.setFallbacksEnabled(false);
+	const bool written = WriteAll(new_store, AllOf(old_store));
+	// "living room" and "Living Room" are one store on Windows and on most Macs: nothing to clear then
+	const bool one = OneStore(old_store, new_store);
+	if(!written)
 	{
-		new_store.clear();
+		if(!one)
+			new_store.clear();
 		return false;
 	}
-	if(in_use)
+	if(!one)
 	{
-		settings.clear();
-		settings.sync();
-	}
-	else
-	{
-		old_store.clear();
-		old_store.sync();
+		QSettings &left = in_use ? settings : old_store;
+		left.clear();
+		left.sync();
 	}
 	profiles[profiles.indexOf(from)] = to;
 	SaveProfiles();
@@ -2264,18 +2439,12 @@ bool Settings::RenameProfile(const QString &from, const QString &to)
 
 QVariantMap Settings::ProfileSummary(const QString &profile)
 {
-	QVariantMap out;
 	if(!profile.isEmpty() && !profiles.contains(profile))
-		return out;
+		return QVariantMap();
 	QSettings store(QCoreApplication::organizationName(), ProfileStoreName(profile));
 	if(profile == GetCurrentProfile())
 		settings.sync();
-	out["consoles"] = store.beginReadArray("registered_hosts");
-	store.endArray();
-	out["psn"] = !store.value("settings/psn_refresh_token").toString().isEmpty()
-		&& !store.value("settings/psn_account_id").toString().isEmpty();
-	out["streamerMode"] = store.value("settings/streamer_mode", false).toBool();
-	return out;
+	return Summary(store);
 }
 
 void Settings::LoadRegisteredHosts(QSettings *qsettings)
@@ -2655,6 +2824,18 @@ uint32_t Settings::GetCoPlayRelayMaxKbps(const QString &link, bool project) cons
 	if(settings.value(key + QStringLiteral("_at")).toString() == at)
 		return settings.value(key).toUInt();
 	return project ? kProjectRelayKbps : 0;
+}
+
+QString Settings::GetCoPlayMeetKey()
+{
+	coplay::Secret key;
+	QString text = settings.value("coplay/meet_key").toString();
+	if(!coplay::SecretFromString(text.toStdString(), key))
+	{
+		text = QString::fromStdString(coplay::SecretToString(coplay::GenerateSecret()));
+		settings.setValue("coplay/meet_key", text);
+	}
+	return text;
 }
 
 void Settings::SetCoPlayRelayMaxKbps(const QString &link, bool project, uint32_t kbps)

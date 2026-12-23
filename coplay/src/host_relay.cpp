@@ -267,6 +267,7 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 		current.meet = meet_worker ? meet_worker->State() : MeetState::Off;
 		if(current.meet == MeetState::Failed)
 			current.meet_error = meet_worker->Error();
+		current.meet_taken = meet_worker && meet_worker->Taken();
 		current.public_address = RelayText(config.relay);
 		current.mapping = PortMapping::Stable;
 		current.relay = trunk.state;
@@ -282,6 +283,8 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 				else if(current.meet == MeetState::Failed)
 					d.logs.push_back("The meeting point cannot be asked (" + current.meet_error + "): friends need an invite with the relay's address");
 			}
+			if(current.meet_taken && !reach.meet_taken)
+				d.logs.push_back("Another host shares with this invite at the meeting point: friends do not find this one without a new invite");
 			if(current.relay_error != reach.relay_error && !current.relay_error.empty())
 				d.logs.push_back("The relay cannot be used: " + current.relay_error);
 			reach = current;
@@ -294,6 +297,8 @@ void Host::FallBackFromRelay(uint64_t now_ms, Deferred &d, const std::string &wh
 {
 	if(!relay_on)
 		return;
+	// First, for who looks without the lock: strangers who hold the key get nothing of this computer's
+	holds_back = stranger_keys.count(config.secret) > 0;
 	relay_on = false;
 	relay_fell_back = true;
 	trunk.state = RelayState::Failed;
@@ -309,6 +314,26 @@ void Host::FallBackFromRelay(uint64_t now_ms, Deferred &d, const std::string &wh
 	}
 	for(uint32_t conn_id : gone)
 		RemoveGuest(conn_id, d, "left (the relay is no longer used)");
+	// Viewers of a queue came through the relay or not at all
+	tickets.clear();
+	if(meet_on)
+	{
+		d.relay_answers_set = true; // the relay's answers to browsers are of no use now
+		d.relay_answers.clear();
+	}
+	if(holds_back)
+	{
+		d.logs.push_back("The relay cannot be used (" + why + "), and strangers hold this invite: nobody joins until there is a new one");
+		reach = BuildReach();
+		d.reach_changed = true;
+		return;
+	}
+	d.logs.push_back("The relay cannot be used (" + why + "): guests join this computer directly");
+	StartDirect(now_ms, d);
+}
+
+void Host::StartDirect(uint64_t now_ms, Deferred &d)
+{
 	// From now on as without a relay: this computer's addresses at the meeting point, its own
 	// gateway for browsers
 	if(meet_on)
@@ -318,11 +343,8 @@ void Host::FallBackFromRelay(uint64_t now_ms, Deferred &d, const std::string &wh
 		stun = StunProbe();
 		if(!config.meet.stun_servers.empty())
 			stun_resolver.Start(config.meet.stun_servers);
-		d.relay_answers_set = true; // the relay's answers to browsers are of no use now
-		d.relay_answers.clear();
 	}
 	web_on = web != nullptr;
-	d.logs.push_back("The relay cannot be used (" + why + "): guests join this computer directly");
 	reach = BuildReach();
 	d.reach_changed = true;
 }

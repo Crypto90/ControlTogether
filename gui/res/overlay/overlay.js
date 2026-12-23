@@ -566,7 +566,7 @@
       config[card.key + '_x'] = x;
       config[card.key + '_y'] = y;
       // The app keeps it in the selected preset and tells every open overlay page
-      fetch('/layout?' + card.key + '_x=' + x.toFixed(4) + '&' + card.key + '_y=' + y.toFixed(4), { cache: 'no-store' }).catch(function () {});
+      fetch('/layout?' + card.key + '_x=' + x.toFixed(4) + '&' + card.key + '_y=' + y.toFixed(4), { method: 'POST', cache: 'no-store' }).catch(function () {});
     };
     box.addEventListener('pointerup', drop);
     box.addEventListener('pointercancel', drop);

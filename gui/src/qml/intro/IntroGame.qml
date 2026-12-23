@@ -569,6 +569,7 @@ Item {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: String(game.ringsBefore + game.caught)
                 color: "white"
                 font.family: game.family
@@ -594,6 +595,7 @@ Item {
         Text {
             id: tagText
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: game.tag
             color: "white"
             font.family: game.family

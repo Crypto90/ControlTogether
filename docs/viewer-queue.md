@@ -23,6 +23,11 @@ or in the app, wait outside your room, and come in by themselves when it is thei
    the lists change it for that one (an amber dot says so); a change for everybody replaces them. The player menu
    has the webcam and the chat in every room too.
 
+The queue is switched on, and calls viewers, only while the relay is there. If the project's relay turns your
+session away while the queue is on, or after it was, the queue ends and the room gets a new invite before your app
+goes on without the relay, so that no viewer learns your address; a notice says so. Everybody who was in is out
+then: send your friends the new invite.
+
 Who is called and does not come in within a minute loses the turn (*Skip who isn't there*). *Newcomers may get in
 line* off stops new places; switching the queue off ends every turn. On phones and tablets the queue works the same;
 they read the chat while you are live from them (since 1.4.5).

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/blob.h>
+#include <coplay/imagecheck.h>
 
 #include <openssl/evp.h>
 
@@ -68,6 +69,8 @@ BlobRef BlobStore::Put(const std::vector<uint8_t> &data)
 	if(!ref.Valid())
 		return ref;
 	complete[ref.hash] = std::make_shared<const std::vector<uint8_t>>(data);
+	if(IsSaneImage(data.data(), data.size()))
+		pictures.insert(ref.hash);
 	downloads.erase(ref.hash);
 	return ref;
 }
@@ -81,12 +84,17 @@ BlobData BlobStore::Get(const BlobHash &hash) const
 bool BlobStore::Has(const BlobRef &ref) const
 {
 	auto it = complete.find(ref.hash);
-	return ref.Valid() && it != complete.end() && it->second->size() == ref.size;
+	return ref.Valid() && it != complete.end() && it->second && it->second->size() == ref.size;
+}
+
+bool BlobStore::HasPicture(const BlobRef &ref) const
+{
+	return Has(ref) && pictures.count(ref.hash);
 }
 
 void BlobStore::Want(const BlobRef &ref)
 {
-	if(!ref.Valid() || Has(ref) || downloads.count(ref.hash))
+	if(!ref.Valid() || complete.count(ref.hash) || downloads.count(ref.hash))
 		return;
 	if(complete.size() + downloads.size() >= kMaxEntries)
 		return; // nobody has that many players; do not let a peer fill our memory
@@ -99,10 +107,19 @@ void BlobStore::Want(const BlobRef &ref)
 	downloads[ref.hash] = std::move(d);
 }
 
+void BlobStore::WantPicture(const BlobRef &ref)
+{
+	Want(ref);
+	auto it = downloads.find(ref.hash);
+	if(it != downloads.end())
+		it->second.picture = true;
+}
+
 void BlobStore::Forget(const BlobHash &hash)
 {
 	downloads.erase(hash);
 	complete.erase(hash);
+	pictures.erase(hash);
 }
 
 bool BlobStore::OnChunk(const BlobChunkHeader &h, const uint8_t *data, size_t size)
@@ -126,7 +143,15 @@ bool BlobStore::OnChunk(const BlobChunkHeader &h, const uint8_t *data, size_t si
 	// All there. Is it what the reference promised?
 	BlobRef actual = MakeBlobRef(d.data);
 	bool ok = actual == d.ref;
-	if(ok)
+	const bool picture = ok && IsSaneImage(d.data.data(), d.data.size());
+	if(picture)
+		pictures.insert(d.ref.hash);
+	if(ok && d.picture && !picture)
+	{
+		complete[d.ref.hash] = nullptr;
+		ok = false;
+	}
+	else if(ok)
 		complete[d.ref.hash] = std::make_shared<const std::vector<uint8_t>>(std::move(d.data));
 	downloads.erase(it);
 	return ok;

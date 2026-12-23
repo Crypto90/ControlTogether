@@ -36,6 +36,8 @@ data class HostRoom(
     val relayFallback: Boolean = false,
     /** The meeting point, through which friends over the internet find this device: 0 off, 1 no answer yet, 2 it answers, 3 it cannot be reached. */
     val meet: Int = 0,
+    /** Another host holds this invite's room there, so friends do not find this one: a new invite helps. */
+    val meetTaken: Boolean = false,
     /** How often a friend found this session at the meeting point and could not get in through the two routers. */
     val unreached: Int = 0,
     /** This router gives every connection a new port (2), or no STUN server answers: some friends may not get in. */
@@ -74,6 +76,7 @@ data class HostRoom(
     val maySleep: Boolean = false,
     /** The console sleeps and the room stays. */
     val asleep: Boolean = false,
+    /** The room's switch for mouse and keyboard (a game computer): with it on, friends one by one (keyMouse). */
     val keyMouseNewcomers: Boolean = false,
     /** The invites one by one, as the desktop's invite card has them ("" where there is none). */
     val invites: Invites = Invites(),
@@ -393,7 +396,7 @@ class HostShare(
             val list = key.map { hash ->
                 if (hash.isEmpty()) null else runCatching {
                     val bytes = pics[hash] ?: return@runCatching null
-                    val b = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+                    val b = Pictures.decode(bytes, 64) ?: return@runCatching null
                     val side = minOf(b.width, b.height)
                     val square = android.graphics.Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
                     jpegWithin(android.graphics.Bitmap.createScaledBitmap(square, 64, 64, true), 64, 64, 8 * 1024)
@@ -647,7 +650,7 @@ class HostShare(
         keep.hostKeepRoomAsleep = on
         call { Native.hostMayWake(it, on) }
     }
-    /** Mouse and keyboard for a friend, and for everybody who comes (a game computer). */
+    /** Mouse and keyboard (a game computer): for one friend, and the room's switch for it at all; nobody has them by coming in. */
     fun keyMouse(slot: Int, on: Boolean) = call { Native.hostKeyMouse(it, slot, on) }
     fun keyMouseNewcomers(on: Boolean) {
         keep.hostKeyMouse = on
@@ -844,6 +847,8 @@ class HostShare(
         }
         val pe = o.optJSONArray("pending")
         val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name"), it.optBoolean("web")) }
+        // The project's relay is gone, and the room is private since: it does not go back on the list by itself
+        if (o.optBoolean("madePrivate") && setup.listed) setup = setup.copy(listed = false)
         val before = _room.value
         val invite = o.optString("invite").takeIf { it.isNotEmpty() }?.let { Rooms.shown(it) } ?: before.invite
         val extras = extrasOf(o)
@@ -852,7 +857,7 @@ class HostShare(
             invite = invite, web = o.optString("web"), code = o.optString("code"), codeProblem = o.optString("codeProblem"),
             listed = o.optBoolean("listed"), listProblem = o.optString("listProblem"),
             relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"),
-            meet = o.optInt("meet"), unreached = o.optInt("unreached"), mapping = o.optInt("mapping"), stunSilent = o.optBoolean("stunSilent"), hadFriend = o.optBoolean("hadFriend"),
+            meet = o.optInt("meet"), meetTaken = o.optBoolean("meetTaken"), unreached = o.optInt("unreached"), mapping = o.optInt("mapping"), stunSilent = o.optBoolean("stunSilent"), hadFriend = o.optBoolean("hadFriend"),
             helpSteps = helpSteps(o.optJSONArray("helpSteps")), helpMessage = o.optString("helpMessage"),
             previewMs = o.optInt("previewMs"),
             touching = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("desktop") }.map { it.optInt("slot") }.toSet(),

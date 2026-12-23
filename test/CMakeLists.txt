@@ -11,6 +11,7 @@ endif()
 set(CHIAKI_UNIT_SOURCES
 				main.c
 				http.c
+				discovery.c
 				rpcrypt.c
 				gkcrypt.c
 				takion.c
@@ -65,6 +66,17 @@ if(Qt6Core_FOUND)
 	target_link_libraries(autostart-unit Qt6::Core)
 	set_target_properties(autostart-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 	add_test(NAME autostart COMMAND autostart-unit)
+endif()
+
+# The setting sets (gui/src/settings.cpp): a set renamed keeps everything in it, also by upper and lower case alone
+find_package(Qt6 QUIET COMPONENTS Gui)
+if(TARGET coplay AND TARGET SDL2::SDL2 AND Qt6Gui_FOUND)
+	add_executable(settings-unit settings.cpp "${CMAKE_SOURCE_DIR}/gui/src/settings.cpp" "${CMAKE_SOURCE_DIR}/gui/include/settings.h"
+		"${CMAKE_SOURCE_DIR}/gui/src/host.cpp")
+	target_include_directories(settings-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
+	target_link_libraries(settings-unit coplay chiaki-lib SDL2::SDL2 Qt6::Core Qt6::Gui)
+	set_target_properties(settings-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
+	add_test(NAME settings COMMAND settings-unit)
 endif()
 
 # Controller skins: a file read and checked, and its pictures, the same as the page's (gui/src/skins.cpp,

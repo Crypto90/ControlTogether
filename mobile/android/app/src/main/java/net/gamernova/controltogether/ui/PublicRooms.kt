@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,6 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import net.gamernova.controltogether.Options
+import net.gamernova.controltogether.Pictures
 import net.gamernova.controltogether.PublicRoom
 import net.gamernova.controltogether.Recent
 import net.gamernova.controltogether.Rooms
@@ -76,7 +76,7 @@ private object RoomImages {
     suspend fun load(url: String): ImageBitmap? {
         cache.get(url)?.let { return it }
         val image = withContext(Dispatchers.IO) {
-            Rooms.picture(url)?.let { b -> runCatching { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull() }
+            Pictures.decode(Rooms.picture(url), 640)?.asImageBitmap()
         } ?: return null
         cache.put(url, image)
         return image

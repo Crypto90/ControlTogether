@@ -16,8 +16,9 @@ port (or use a mesh VPN) as before.
   send to each other at the same time. Routers let the answer to something they
   have just seen going out come back in, so the two streams meet: *UDP hole
   punching*.
-- The meeting point stores a few hundred bytes per session for half a minute.
-  It cannot read the notes and never sees a session key.
+- The meeting point stores a few hundred bytes per session for half a minute, and
+  for up to ten minutes which host the room is for. It cannot read the notes and never
+  sees a session key.
 - Since 0.7.0 the app also asks the host's router to forward the sharing port and
   the port for browsers while it shares (UPnP, see "The router opens the ports"
   below). Where the router does, every row of the table below becomes the first one.
@@ -83,10 +84,12 @@ One HTTPS endpoint, `POST` with form fields, plain-text answer:
     id     16 hex digits, random per session, tells the notes in a room apart
     role   h or g
     note   the sealed note, base64url; empty removes it
+    token  a host's: 32 hex digits only this host has, another one for each room
 
     psrpt-meet 1
     poll 3000
     note <sealed note of somebody with the other role>
+    taken 1      to a host: another one holds the room
     ...
 
 A host gets the guests' notes, a guest gets the host's. Notes expire after 30
@@ -113,10 +116,21 @@ the players are, which game, the session key, the addresses inside the notes.
 What it cannot do: join a session, or make a host send packets anywhere, because
 it cannot write a valid note.
 
-Everybody who holds the invite can read the notes of that room, and so sees the
-addresses of the others who are connecting at that moment. The host sees every
-guest's address anyway; a guest with a modified app could see another guest's.
-"New invite" makes a new key and with it a new room.
+Everybody who holds the invite can open the notes of that room. So a host also
+shows a token: while its note is there, and for up to ten minutes after its last one,
+no other host gets into the room, and only that host is given the guests' notes, which
+hold their addresses. A host of an older app shows none and is not pushed out; only
+hosts from 1.4.6 have the room to themselves. What a guest reads, the host's note,
+everybody with the invite can read: in a public room without a relay the host's
+address is known to who reads the list.
+A guest still cannot tell the host from somebody else with the invite who was at the
+meeting point first; for that the invite will have to carry a key of the host's.
+"New invite" makes a new key and with it a new room. Guests who are in
+get that key over their own encrypted connection (`NewKey`, 0x3d), so that they find
+the host again. It comes from whoever hosts the session they are in, and their app
+keeps it in place of the one they joined with, also for Join again and in Recent
+sessions. A friend whose kept invite leads nowhere any more, or to somebody else,
+needs the host's again.
 
 ### 4. Punching
 
@@ -204,6 +218,12 @@ In the stream menu, while sharing, one of:
   the internet. Over IPv6 it may still work; otherwise forward UDP port 9410."
 - "The meeting point cannot be reached: friends over the internet need UDP port
   9410 forwarded to this computer."
+- "Another session already uses this invite, so friends over the internet do not
+  find yours. Press New invite and send that one." (`taken`, above).
+  A public room stands on the list of rooms only while the meeting point holds its
+  invite's room for its host, also after a new invite. When another host has it, the
+  room leaves the list, a notice says what helps, and it comes back once it is its
+  host's again. A meeting point that does not answer for a while changes nothing.
 
 followed by what the router said when it was asked to open the ports:
 
@@ -244,9 +264,10 @@ changed it", since its link does not carry it.
 
 - One request every 3 seconds per sharing host, a handful per join. Requests are
   about 400 bytes, answers smaller.
-- After any failure the app waits (15 s, doubling up to 5 minutes), so a server
+- After any failure a sharing host waits (3 s, doubling up to 5 minutes), so a server
   that is down or an endpoint that does not exist never sees more than a few
-  requests per minute from one app.
+  requests per minute from one app. The first retries come before the host's note
+  runs out: a short failure costs it neither the note nor the room.
 - Recent sessions are asked about every 15 seconds while the Join page is
   open, one request for each (at most eight).
 - Nothing is sent when Play Together is not in use.

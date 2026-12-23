@@ -294,6 +294,7 @@ Window {
                 RowLayout {
                     Layout.fillWidth: true
                     Text {
+                        textFormat: Text.PlainText
                         text: win.time(bar.shownAt)
                         font.pixelSize: 11
                         font.features: { "tnum": 1 }
@@ -301,6 +302,7 @@ Window {
                     }
                     Item { Layout.fillWidth: true }
                     Text {
+                        textFormat: Text.PlainText
                         text: win.time(win.duration)
                         font.pixelSize: 11
                         font.features: { "tnum": 1 }
@@ -434,6 +436,7 @@ Window {
                         color: C.Theme.headingSoft
                     }
                     Text {
+                        textFormat: Text.PlainText
                         text: win.listLine()
                         font.pixelSize: 12
                         color: C.Theme.textDim
@@ -520,6 +523,7 @@ Window {
                             Text {
                                 anchors.centerIn: parent
                                 visible: !row.isCurrent && !rowArea.containsMouse
+                                textFormat: Text.PlainText
                                 text: row.index + 1
                                 font.pixelSize: 12
                                 font.features: { "tnum": 1 }
@@ -578,6 +582,7 @@ Window {
 
                         Text {
                             visible: (row.modelData.durationMs || 0) > 0 && !rowArea.containsMouse
+                            textFormat: Text.PlainText
                             text: win.time(row.modelData.durationMs || 0)
                             font.pixelSize: 12
                             font.features: { "tnum": 1 }

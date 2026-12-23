@@ -327,6 +327,8 @@ class FriendsClient : public QObject
 		// ---- state, kept in one sealed file
 		void Load();
 		void Save();
+		/** Moves a file that could not be read out of the way before a new one is written; false (and `problem` says so) if it cannot be. */
+		bool PutAside();
 		/** Tells the own other devices about a changed friend, the friends key or the link key. */
 		void SyncOwn(const QString &friend_fp = QString(), bool fk = false, bool lk = false);
 		/** The own friends key, for one friend. */
@@ -473,6 +475,8 @@ class FriendsClient : public QObject
 		int sender_keys_taken = 0;
 		/** Counts up with every switch on or off: a late clean-up never touches a newer identity. */
 		int generation = 0;
+		/** Switched off, and the server is still being told: what is here goes once it knows. */
+		bool switching_off = false;
 		bool link_previews = true;
 		int pending_calls = 0;
 		/** Seconds this computer's clock is behind the server's, once the server said so. */

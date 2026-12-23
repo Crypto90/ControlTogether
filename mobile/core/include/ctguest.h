@@ -65,6 +65,11 @@ void ct_session_set_rejoin(ct_session *session, int on);
 /* Whether it is joining again right now. */
 int ct_session_rejoining(ct_session *session);
 /*
+ * The host made a new invite while we are in and handed it to us (not to a guest of its viewer queue):
+ * the console callback hears {"event":"invite","invite":"controltogether://…"}. The one we joined with
+ * leads in no more: joining again by itself uses the new one, and the app keeps it in its place.
+ */
+/*
  * ct_session_free() puts the host's console to rest as it says goodbye (1), where the host lets us:
  * "maySleep" of our player in the state, from 0.8.1 the last one out. Else it only leaves.
  */

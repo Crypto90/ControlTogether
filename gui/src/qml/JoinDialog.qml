@@ -478,6 +478,7 @@ FocusScope {
 
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: choice.text
                 elide: Text.ElideRight
                 font: choice.font
@@ -508,6 +509,7 @@ FocusScope {
             leftPadding: check.indicator.width + check.spacing
             verticalAlignment: Text.AlignVCenter
             wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
             text: check.text
             font: check.font
             color: "#e7e4fa"
@@ -592,6 +594,7 @@ FocusScope {
                 Text {
                     Layout.fillWidth: dialog.narrowHeader
                     Layout.rightMargin: 10
+                    textFormat: Text.PlainText
                     text: dialog.title
                     elide: Text.ElideRight
                     font.pixelSize: 22
@@ -840,6 +843,7 @@ FocusScope {
                         font.pixelSize: 18
                         font.weight: Font.ExtraBold
                         color: C.Theme.text
+                        textFormat: Text.PlainText
                         text: queueCard.st === "called" ? qsTr("Your turn: joining…")
                             : queueCard.st === "next" ? qsTr("You're next")
                             : queueCard.st === "playing" ? qsTr("You're playing")
@@ -863,6 +867,7 @@ FocusScope {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 13
                             color: C.Theme.textSoft
+                            textFormat: Text.PlainText
                             text: qsTr("Type this in %1's chat:").arg(queueCard.q.q_host || qsTr("the streamer"))
                         }
                         Rectangle {
@@ -875,6 +880,7 @@ FocusScope {
                             Label {
                                 id: codeText
                                 anchors.centerIn: parent
+                                textFormat: Text.PlainText
                                 text: "!join " + (queueCard.q.code || "")
                                 font.family: C.Theme.mono
                                 font.pixelSize: 20
@@ -889,6 +895,7 @@ FocusScope {
                         wrapMode: Text.WordWrap
                         font.pixelSize: 13
                         color: C.Theme.textDim
+                        textFormat: Text.PlainText
                         text: (queueCard.q.twitch ? qsTr("In line as %1, proven in the chat.").arg(queueCard.q.name)
                                                   : queueCard.q.onlyTwitch ? qsTr("Only viewers with a name from the chat get a turn: type the code there.")
                                                                            : qsTr("The code proves your name in the chat; without it you wait as \"%1\".").arg(queueCard.q.name || Chiaki.settings.coplayName))
@@ -900,6 +907,7 @@ FocusScope {
                         wrapMode: Text.WordWrap
                         font.pixelSize: 13
                         color: C.Theme.textSoft
+                        textFormat: Text.PlainText
                         text: qsTr("Playing: %1").arg((queueCard.q.playing || []).join(", ") || "–") + "   ·   "
                               + qsTr("Next: %1").arg((queueCard.q.next || []).join(", ") || "–")
                     }
@@ -910,6 +918,7 @@ FocusScope {
                         font.pixelSize: 13
                         color: C.Theme.textDim
                         readonly property string r: queueCard.q.rights || "---"
+                        textFormat: Text.PlainText
                         text: qsTr("While you play: microphone %1, webcam %2, chat %3.")
                               .arg(r.charAt(0) === "m" ? qsTr("on") : qsTr("off"))
                               .arg(r.charAt(1) === "c" ? qsTr("on") : qsTr("off"))
@@ -921,6 +930,7 @@ FocusScope {
                         wrapMode: Text.WordWrap
                         font.pixelSize: 13
                         color: C.Theme.wait
+                        textFormat: Text.PlainText
                         text: queueCard.q.error || ""
                     }
                     C.PillButton {
@@ -1135,6 +1145,7 @@ FocusScope {
                             contentItem: Text {
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: languageCombo.displayText
                                 font: languageCombo.font
                                 color: C.Theme.text
@@ -1190,6 +1201,7 @@ FocusScope {
                             contentItem: Text {
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: consoleCombo.displayText
                                 font: consoleCombo.font
                                 color: C.Theme.text
@@ -1574,6 +1586,7 @@ FocusScope {
                 Text {
                     Layout.alignment: Qt.AlignVCenter
                     visible: rooms.listed
+                    textFormat: Text.PlainText
                     text: rooms.shown.length === rooms.all.length ? (rooms.all.length === 1 ? qsTr("1 room") : qsTr("%1 rooms").arg(rooms.all.length))
                                                                   : qsTr("%1 of %2").arg(rooms.shown.length).arg(rooms.all.length)
                     font.pixelSize: 13
@@ -1585,6 +1598,7 @@ FocusScope {
                     Layout.alignment: Qt.AlignVCenter
                     horizontalAlignment: Text.AlignRight
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: rooms.state === 4 ? ""
                         : dialog.roomsUpdatedAt > 0 ? dialog.updatedText()
                         : rooms.state === 1 ? qsTr("Loading…") : ""
@@ -1964,6 +1978,7 @@ FocusScope {
 
                                             Text {
                                                 anchors.verticalCenter: parent.verticalCenter
+                                                textFormat: Text.PlainText
                                                 text: roomCard.modelData.twitch && roomCard.modelData.twitch.length > 1
                                                       ? qsTr("%1 on Twitch").arg(roomCard.modelData.twitch.length) : qsTr("On Twitch")
                                                 color: "#ffffff"
@@ -2133,6 +2148,7 @@ FocusScope {
 
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
+                                        textFormat: Text.PlainText
                                         text: "%1 / %2".arg(roomCard.modelData.players).arg(roomCard.modelData.max)
                                         font.pixelSize: 13
                                         font.weight: Font.ExtraBold

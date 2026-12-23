@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/reachhelp.h>
+#include <coplay/relay.h>
 
 namespace coplay {
 
@@ -28,6 +29,41 @@ std::string FriendUnreachedMessage(const std::string &link)
 {
 	return "You found my room, but our two routers could not connect. If you are on mobile data, switch to your home Wi-Fi "
 		"and open the link again: " + link;
+}
+
+std::string RelayGoneText(const RelayGone &gone)
+{
+	const TrunkRefusal refusal = static_cast<TrunkRefusal>(gone.refusal);
+	const std::string here = gone.device ? "this device" : "this computer";
+	std::string why;
+	if(refusal == TrunkRefusal::KeyOverShare)
+		why = "Your key used its share of the project's relay for this month";
+	else if(refusal == TrunkRefusal::KeyNeeded || refusal == TrunkRefusal::KeyRefused || refusal == TrunkRefusal::KeyExpired)
+		why = "The project's relay did not take your key (it is not valid or has run out)";
+	else
+		why = "The project's relay cannot be used right now (" + gone.error + ")";
+	if(!gone.new_invite)
+		return why + ". Friends join " + here + " directly" + (refusal == TrunkRefusal::KeyOverShare ? " until the 1st" : "")
+			+ " and so learn its internet address; your invites and room work as before" + (gone.link_off ? ", only your room link is off." : ".");
+	std::vector<std::string> closed;
+	if(gone.queue_ended)
+		closed.push_back("the viewer queue has ended");
+	if(gone.made_private)
+		closed.push_back("your room is private now");
+	if(gone.link_off)
+		closed.push_back("your room link is off");
+	std::string list;
+	for(size_t i = 0; i < closed.size(); i++)
+		list += (i ? ", " : "") + closed[i];
+	// The new invite went to nobody: who was in through the relay does not come back by themselves
+	return why + ", so " + list + (list.empty() ? "" : " and ") + "there is a new invite. Everybody who was in is out, and the old "
+		"invites no longer work: send your friends the new one. Whoever joins with it connects to " + here + " and learns its internet address.";
+}
+
+std::string RoomTakenText()
+{
+	return "Another session uses your public room's invite, and whoever joined from the list would end up there. So your room is "
+		"off the list now. Make a new invite, and it goes back on the list with that one.";
 }
 
 std::string GuestUnreachedText(uint16_t port, bool own_router)

@@ -597,8 +597,8 @@ std::string Word(Queue &q, uint64_t now_ms)
 		if(!e.twitch_id.empty())
 			w += ",\"tw\":true";
 		w += ",\"r\":\"" + RightsWord(queue.RightsOf(e)) + "\"";
-		// Only a called one gets the way in, and only while the room has an invite to give
-		if(e.state == QueueState::Called && !q.room.invite.empty())
+		// Only a called one gets the way in, and only while the relay is there and the room has an invite to give
+		if(e.state == QueueState::Called && (q.room.relay || q.any_relay) && !q.room.invite.empty())
 			w += ",\"t\":" + Js(e.ticket) + ",\"i\":" + Js(q.room.invite);
 		w += "}";
 	}
@@ -660,18 +660,27 @@ QueueSettings Chosen(QueueSettings s, const std::string &json)
 	return s;
 }
 
+/** Who of the queue is in the room: ticket and place. */
+std::vector<std::pair<std::string, uint8_t>> InRoomNow(Host *host)
+{
+	std::vector<std::pair<std::string, uint8_t>> in;
+	if(!host)
+		return in;
+	for(const GuestInfo &g : host->Guests())
+	{
+		if(!g.ticket.empty())
+			in.emplace_back(g.ticket, g.slot);
+	}
+	return in;
+}
+
 /** Every second and when who is in the room changed: who of the queue is in, the round's clock, missed calls. */
 void TickStep(Queue &q)
 {
 	Host *host = ctinternal::HostCore(q.h);
 	if(!host)
 		return;
-	std::vector<std::pair<std::string, uint8_t>> in;
-	for(const GuestInfo &g : host->Guests())
-	{
-		if(!g.ticket.empty())
-			in.emplace_back(g.ticket, g.slot);
-	}
+	const std::vector<std::pair<std::string, uint8_t>> in = InRoomNow(host);
 	bool ticking = false;
 	Step(q, [&](QueueActions &a, uint64_t now) {
 		q.queue.InRoom(in, now, a);
@@ -770,10 +779,13 @@ void TurnOn(Queue &q)
 void TurnOff(Queue &q)
 {
 	QueueActions a;
+	// Whose turn ends is who is there now: a viewer's place may be a friend's since (the relay went)
+	const std::vector<std::pair<std::string, uint8_t>> in = InRoomNow(ctinternal::HostCore(q.h));
 	{
 		std::lock_guard<std::mutex> lock(q.mutex);
 		if(!q.on)
 			return;
+		q.queue.InRoom(in, SteadyMs(), a);
 		q.queue.Close(a);
 		q.on = false;
 		q.closing.emplace_back(q.id, q.token);
@@ -978,6 +990,7 @@ std::string StateJson(Queue &q, const Room &room)
 	}
 	j += "],\"allowed\":" + std::string(Bool(allowed));
 	j += ",\"why\":" + Js(!room.hosting ? "Share your game first."
+		: !allowed && room.relay_chosen ? "The relay is not connected right now. The queue needs it, so that nobody in it learns your address: it calls viewers again once it is back."
 		: !allowed ? "The queue needs a relay, so that nobody in it learns your address: the project's relay with a membership, or one of your own (Host page, Relay)."
 		: "");
 	j += ",\"seatsMost\":" + std::to_string(std::max(1, room.seats_most));
@@ -1033,7 +1046,9 @@ void Share(Queue &q, const Room &room)
 		// The guest's window as the host's own: its relay, or why not (in the host's words for that guest)
 		shared.allowed = room.hosting && (room.relay || q.any_relay);
 		if(!shared.allowed)
-			shared.why_not = "The queue needs a relay in " + room.host_name
+			shared.why_not = room.relay_chosen ? room.host_name
+				+ "'s relay is not connected right now. The queue needs it, so that nobody in it learns their address: it calls viewers again once it is back."
+				: "The queue needs a relay in " + room.host_name
 				+ "'s room, so that nobody in it learns their address: the project's relay with a membership, or one of their own.";
 		shared.on = q.on;
 		shared.id = q.on ? q.id : std::string();

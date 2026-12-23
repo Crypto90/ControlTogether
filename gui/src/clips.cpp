@@ -3,6 +3,7 @@
 #include "clips.h"
 
 #include "audiodevices.h"
+#include "safeimage.h"
 #include "settings.h"
 #include "streamsession.h"
 #include "supporterlinks.h"
@@ -501,7 +502,7 @@ void ClipEditor::Opened(std::shared_ptr<const coplay::Clip> of, const QString &p
 			if(p.kind == coplay::ClipPieceKind::Face && p.data)
 			{
 				const QByteArray bytes(reinterpret_cast<const char *>(p.data->data()), static_cast<qsizetype>(p.data->size()));
-				faces[p.track] = (bytes.startsWith("\xff\xd8") ? QStringLiteral("data:image/jpeg;base64,") : QStringLiteral("data:image/png;base64,")) + QString::fromLatin1(bytes.toBase64());
+				faces[p.track] = safeimage::Url(bytes);
 			}
 		}
 		for(const QJsonValue &v : QJsonDocument::fromJson(info.toUtf8()).object().value(QStringLiteral("people")).toArray())

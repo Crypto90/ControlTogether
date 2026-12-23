@@ -84,9 +84,13 @@ reads another one when `DEFAULT_ROOMS_URL` in `web/js/rooms.js` names it.
 | `supporter` | `true` when the host supports the project: its app sent a valid supporter key with the room (below). The app and the page show a ♥ next to the title and list the room first. `false` for everybody else, as before. |
 
 The key in a listed invite is the room's own, not the host's private invite:
-the app makes a new one for every public session. Whoever has it can only
-knock; with `ask` the host still decides who gets in, and can close the room
-to newcomers or remove and block a player for the rest of the session.
+the app makes a new one for every public session. Whoever has it can knock;
+with `ask` the host still decides who gets in, and can close the room to
+newcomers or remove and block a player for the rest of the session. The meeting
+point keeps the room for the host that was there first
+([server/meeting-point](../meeting-point/README.md), "Whose room it is"), so
+nobody takes its place while it shares, and the app lists the room only once the
+meeting point has it.
 
 ## The requests
 
@@ -264,13 +268,14 @@ then say that the list does not know room codes yet.
   it up.
 - Everything in a room is public by design: the host chose to list it. What a
   room says is written by its host; the script only checks that it is text of
-  the right length, without control characters, and that the invite names no
-  address. The same holds for its picture: a still of whatever the host's screen
-  shows of the game, checked only for being a small JPEG. The app sends one only
-  while the host leaves "Live picture in the list" on, and never in streamer
-  mode. The players' pictures are the ones they chose in the app; whoever joins a
-  public room is shown in its list with that picture and the first letter of
-  their name.
+  the right length, without control characters (‹ and › stand for < and >, so
+  that no reader finds a tag in it), and that the invite names no address. The
+  same holds for its picture: a still of whatever the host's screen shows of the
+  game, checked only for being a small JPEG. The app sends one only while the
+  host leaves "Live picture in the list" on, and never in streamer mode. The
+  players' pictures are the ones they chose in the app; whoever joins a public
+  room is shown in its list with that picture and the first letter of their
+  name.
 - Like any web server it sees the IP address a request comes from, and the web
   server in front of it may log that as it logs everything else.
 

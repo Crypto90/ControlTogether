@@ -574,8 +574,13 @@ void HostSystem::ShowPin(const QString &pin, const QString &app_name, int second
 	}
 #endif
 	const QString title = QStringLiteral("PIN for pairing: %1").arg(PinGrouped(pin));
+	QString name = app_name.isEmpty() ? QStringLiteral("An app") : app_name;
+#if PSRPT_HOST_DBUS
+	// The body of a notification may hold markup on Linux: the name goes in as text
+	name = name.toHtmlEscaped();
+#endif
 	const QString body = QStringLiteral("\"%1\" wants to play on this game computer. Type this PIN in the app. It works for %2 minutes.")
-		.arg(app_name.isEmpty() ? QStringLiteral("An app") : app_name).arg(qMax(1, (seconds + 59) / 60));
+		.arg(name).arg(qMax(1, (seconds + 59) / 60));
 #if PSRPT_HOST_DBUS
 	QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
 		QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));

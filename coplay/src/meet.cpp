@@ -176,6 +176,19 @@ std::string MeetRequestBody(const std::string &room, uint64_t sender_id, MeetRol
 	return "v=1&room=" + room + "&id=" + id + "&role=" + (role == MeetRole::Host ? "h" : "g") + "&note=" + note_text;
 }
 
+std::string MeetHostToken(const Secret &host_key, const std::string &room)
+{
+	const Key k = HkdfSha256(host_key.data(), host_key.size(), nullptr, 0, "psrpt coplay meet host " + room);
+	std::string text;
+	for(size_t i = 0; i < 16; i++)
+	{
+		char hex[3];
+		std::snprintf(hex, sizeof(hex), "%02x", k[i]);
+		text += hex;
+	}
+	return text;
+}
+
 std::string MeetTallyFields(const MeetTally &tally)
 {
 	std::string text = tally.again ? "&again=1" : "&again=0";
@@ -232,6 +245,8 @@ bool ParseMeetReply(const std::string &body, MeetReply &reply, std::string *erro
 			if(!value.empty() && value.size() <= kMeetMaxNoteText && out.notes.size() < kMaxNotesPerReply)
 				out.notes.push_back(value);
 		}
+		else if(word == "taken")
+			out.taken = value == "1";
 		// anything else is from a newer meeting point and not for us
 	}
 	if(first)
@@ -340,11 +355,42 @@ std::vector<MeetCandidate> GatherCandidates(const StunProbe &stun, const UdpSock
 	return out;
 }
 
+// ------------------------------------------------------------------ ListedRoom
+
+bool ListedRoom::Look(const Secret &now, MeetState meet, bool is_taken, bool way_in)
+{
+	if(now != key)
+	{
+		key = now;
+		ready = told = false;
+	}
+	taken = is_taken;
+	if(taken)
+		ready = false;
+	else if(meet == MeetState::Ok && way_in)
+		ready = true;
+	return ready;
+}
+
+bool ListedRoom::TellTaken()
+{
+	const bool tell = taken && !told;
+	told = told || tell;
+	return tell;
+}
+
 // ------------------------------------------------------------------ MeetWorker
+
+MeetConfig MeetWorker::WithHostKey(MeetConfig config)
+{
+	if(config.host_key == Secret{})
+		RandomBytes(config.host_key.data(), config.host_key.size());
+	return config;
+}
 
 MeetWorker::MeetWorker(const MeetConfig &config, const Secret &secret, MeetRole role, OnNotes on_notes,
 		OnOtherNotes on_other_notes)
-	: config(config), secret(secret), role(role), on_notes(std::move(on_notes)),
+	: config(WithHostKey(config)), secret(secret), role(role), on_notes(std::move(on_notes)),
 	on_other_notes(std::move(on_other_notes)), room(MeetRoomId(secret))
 {
 	RandomBytes(reinterpret_cast<uint8_t *>(&sender_id), sizeof(sender_id));
@@ -394,6 +440,10 @@ void MeetWorker::SetSecret(const Secret &new_secret)
 	extra_text.clear();
 	extra_there = false;
 	extra_new = false;
+	// Nothing is known of the new room before the first answer
+	taken = false;
+	if(state == MeetState::Ok)
+		state = MeetState::Trying;
 	if(have_note)
 	{
 		std::string text;
@@ -443,6 +493,12 @@ bool MeetWorker::Counted()
 	return tally.again;
 }
 
+bool MeetWorker::Taken()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return taken;
+}
+
 void MeetWorker::Run()
 {
 	const bool host = role == MeetRole::Host;
@@ -473,6 +529,9 @@ void MeetWorker::Run()
 		const std::string leave = leave_room;
 		leave_room.clear();
 		request.body = MeetRequestBody(round_room, sender_id, role, note_text);
+		// Only this host's own: with it the meeting point keeps the room for us while we are here
+		const std::string own = host ? "&token=" + MeetHostToken(config.host_key, round_room) : std::string();
+		request.body += own;
 		const MeetTally told = tally;
 		if(host)
 			request.body += MeetTallyFields(told);
@@ -483,23 +542,26 @@ void MeetWorker::Run()
 		const std::string extra = extra_text;
 		extra_new = false;
 		HttpRequest extra_request = request;
-		extra_request.body = MeetRequestBody(round_room, sender_id + 1, role, extra);
+		extra_request.body = MeetRequestBody(round_room, sender_id + 1, role, extra) + own;
 		lock.unlock();
-
-		// An old invite's room: our note out of it (an empty one takes it away), once
-		if(!leave.empty())
-		{
-			HttpRequest away = request;
-			away.body = MeetRequestBody(leave, sender_id, role, std::string());
-			HttpResponse away_response;
-			requests++;
-			config.post(away, away_response, nullptr);
-		}
 
 		HttpResponse response;
 		std::string problem;
 		requests++;
 		bool ok = config.post(request, response, &problem);
+
+		// An old invite's room: our note out of it (an empty one takes it away), once. After the note in the
+		// new one, so that this is ours as soon as can be
+		if(!leave.empty())
+		{
+			HttpRequest away = request;
+			away.body = MeetRequestBody(leave, sender_id, role, std::string());
+			if(host)
+				away.body += "&token=" + MeetHostToken(config.host_key, leave);
+			HttpResponse away_response;
+			requests++;
+			config.post(away, away_response, nullptr);
+		}
 		if(ok && response.status != 200)
 		{
 			ok = false;
@@ -532,7 +594,7 @@ void MeetWorker::Run()
 			}
 		}
 		if(ok && !stop && on_notes && !notes.empty())
-			on_notes(notes);
+			on_notes(notes, round_secret);
 		if(ok && !stop && on_other_notes && !other.empty())
 			on_other_notes(other);
 
@@ -553,7 +615,10 @@ void MeetWorker::Run()
 				tally.again = true;
 			}
 			failures = 0;
-			state = MeetState::Ok;
+			// What it said of the room before SetSecret() is not said of this one
+			const bool this_room = round_room == room;
+			state = this_room ? MeetState::Ok : MeetState::Trying;
+			taken = this_room && reply.taken;
 			error.clear();
 			if(host)
 				pace = std::min(std::max(own_pace, reply.poll_ms), std::max(own_pace, kSlowestPollMs));
@@ -568,7 +633,7 @@ void MeetWorker::Run()
 			error = problem.empty() ? "no answer from the meeting point" : problem;
 			// The next request waits, twice as long after each failure
 			uint64_t pause = std::max<uint32_t>(host ? config.host_retry_ms : config.guest_retry_ms, 10);
-			const uint64_t longest = pause * (host ? 20 : 4);
+			const uint64_t longest = pause * (host ? 100 : 4);
 			for(uint32_t i = 1; i < failures && pause < longest; i++)
 				pause *= 2;
 			next_ms = now + std::min(pause, longest);

@@ -151,6 +151,8 @@ struct ct_companion
 	// ---- the thread's own
 	bool on = true, is_pairing = false;
 	Secret secret{};
+	/** Keeps the room at the meeting point this app's own (MeetConfig::host_key): the devices know the room, too. */
+	Secret own{};
 	std::vector<CompanionDevice> known;
 	MeetConfig meet;
 	std::string page, invite_meet, invite_stun;
@@ -265,7 +267,7 @@ struct ct_companion
 			devices.push_back(Obj({ { "id", Str(d.id) }, { "mark", Str(d.mark) }, { "name", Str(d.name) }, { "kind", Str(d.kind) },
 				{ "rights", Num(static_cast<int>(d.rights)) } }));
 		}
-		const std::string now = Text(Obj({ { "room", Str(SecretToString(secret)) }, { "devices", Arr(std::move(devices)) } }));
+		const std::string now = Text(Obj({ { "room", Str(SecretToString(secret)) }, { "own", Str(SecretToString(own)) }, { "devices", Arr(std::move(devices)) } }));
 		if(now == kept_now)
 			return;
 		kept_now = now;
@@ -280,6 +282,9 @@ struct ct_companion
 		const std::string room = TextOf(kept, "room");
 		if(room.empty() || !SecretFromString(room, secret))
 			secret = GenerateSecret();
+		const std::string kept_own = TextOf(kept, "own");
+		if(kept_own.empty() || !SecretFromString(kept_own, own))
+			own = GenerateSecret();
 		if(const Json *list = kept.Get("devices"))
 		{
 			for(const Json &j : list->a)
@@ -326,6 +331,7 @@ struct ct_companion
 			CompanionConfig config;
 			config.secret = secret;
 			config.meet = meet;
+			config.meet.host_key = own;
 			// It asks as long as the app is open, not only while a game is shared: at half a host's pace
 			config.meet.host_poll_ms *= 2;
 			config.web.enabled = true;

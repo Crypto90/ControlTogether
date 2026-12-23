@@ -618,6 +618,13 @@ export function chatInputRow(o) {
       closeList();
       sync();
     },
+    /** Another chat's: its text begun before and the message that one answers; the names after "@" go. */
+    write(text, target) {
+      input.value = text;
+      setReply(target);
+      closeList();
+      sync();
+    },
     /** Answering a message: {name, text, …} (shown "Replying to <name>", one line of text), or null. */
     setReply(target) {
       setReply(target);

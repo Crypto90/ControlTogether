@@ -505,7 +505,7 @@ private struct HostPageBody: View {
         switch t {
         case .web: PageToggleRow(title: "Browsers allowed", subtitle: "Friends without the app", on: $web, icon: "browser")
         case .keyMouse:
-            PageToggleRow(title: "Mouse and keyboard", subtitle: keyMouse ? "Friends you allow use theirs in the game: the mouse one at a time, keys together."
+            PageToggleRow(title: "Mouse and keyboard", subtitle: keyMouse ? "For friends you allow in the player menu: the mouse one at a time, keys together."
                           : "Off: friends play with controllers only", on: $keyMouse, icon: "monitor")
         case .maySleep: PageToggleRow(title: "Last one out may rest it", subtitle: "For lending it while you’re out", on: $maySleep, icon: "moon")
         case .keepAsleep: PageToggleRow(title: "Room stays while it sleeps", subtitle: "Friends can wake the console", on: $keepAsleep, icon: "power")

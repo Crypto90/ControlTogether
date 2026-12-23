@@ -449,7 +449,7 @@ private struct SupportFace: View {
         let ring: CGFloat = 3
         ZStack {
             Circle().fill(Ct.raised)
-            if let data = person.picture, let image = UIImage(data: data) {
+            if let data = person.picture, let image = UIImage(others: data) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Text(String(person.name.prefix(1)).uppercased()).font(Ct.font(16, .bold)).foregroundColor(.white)

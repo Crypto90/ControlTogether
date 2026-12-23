@@ -363,6 +363,8 @@ final class Session: ObservableObject {
     var onEffect: (([String: Any]) -> Void)?
     /// What the core tells us once (the host lets us run its viewer queue, or no longer), on the main thread.
     var onNotice: ((String) -> Void)?
+    /// The host made a new invite and handed it to us: the one we joined with leads in no more. On the main thread.
+    var onInvite: ((String) -> Void)?
     private let audio = AudioOut()
     private let invite: String
     private let name: String
@@ -641,6 +643,12 @@ final class Session: ObservableObject {
                 if o["event"] as? String == "notice" {
                     let text = o["text"] as? String ?? ""
                     if !text.isEmpty { s.publish { $0.onNotice?(text) } }
+                    return
+                }
+                // The host made a new invite: what joins this session from now on (joining again by itself uses it already)
+                if o["event"] as? String == "invite" {
+                    let text = o["invite"] as? String ?? ""
+                    if !text.isEmpty { s.publish { $0.onInvite?(text) } }
                     return
                 }
                 s.publish { $0.onEffect?(o) }

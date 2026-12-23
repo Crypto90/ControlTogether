@@ -291,7 +291,8 @@ Guests need **no console and no account**. The invite contains the host's addres
 
 1. Choose what to share. A **PS5 or PS4** is registered once, as in any Remote Play app: your PSN account and the PIN from the console's Remote Play settings. **This computer** (a game, a window or a whole screen, also an Xbox through the Xbox app), a **capture device** and **Just talk** need nothing beforehand, and a **game computer** is paired once ([see above](#-a-game-computer-your-steam-deck-or-pc-as-the-console)).
 2. Press **Host…** on the start page. Everything about the session is set there, before it starts:
-   - **Private**, only friends you send your invite to, or **Public**, listed for everybody (see [Public rooms](#public-rooms)). A public room also gets a title, a language, and **who gets in**: **Ask to join** (you approve each player first), **Join as viewers** (they play once you allow it), or **Join and play** (no approval, they play right away).
+   - **Private**, only friends you send your invite to, or **Public**, listed for everybody (see [Public rooms](#public-rooms)). A public room also gets a title and a language.
+   - **Who gets in**: **Ask to join** (you approve each player first), **Join as viewers** (they play once you allow it), or **Join and play** (no approval, they play right away). Private sessions and public rooms each keep a choice of their own: a private one starts with **Join and play**, a public one with **Ask to join**. On phones and tablets there is one choice for both, which starts with **Ask to join**. The stream menu changes it while you play.
    - How many friends, and **who controls**: **Together** (everybody's buttons count at the same time), **One at a time** (one player while the others rest), **Only me** (your friends watch), or, for a game on a computer, **Each their own controller** (your friends are players 2, 3 and 4).
    - Whether friends without the app may join from a web browser, and whether the last friend to leave may put the console to rest.
    - **I play on the TV** if you watch the console on the TV and the computer should only send your controller and feed the overlays. Friends still get picture and sound.
@@ -342,7 +343,7 @@ Without one, your computer sends the game to every friend on its own: four frien
 
 A relay takes only hosts whose link carries one of its **access keys** (it makes the first one; `controltogether-relay key add NAME` makes more, `key revoke NAME` takes one back while it runs), or every host with `--open`. It serves many hosts at once.
 
-**No server of your own?** Supporters of the project can use **the project's relay**: choose it under **Relay** on the Host page and paste the key you got for supporting ([Ko-fi](https://ko-fi.com/crypto90)). If the key is not valid or has run out, the app says so and your friends simply join your computer directly.
+**No server of your own?** Supporters of the project can use **the project's relay**: choose it under **Relay** on the Host page and paste the key you got for supporting ([Ko-fi](https://ko-fi.com/crypto90)). If the key is not valid or has run out, the app says so and your friends join your computer directly, and so learn its address. If strangers have your invite, through a viewer queue, a public room or your room link, those end first and there is a new invite. Everybody who was in is out then, so send your friends the new one.
 
 With a relay a room holds up to **16 players**, you included, instead of 8. Everything you decide stays with your app: who gets in, who plays, the chat, removing a player. The relay is yours alone; nothing of a session passes through gamernova.net. Your friends need nothing new, and learn the relay's address instead of yours. Setup, running it for good and what to know: [docs/relay.md](docs/relay.md).
 
@@ -473,7 +474,7 @@ Every player, host or guest, can stream the session on their own, without OBS, t
 
 **The upright picture** is made for phones: your friends' webcams and controllers above, the game below, or the whole game, or the game alone. Drag the game to the part that matters; faces, alerts and the queue's card stay clear of where TikTok and YouTube put their own buttons. The stream scenes stand upright too, in every look, and each kind of alert shows on the wide picture, the upright one or both, as you choose. (TikTok decides which accounts get a stream URL and key.)
 
-What viewers see is what you see, without the stream menu, the chat or invites. While you are live, everybody in the session sees a red **LIVE** tag next to your name. Whoever switches on **Leave me out of their streams** is not heard in your stream and appears there as "Player N", without picture or webcam.
+What viewers see is what you see, without the stream menu, the chat or invites. While you are live, everybody in the session sees a red **LIVE** tag next to your name. Whoever switches on **Leave me out of their streams** is not heard in your stream and appears there as "Player N", without picture or webcam, in the OBS overlay too.
 
 **Browser sources.** Whatever you would add to OBS as a Browser Source, such as alerts, goals or a chat, goes into the app's own stream too: paste its address under **Settings → Browser sources** and drag it to its place on either picture, or show it only to yourself. TikTok's alerts, goals and chat come from [TikNova](https://github.com/Crypto90/TikNova): if it runs on the same computer, its overlays are listed there by themselves.
 
@@ -499,7 +500,7 @@ The stream key is kept in the macOS keychain, the Windows Credential Manager or 
 
 You do not need friends in the session to use this for your stream.
 
-- **No capture card needed.** The game picture is on your computer, through Remote Play or because the game runs there, so OBS can capture the app's window directly.
+- **No capture card needed.** The game picture is on your computer, through Remote Play or because the game runs there, so OBS can capture the app's window directly. Such a capture, and one of the computer's sound, has everybody in it, also who asked to be left out of streams; the overlay and the app's own stream leave them out.
 - **Controller visualization.** The overlay shows your controller live: buttons, sticks and triggers. With friends in the session it shows everybody's.
 - **Or play on the TV.** With **I play on the TV** (controller only) the computer shows no picture and only sends your controller to the console and feeds the overlay. The picture for your stream then comes from your own capture, for example a capture card.
 
@@ -623,7 +624,7 @@ The IP addresses of the computers that ask it, like any web server. It cannot re
 It is the key to your session, so give it only to the people who should join. Everything between host and guests is encrypted with it, and **New invites…** under **Settings → Network & invites** makes old ones stop working.
 
 **Can strangers get into my session?**
-Only into a public room, and only as you set it up: with **Ask to join**, nobody sees or plays anything before you let them in. Your private invites never appear on the list; a public room has a key of its own, which is new for every public session. **Closed to newcomers** in the stream menu takes the room off the list.
+Only into a public room, or with an invite, a room code or a room link of yours that reached them, and only as you set it up: with **Ask to join** under **Who gets in** on the Host page, nobody sees or plays anything before you let them in. Choose that for a private session too when its link stands where everybody reads it. Your private invites never appear on the list; a public room has a key of its own, which is new for every public session. **Closed to newcomers** in the stream menu takes the room off the list.
 
 **Nothing shows on the game picture on Windows or Linux?**
 The display on the game picture needs the Vulkan renderer there, which is the default: **Settings → Picture → Renderer**.

@@ -32,6 +32,7 @@ add_library(coplay STATIC
 	include/coplay/gamecomputer_pads.h
 	include/coplay/gamecomputer_steam.h
 	include/coplay/host.h
+	include/coplay/imagecheck.h
 	include/coplay/invite.h
 	include/coplay/media.h
 	include/coplay/meet.h

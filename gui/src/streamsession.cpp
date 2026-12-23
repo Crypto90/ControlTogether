@@ -395,7 +395,8 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_room_title = settings->GetCoPlayRoomTitle();
 	this->coplay_room_lang = settings->GetCoPlayRoomLanguage();
 	this->coplay_room_preview = settings->GetCoPlayRoomPreview() && !settings->GetStreamerMode();
-	this->coplay_join_policy = settings->GetCoPlayJoinPolicy();
+	// A private session's door is its own choice: a public room's never changes it
+	this->coplay_join_policy = this->coplay_public ? settings->GetCoPlayJoinPolicy() : settings->GetCoPlayPrivateJoinPolicy();
 	this->coplay_rooms_server = settings->GetCoPlayRoomsServer();
 	this->coplay_web_guests = settings->GetCoPlayWebGuests();
 	// On where the graphics card has an encoder, until the host says otherwise
