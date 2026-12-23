@@ -717,6 +717,7 @@ Everything in the app stays free, and so does running your own servers. A suppor
 - **a room link of your own**, `play.controltogether.com/r/yourname`, that always leads to the session you are hosting, whatever invite it has, with a preview of its own in chat apps, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
 - **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every Friday**, first for supporters (each one can also be bought on its own, and then stays yours for good);
 - **every controller skin**, also the new one every Friday: everybody in your sessions sees yours, and [CryptoPad](https://github.com/Crypto90/CryptoPad) puts it on your own controller in OBS (each one can also be bought on its own, with its look, or four of your choice, and then stays yours for good);
+- **every level of VacuumAdventure**, the calm cleaning game in [TikNova](https://github.com/Crypto90/TikNova), our free app for TikTok LIVE, with the same code;
 - **the app's name off your scenes**, if you like;
 - your name in the credits if you like, and a say in what comes next.
 
@@ -726,7 +727,7 @@ Everything in the app stays free, and so does running your own servers. A suppor
 | **Streamer** | 9 € a month | everything above, a look made just for you once a year (your colours, your name), and your wishes first |
 | **Venue** | 29 € a month | for LAN cafés and events: a key and a room link for each of up to 4 consoles, and help with setting up the [automation](docs/automation.md) |
 
-One code from Ko-fi works in ControlTogether and in [CryptoPad](https://github.com/Crypto90/CryptoPad), on up to six installations of yours: each app on each computer counts once.
+One code from Ko-fi works in ControlTogether, in [CryptoPad](https://github.com/Crypto90/CryptoPad) and in [TikNova](https://github.com/Crypto90/TikNova), on up to six installations of yours: each app on each computer counts once.
 
 ### Sponsors
 

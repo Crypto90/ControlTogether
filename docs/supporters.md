@@ -17,6 +17,7 @@ taken away from anybody without one.
 | Looks | Every look of the project for the stream scenes while your membership runs, installed in the app with one click, and a new one every week: colours, a background and music of their own, in your stream and in OBS. Each can also be bought on its own, and a look bought stays yours for good | Settings → Stream scenes → Look → From the project |
 | Controller skins | Every controller skin of the project, also the new ones: everybody in your sessions sees yours, on their game picture, in their stream and in OBS ([controller-skins.md](controller-skins.md)). Each can also be bought on its own, with its look, or four of your choice, and a skin bought stays yours for good | Settings → Controller skins |
 | Emote packs | Every premium emote pack, also the new ones: everybody in your sessions sees and hears your emotes ([emotes.md](emotes.md)). Each can also be bought on its own, and stays yours for good | The stream menu's React |
+| Levels of VacuumAdventure | Every level of VacuumAdventure, the cleaning game in [TikNova](https://github.com/Crypto90/TikNova), our free app for TikTok LIVE, while your membership runs, also the new ones. Living room and garden are free for everybody; the others can also be bought on their own there | TikNova: 3D Games → VacuumAdventure → Levels |
 | The app's name off your scenes | ControlTogether and its icon in the corner of the scenes, if you like them gone | Settings → Stream scenes → Look |
 | Credits | Your name in the credits if you like, and polls about what comes next | Ko-fi |
 

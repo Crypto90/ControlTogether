@@ -1825,6 +1825,117 @@ check('a supporter gets no entrance\'s proof: the supporter\'s proof covers ever
 unlink($work . '/looks/emotes.json');
 unlink($work . '/looks/entrances.json');
 
+// The levels of VacuumAdventure (TikNova): a signed list and a pack for each level, one folder for each version of the game;
+// a code holds levels, all of them, or levels its buyer still chooses
+$level_list = json_encode(['v' => 1, 'engine' => 1, 'levels' => [['id' => 'japan', 'name' => 'Japanese house', 'sha256' => str_repeat('a', 64), 'size' => 9],
+    ['id' => 'moon', 'name' => 'On the moon', 'sha256' => str_repeat('b', 64), 'size' => 9], ['id' => '../secret', 'name' => 'Escape'], ['id' => 'all', 'name' => 'Everything']]]);
+mkdir($work . '/looks/levels/1', 0700, true);
+file_put_contents($work . '/looks/levels/1/levels.json', json_encode(['list' => $level_list, 'sig' => 'made-by-the-pack-key']));
+file_put_contents($work . '/looks/levels/1/japan.zip', "PK\x03\x04japan");
+file_put_contents($work . '/looks/levels/1/moon.zip', "PK\x03\x04moon");
+file_put_contents($work . '/looks/levels/offers.json', json_encode(['offers' => [['kofi' => 'one1one1on', 'levels' => 1], ['kofi' => 'five5five5', 'levels' => 5], ['kofi' => 'all0all0al', 'all' => true]]]));
+[$s, , $b] = call($url, 'GET', ['v' => '1', 'levels' => '1']);
+check('the list of levels goes to anybody as it was signed', $s === 200 && ($b['levels'] ?? null) === ['list' => $level_list, 'sig' => 'made-by-the-pack-key'], [$s, $b]);
+foreach (['2', '../1', '01', '', '1/../1'] as $engine) {
+    [$s] = call($url, 'GET', ['v' => '1', 'levels' => $engine]);
+    check('no levels for a version there are none for: ' . $engine, $s === 404, $s);
+}
+[, , $b] = call($url, 'GET', ['v' => '1']);
+check('ControlTogether\'s own list says nothing of them', !isset($b['levels']), array_keys($b ?? []));
+[$offers] = $lib('[$d] = $in; return [psrpt_looks_level_offer($d, "ONE1one1on"), psrpt_looks_level_offer($d, "five5five5"), psrpt_looks_level_offer($d, "all0all0al"), psrpt_looks_level_offer($d, "70827d3b8c"), psrpt_looks_level_offer($d, "")];', [$work . '/looks']);
+check('the shop\'s webhook learns what a Ko-fi item holds', $offers === [[[], 1], [[], 5], [['all'], 0], null, null], $offers);
+[$words] = $lib('return psrpt_looks_code_words(["levels" => ["all", "moon"], "level_credits" => 5], [], [], [], [], [], [], ["moon" => "On the moon"]);', []);
+check('a new code\'s e-mail names its levels', $words === 'all levels of VacuumAdventure, the VacuumAdventure level On the moon, 5 VacuumAdventure levels to choose', $words);
+// a lost membership's e-mail says where its levels are redeemed, but only once the server has levels
+$told = '[$d, $c] = $in; @mkdir($c); $m = str_repeat("c", 64); psrpt_looks_code_create($c, [], "kofi-member-levels", str_repeat("d", 64), $m); $got = "";
+    $n = psrpt_looks_lost($c, $d, $m, "member@buyer.example", function (...$a) use (&$got) { $got .= json_encode($a); return true; }, time()); return [$n, strpos($got, "TikNova") !== false];';
+mkdir($work . '/looks-without-levels', 0700, true);
+$named = [$lib($told, [$work . '/looks', $work . '/codes-a']), $lib($told, [$work . '/looks-without-levels', $work . '/codes-b'])];
+check('a membership\'s new code names TikNova too, once there are levels', $named[0][0] === [1, true] && $named[1][0] === [1, false], $named);
+// an address whose codes hold levels alone gets the game's own e-mail, from its name; with anything else beside them, ControlTogether's
+$lost_game = $lib('[$d, $c] = $in; $m = str_repeat("e", 64); $out = [];
+    psrpt_looks_code_create($c, [], "kofi-game-1", "", $m, [], 0, [], [], [], ["all"]); psrpt_looks_code_create($c, [], "kofi-game-2", "", $m, [], 0, [], [], [], ["moon"], 4);
+    $send = function (string $to, string $subject, string $text, string $html, string $as) use (&$out): bool { $out[] = [$subject, $text, $html, $as]; return true; };
+    psrpt_looks_lost($c, $d, $m, "player@buyer.example", $send, time());
+    psrpt_looks_code_create($c, ["neon-night"], "kofi-game-3", "", $m); psrpt_looks_lost($c, $d, $m, "player@buyer.example", $send, time()); return $out;', [$work . '/looks', $work . '/codes-g'])[0];
+[$subject, $text, $html, $as] = $lost_game[0] ?? ['', '', '', ''];
+check('levels alone: new codes in an e-mail of VacuumAdventure\'s own, that says TikNova and nothing of ControlTogether', $as === 'VacuumAdventure' && $subject === 'Your new codes for VacuumAdventure'
+    && count($codes_in($text)) === 2 && $codes_in($text) === $codes_in($html) && strpos($text, 'TikNova under 3D Games > VacuumAdventure > Levels') !== false
+    && strpos($text, 'the VacuumAdventure level On the moon, 4 VacuumAdventure levels to choose') !== false && stripos($text . $html . $subject, 'ControlTogether') === false, $lost_game[0] ?? null);
+check('and in the game\'s look: its picture and colours, none of the other\'s', strpos($html, 'https://vacuumadventure.com/media/share.jpg') !== false && strpos($html, '#ffcd5c') !== false
+    && strpos($html, '#8c52ff') === false && strpos($html, '#a77bff') === false && strpos($html, '#e7e4fa') === false && strpos($html, '<script') === false, $html);
+check('with a look among them, ControlTogether\'s e-mail names both apps', ($lost_game[1][3] ?? '') === 'ControlTogether' && ($lost_game[1][0] ?? '') === 'Your new codes for ControlTogether'
+    && strpos($lost_game[1][1] ?? '', 'TikNova') !== false && strpos($lost_game[1][2] ?? '', '#8c52ff') !== false, $lost_game[1] ?? null);
+[$st, $out, $err] = $cli(['issue', 'kofi-level-0001', 'levels:1']);
+check('a code for one level to choose', $st === 0 && preg_match($code_re, $out, $m) === 1 && strpos($out, 'for 1 level(s) to choose') !== false, [$st, $out, $err]);
+$level_code = $m[0] ?? '';
+[$st] = $cli(['issue', 'kofi-level-0002', 'level:nowhere']);
+check('not for a level there is none of', $st === 1, $st);
+$player = $b64(random_bytes(32));
+$player_inst = $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+$as_player = ['v' => '1', 'owner' => $player, 'inst' => $player_inst];
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'peek', 'code' => $level_code]);
+check('peek says what it holds, and takes no place', $s === 200 && ($b['levels'] ?? null) === [] && ($b['level_credits'] ?? null) === 1 && ($b['used'] ?? null) === 0, [$s, $b]);
+[$s, , $b] = call($url, 'POST', $as_player + ['action' => 'choose_level', 'level' => 'japan']);
+check('nothing to choose before a code was redeemed', $s === 403 && ($b['code'] ?? '') === 'none', [$s, $b]);
+[$s, , $b] = call($url, 'POST', $as_player + ['action' => 'redeem', 'code' => $level_code]);
+check('redeemed, it says so', $s === 200 && ($b['level_credits'] ?? null) === 1 && ($b['proofs'] ?? null) === [], [$s, $b]);
+[$s] = call($url, 'POST', $as_player + ['action' => 'level', 'id' => 'japan', 'engine' => '1']);
+check('no pack before a level was chosen', $s === 403, $s);
+[$s] = call($url, 'POST', $as_player + ['action' => 'choose_level', 'level' => 'nowhere']);
+[$s2] = call($url, 'POST', $as_player + ['action' => 'choose_level', 'level' => 'all']);
+check('no level there is none of, and never all of them for one', $s === 404 && $s2 === 404, [$s, $s2]);
+[$s, , $b] = call($url, 'POST', $as_player + ['action' => 'choose_level', 'level' => 'japan']);
+$items = $proofs_of($b);
+check('the level the buyer chooses is theirs, proven for this installation', $s === 200 && ($b['levels'] ?? null) === ['japan'] && ($b['level_credits'] ?? null) === 0
+    && ($b['member'] ?? null) === false && array_keys($items) === ['level:japan'] && $items['level:japan']['inst'] === $player_inst, [$s, $b]);
+[$s, , $b] = call($url, 'POST', $as_player + ['action' => 'choose_level', 'level' => 'japan']);
+[$s2, , $b2] = call($url, 'POST', $as_player + ['action' => 'choose_level', 'level' => 'moon']);
+check('never twice, and no more than were paid for', $s === 409 && ($b['code'] ?? '') === 'covered' && $s2 === 403 && ($b2['code'] ?? '') === 'none', [$b, $b2]);
+[$s, $raw, , $type] = call($url, 'POST', $as_player + ['action' => 'level', 'id' => 'japan', 'engine' => '1']);
+check('its pack comes as it is', $s === 200 && $raw === "PK\x03\x04japan" && $type === 'application/octet-stream', [$s, $type]);
+[$s] = call($url, 'POST', $as_player + ['action' => 'level', 'id' => 'moon', 'engine' => '1']);
+[$s2] = call($url, 'POST', $as_player + ['action' => 'level', 'id' => 'levels', 'engine' => '1']);
+[$s3] = call($url, 'POST', $as_player + ['action' => 'level', 'id' => 'japan', 'engine' => '../1']);
+check('no other level\'s, and no other file', $s === 403 && $s2 === 404 && $s3 === 404, [$s, $s2, $s3]);
+[$s] = call($url, 'POST', ['v' => '1', 'action' => 'level', 'id' => 'moon', 'engine' => '1', 'key' => $supporter_key]);
+[$s2] = call($url, 'POST', ['v' => '1', 'action' => 'level', 'id' => 'moon', 'engine' => '1', 'key' => $key('c1c1c1c1c1c1c1c1', time() - 60)]);
+[$s3] = call($url, 'POST', ['v' => '1', 'action' => 'level', 'id' => 'moon', 'engine' => '1']);
+check('every level for a supporter, none for a key that ran out or for nobody', $s === 200 && $s2 === 403 && $s3 === 403, [$s, $s2, $s3]);
+$other = ['v' => '1', 'owner' => $b64(random_bytes(32)), 'inst' => $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()))];
+[$s, , $b] = call($url, 'POST', $other + ['action' => 'redeem', 'code' => $level_code]);
+check('the buyer\'s second computer has the chosen level too', $s === 200 && ($b['levels'] ?? null) === ['japan'] && ($b['level_credits'] ?? null) === 0 && isset($proofs_of($b)['level:japan']), [$s, $b]);
+[$st, $out] = $cli(['issue', 'kofi-level-0003', 'level:all']);
+preg_match($code_re, $out, $m);
+call($url, 'POST', $as_player + ['action' => 'redeem', 'code' => $m[0] ?? '']);
+[$s, , $b] = call($url, 'POST', $as_player + ['action' => 'levels']);
+check('all codes of an installation together, all levels among them', $s === 200 && ($b['levels'] ?? null) === ['japan', 'all'] && isset($proofs_of($b)['level:all'], $proofs_of($b)['level:japan']), [$s, $b]);
+[$s] = call($url, 'POST', $as_player + ['action' => 'level', 'id' => 'moon', 'engine' => '1']);
+[$s2, , $b] = call($url, 'POST', $as_player + ['action' => 'choose_level', 'level' => 'moon']);
+check('then every pack comes, and there is nothing left to choose', $s === 200 && $s2 === 409, [$s, $s2, $b]);
+[$s] = call($url, 'POST', $as_player + ['action' => 'release']);
+[$s2] = call($url, 'POST', $as_player + ['action' => 'level', 'id' => 'moon', 'engine' => '1']);
+check('a computer that gave its places back gets nothing more', $s === 200 && $s2 === 403, [$s, $s2]);
+
+// The operator's numbers of the game: day sums that say nothing of who, and in a code's record where it came from and
+// which of its levels were chosen
+$counted = $lib('[$d] = $in; return psrpt_looks_level_counts($d)[gmdate("Y-m-d")] ?? null;', [$work . '/looks'])[0];
+check('the day\'s sums: the list, each installation once, no member, each pack by whom it was for', $counted === ['list' => 1, 'installs' => 1, 'members' => 0,
+    'bought' => ['moon' => 1, 'japan' => 1], 'member' => ['moon' => 1]], $counted);
+$kept = implode('', array_map('file_get_contents', glob($work . '/looks/counts/levels/*') ?: []));
+check('nothing in them names an installation or a key', $kept !== '' && preg_match('/[0-9a-f]{12}|psrpt/', $kept) === 0, $kept);
+$level_record = $lib('return json_decode((string) file_get_contents(psrpt_looks_code_file($codes, $in[0])), true);', [$level_code])[0];
+check('a code says that it was made by hand and which level was chosen', ($level_record['from'] ?? '') === 'hand' && ($level_record['chosen'] ?? null) === ['japan']
+    && ($level_record['level_credits'] ?? null) === 0, $level_record);
+[$froms] = $lib('$from = fn ($f) => json_decode((string) file_get_contents(psrpt_looks_code_file($codes, psrpt_looks_code_create($codes, [], "kofi-from-$f", "", "", [], 0, [], [], [], [], 1, $f))), true)["from"] ?? null;
+    return [$from("kofi"), $from("else")];');
+check('one of the shop\'s says that, and nothing else is kept', $froms === ['kofi', null], $froms);
+[$old_counts] = $lib('[$d] = $in; mkdir("$d/counts/levels", 0700, true); $now = gmmktime(12, 0, 0, 6, 15, 2026); file_put_contents("$d/counts/levels/2024-05.json", "{}"); file_put_contents("$d/counts/levels/2024-06.json", "{\"2024-06-20\":{\"list\":2,\"bought\":{\"../x\":1,\"moon\":3}}}");
+    psrpt_looks_level_count($d, "list", $now); file_put_contents("$d/counts/levels/2026-05.json", "broken"); return [array_map("basename", glob("$d/counts/levels/*")), psrpt_looks_level_counts($d)];', [$work . '/counts-alone']);
+check('they are kept for two years; a broken file or a strange id counts for nothing', $old_counts[0] === ['2024-06.json', '2026-05.json', '2026-06.json']
+    && $old_counts[1] === ['2024-06-20' => ['list' => 2, 'installs' => 0, 'members' => 0, 'bought' => ['moon' => 3], 'member' => []],
+        '2026-06-15' => ['list' => 1, 'installs' => 0, 'members' => 0, 'bought' => [], 'member' => []]], $old_counts);
+
 $inviter = $b64(random_bytes(32));
 $inviter_pair = sodium_crypto_sign_keypair();
 $inviter_inst = $b64(sodium_crypto_sign_publickey($inviter_pair));
@@ -1964,6 +2075,28 @@ $until_a = (int) ($b['until'] ?? 0);
 check('a second computer and a renewal do not begin them anew', ($b['until'] ?? 0) === $until_a && ($b2['until'] ?? 0) === $until_a, [$b, $b2]);
 [, , $b] = $look_at((string) $code_a);
 check('once redeemed its code says so', !isset($b['member_waits']) && ($b['used'] ?? 0) === 2 && ($b['member_days'] ?? 0) === 93, $b);
+
+// The same membership in TikNova: it opens every level of VacuumAdventure while it runs, by its supporter key
+$gift('T', 'Supporter', 1, 31);
+$code_t = (string) $gift_code('T');
+$tik = ['v' => '1', 'owner' => $b64(random_bytes(32)), 'inst' => $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()))];
+[, , $b] = $look_at($code_t);
+check('TikNova sees by peek that the code is a membership', ($b['member'] ?? '') === 'Supporter' && ($b['member_waits'] ?? false) === true, $b);
+[, , $b] = call($url, 'POST', $tik + ['action' => 'redeem', 'code' => $code_t]);
+[, , $b2] = call($url, 'POST', $tik + ['action' => 'levels']);
+check('redeemed there it is active, with a key; no level is bought by it', ($b['member'] ?? '') === 'active' && isset($b['key']) && $near($b['until'] ?? 0, time() + 31 * 86400)
+    && ($b2['member'] ?? null) === true && ($b2['levels'] ?? null) === [] && ($b2['level_credits'] ?? null) === 0, [$b, $b2]);
+foreach (['japan', 'moon'] as $level) {
+    [$s, $raw] = call($url, 'POST', ['v' => '1', 'action' => 'level', 'id' => $level, 'engine' => '1', 'key' => (string) ($b['key'] ?? '')]);
+    check("its key gets the pack of $level", $s === 200 && $raw === "PK\x03\x04$level", $s);
+}
+[$s] = call($url, 'POST', $tik + ['action' => 'level', 'id' => 'moon', 'engine' => '1']);
+check('its token alone gets none: nothing was bought', $s === 403, $s);
+$member_days = $lib('[$d] = $in; return psrpt_looks_level_counts($d)[gmdate("Y-m-d")];', [$work . '/looks'])[0];
+check('an installation with a membership that runs is counted as one', ($member_days['installs'] ?? 0) === 2 && ($member_days['members'] ?? 0) === 1, $member_days);
+$lib('return psrpt_looks_member_revoke($codes, $in[0], time());', [hash('sha256', 'a keyed hash of order T')]);
+[, , $b] = call($url, 'POST', $tik + ['action' => 'redeem', 'code' => $code_t]);
+check('ended, it says so and gives no key', ($b['member'] ?? '') === 'ended' && !isset($b['key']), $b);
 
 // The friend has one already: the next begins after it. The giver redeems one for themselves: after their own month
 $gift('B', 'Supporter', 1, 186);
