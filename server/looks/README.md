@@ -304,16 +304,17 @@ sends a plain-text e-mail (UTF-8) and says whether it went out. With a fourth pa
 `string $html`, it gets the same e-mail as HTML too, in the project's own layout (the shop's code
 e-mails' dark card, the app's icon and name, the number or code large in a box), and sends both as
 `multipart/alternative`; a mailer with three parameters keeps sending the text alone. A fifth one,
-`string $as`, is the sender's name: `ControlTogether`, or `VacuumAdventure` for the new codes of an
-address whose codes hold that game's levels and nothing else, an e-mail in the game's own look that
-names TikNova, where they are redeemed. Without both, `lost`, `move` and
+`string $as`, is the sender's name: `ControlTogether`, or `VacuumAdventure` for the new codes that
+hold that game's levels and nothing else, an e-mail in the game's own look that names TikNova, where
+they are redeemed. Without both, `lost`, `move` and
 `move_confirm` answer 501 `"code":"unavailable"` and nothing else changes; redeeming then says that a
 full code cannot be moved.
 
 - **A lost code** (`lost`, the address): every code with that address's mark gets a new code in its
   place: the same looks, order and membership, the same installations (their lists point at the
-  new code) and when it saw them. All of them go to the address in one e-mail. Only once the e-mail
-  went out do the old codes stop working; if the mailer fails, nothing changes.
+  new code) and when it saw them. They go to the address in one e-mail; codes that hold levels of
+  VacuumAdventure and nothing else go in one of the game's own beside it. Only once an e-mail went
+  out do the old codes of the codes in it stop working; if the mailer fails, nothing changes for them.
 - **A code in use on all its computers** (`move`, the code, the installation's token and the
   address): when the address is the code's, a number of 6 digits (`random_int`) goes to it; the
   code keeps only a hash of it with the installation, for an hour. `move_confirm` with the number

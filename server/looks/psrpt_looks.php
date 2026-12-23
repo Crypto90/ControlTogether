@@ -1874,9 +1874,10 @@ function psrpt_looks_mail_lost(array $words, bool $gifts = false, bool $levels =
     $where_ct = ['Settings', 'Supporter', 'Bought on Ko-fi'];
     $where_cp = ['Supporter & purchases', 'Bought on Ko-fi'];
     $where_tn = ['3D Games', 'VacuumAdventure', 'Levels'];
+    $asked = 'new code was asked for in ' . ($levels ? 'ControlTogether, CryptoPad or TikNova ' : 'ControlTogether or CryptoPad ') . $for . ', most likely by you.';
     $not_you = 'If you did not ask for it, you may ignore this e-mail: only this address gets the new code, and your purchases stay yours.';
     $text = "Hello,\n\n"
-        . 'a new code was asked for in ControlTogether or CryptoPad ' . $for . ", most likely by you.\n\n"
+        . 'a ' . $asked . "\n\n"
         . ($one ? "Your new code:\n\n" : "Your new codes:\n\n") . $lines . "\n"
         . $replaces . ' ' . $kept . "\n"
         . 'On another computer, enter it in ControlTogether under ' . implode(' > ', $where_ct)
@@ -1885,7 +1886,7 @@ function psrpt_looks_mail_lost(array $words, bool $gifts = false, bool $levels =
         . psrpt_looks_mail_sign();
     $html = psrpt_looks_mail_html('Your purchases', $one ? 'Your new code' : 'Your new codes',
         ($one ? 'Your new code is inside. ' : 'Your new codes are inside. ') . $replaces,
-        psrpt_looks_mail_p('A new code was asked for in ControlTogether or CryptoPad ' . $for . ', most likely by you.')
+        psrpt_looks_mail_p('A ' . $asked)
         . $boxes
         . psrpt_looks_mail_p(psrpt_looks_mail_e($replaces . ' ' . $kept))
         . psrpt_looks_mail_steps([
@@ -2043,9 +2044,9 @@ function psrpt_looks_code_words(array $record, array $names, array $skin_names =
 /**
  * A lost code: every code that works and carries this mail mark gets a new code in its place, with
  * the same looks, order and membership and the same installations (their lists point at the new
- * one), and all of them go to $address in one e-mail. Only once that was sent do the old codes stop
- * working ({"v":1,"replaced":...}); if it could not be sent, nothing changes. $dir: the looks
- * folder, for the looks' names. Gives how many codes were replaced.
+ * one), and they go to $address: codes that hold levels of VacuumAdventure and nothing else in an
+ * e-mail of the game's own, all others in ControlTogether's. $dir: the looks folder, for the looks'
+ * names. Gives how many codes were replaced.
  */
 function psrpt_looks_lost(string $codes, string $dir, string $mark, string $address, callable $mailer, int $now): int
 {
@@ -2066,6 +2067,22 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
             continue;
         }
         $found[$hash] = [$handle, $record];
+    }
+    $game = array_filter($found, fn ($f) => psrpt_looks_code_levels_only($f[1]) && !psrpt_looks_kept_by($f[1], $mark));
+    return psrpt_looks_lost_mail($codes, $dir, $game, true, $mark, $address, $mailer, $now)
+        + psrpt_looks_lost_mail($codes, $dir, array_diff_key($found, $game), false, $mark, $address, $mailer, $now);
+}
+
+/**
+ * One e-mail of psrpt_looks_lost(): new codes for $found (hash => [its lock, its record]), all in the
+ * game's look or all in ControlTogether's. Only once it was sent do the old codes stop working
+ * ({"v":1,"replaced":...}); if it could not be sent, nothing changes for them. Lets go of their locks
+ * and gives how many were replaced.
+ */
+function psrpt_looks_lost_mail(string $codes, string $dir, array $found, bool $game, string $mark, string $address, callable $mailer, int $now): int
+{
+    if (!$found) {
+        return 0;
     }
     $made = [];
     foreach ($found as $hash => [, $record]) {
@@ -2091,12 +2108,10 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
         $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names, $emote_names, $set_names, $plate_names, $entrance_names, $level_names);
     }
     $gifts = (bool) array_filter($found, fn ($f) => psrpt_looks_kept_by($f[1], $mark));
-    // Levels of VacuumAdventure and nothing else: an e-mail of the game's own (docs/supporters.md)
-    $game = !$gifts && !array_filter($found, fn ($f) => !psrpt_looks_code_levels_only($f[1]));
     [$subject, $text, $html] = $game ? psrpt_looks_mail_lost_game($words)
         : psrpt_looks_mail_lost($words, $gifts, (bool) array_filter($found, fn ($f) => psrpt_looks_code_levels($f[1]) !== [[], 0]
             || ($level_names && is_string($f[1]['member'] ?? null))));
-    $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address, $subject, $text, $html, $game ? 'VacuumAdventure' : 'ControlTogether');
+    $sent = count($made) === count($found) && psrpt_looks_send($mailer, $address, $subject, $text, $html, $game ? 'VacuumAdventure' : 'ControlTogether');
     if (!$sent) {
         foreach ($made as $code) {
             @unlink(psrpt_looks_code_file($codes, $code));
