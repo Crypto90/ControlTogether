@@ -15523,6 +15523,17 @@ TEST(net_a_browser_gets_in_with_the_invite_its_connection_was_opened_with)
 		connect({ 7 });
 		say(7, "Kim");
 		CHECK(WaitFor([&] { return host.Guests().size() == 2; }, 2000));
+
+		// A connection that is turned away is closed once, however often it goes on saying Hello
+		connect({ 8 });
+		host.SetSecret(GenerateSecret(), NewKeyFor::GuestsInside);
+		CHECK(WaitFor([&] { say(8, "Late"); SleepMs(10); return !got(8, PacketType::Reject).empty(); }, 2000));
+		for(int i = 0; i < 50 && !closed(8); i++)
+			say(8, "Late");
+		CHECK(WaitFor([&] { return closed(8); }, 2000));
+		SleepMs(500);
+		std::lock_guard<std::mutex> lock(web->mutex);
+		CHECK(std::count(web->closed.begin(), web->closed.end(), 8) == 1);
 	}
 }
 

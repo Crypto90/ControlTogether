@@ -4530,7 +4530,9 @@ void Host::CloseGate(const Gate &gate, uint64_t now_ms)
 {
 	if(gate.relay_peer)
 		RelayClose(gate.relay_peer); // the relay waits a moment itself
-	else
+	// Once for each, however often it goes on saying Hello
+	else if(std::none_of(web_closing.begin(), web_closing.end(),
+		[&](const std::pair<uint64_t, uint64_t> &c) { return c.first == gate.web_peer; }))
 		web_closing.emplace_back(gate.web_peer, now_ms + kWebCloseDelayMs);
 }
 

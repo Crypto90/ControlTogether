@@ -1983,7 +1983,12 @@ void Relay::OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size)
 				uint8_t frame[2 + kHandshakeNonceSize] = { static_cast<uint8_t>(PacketType::Reject) };
 				frame[1 + kHandshakeNonceSize] = static_cast<uint8_t>(RejectReason::Refused);
 				web->Send(web_peer, frame, sizeof(frame));
-				web_closing.emplace_back(web_peer, now + kCloseDelayMs);
+				// SetSecret() has put it among those to close, once: that comes sooner now
+				for(auto &c : web_closing)
+				{
+					if(c.first == web_peer)
+						c.second = std::min(c.second, now + kCloseDelayMs);
+				}
 				return;
 			}
 			if(session == web_sessions.end() || !session->second->up || !session->second->have_secret)
