@@ -64,6 +64,8 @@ struct HostMemory
 	Secret meet_host_key{};
 	/** The invites' keys that strangers hold (Host::KeyWentToStrangers()): a room that goes on knows it too. */
 	std::set<Secret> stranger_keys;
+	/** The key a queue's viewers got (Host::SetQueueDoor()): who comes with it knocks in the next room, too. */
+	Secret viewers_key{};
 };
 
 /** Who is told the key of a new invite (Host::SetSecret()). */
@@ -548,7 +550,8 @@ class Host
 		/**
 		 * While a viewer queue runs: who comes without a ticket and was not in this session knocks, whatever
 		 * the door (JoinPolicy) says; a viewer who got the room's invite with its ticket cannot come back
-		 * on its own later. On also means KeyWentToStrangers().
+		 * on its own later. On also means KeyWentToStrangers(). Off, the turns of those still in end, and the
+		 * door stays like that until there is a new key (SetSecret()), also in a later Host (Memory()).
 		 */
 		void SetQueueDoor(bool on);
 		/** The tickets nobody has used yet. */
@@ -1058,8 +1061,14 @@ class Host
 		};
 		std::map<std::string, Ticket> tickets;
 		bool queue_door = false;
+		/** The invite's key as a queue's viewers got it (all zero: none did). */
+		Secret viewers_key{};
+		/** Whoever has the invite may be a viewer of a queue, on now or before: newcomers knock, whatever the door says. */
+		bool ViewersDoor() const { return queue_door || viewers_key == config.secret; }
 		/** The ticket of a Hello this host holds for that player, or null. */
 		const Ticket *TicketOf(const HelloPayload &hello, uint64_t now_ms) const;
+		/** EndTurn() with the mutex held; `g` is gone after it. */
+		void TurnOver(Guest &g, Deferred &d);
 		/** A guest who came in with a ticket gets its rights and plays. */
 		void ApplyTicket(Guest &g, const HelloPayload &hello, uint64_t now_ms);
 		/** The host's own choice of who plays and who watches, so that it holds when they come back. */

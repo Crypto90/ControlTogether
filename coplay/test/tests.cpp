@@ -7167,14 +7167,82 @@ TEST(net_a_queue_makes_everybody_without_a_ticket_knock)
 	h.host->SetQueueDoor(true);
 	Knocker stranger(h.MakeInvite(), "Stranger", 0x5252);
 	CHECK(WaitFor([&] { return h.host->Pending().size() == 1 && stranger.waiting; }, 2000));
+	// Another door does not let in who knocks because of the queue
+	h.host->SetJoinPolicy(JoinPolicy::WatchFirst);
+	h.host->SetJoinPolicy(JoinPolicy::Open);
+	SleepMs(300);
+	CHECK(h.host->Pending().size() == 1 && h.host->Guests().size() == 1);
 	// Who was in comes back as before
 	friend_in.client->Stop();
 	TestGuest back(h.MakeInvite(), "Friend", kWantAll, 3000, {}, 0x5151);
 	CHECK(back.Connect());
-	// The queue over: the door is open again
+	// The queue over: the door is as it was with a new invite, not with the one its viewers had
+	const Invite viewers = h.MakeInvite();
 	h.host->SetQueueDoor(false);
-	TestGuest later(h.MakeInvite(), "Later", kWantAll, 3000, {}, 0x5353);
+	Knocker again(viewers, "Again", 0x5353);
+	CHECK(WaitFor([&] { return h.host->Pending().size() == 2 && again.waiting; }, 2000));
+	h.config.secret = GenerateSecret();
+	h.host->SetSecret(h.config.secret, NewKeyFor::GuestsInside);
+	CHECK(h.host->Pending().empty());
+	TestGuest later(h.MakeInvite(), "Later", kWantAll, 3000, {}, 0x5454);
 	CHECK(later.Connect());
+	TestGuest old(viewers, "Old", kWantAll, 700, {}, 0x5555);
+	CHECK(!old.Connect());
+	CHECK(WaitFor([&] { return back.NewInvite().secret == h.config.secret; }, 3000));
+}
+
+TEST(net_a_viewer_of_a_queue_is_in_with_its_ticket_alone)
+{
+	TestHost h;
+	h.host->SetQueueDoor(true);
+	h.host->AddTicket("t-luna", TicketRights{}, 5000);
+	h.host->AddTicket("t-kiro", TicketRights{}, 5000);
+	const Invite invite = h.MakeInvite();
+	TestGuest luna(invite, "Luna", kWantAll, 3000, {}, 0x6161, 1500, [](ClientConfig &c) { c.ticket = "t-luna"; });
+	TestGuest kiro(invite, "Kiro", kWantAll, 3000, {}, 0x6262, 1500, [](ClientConfig &c) { c.ticket = "t-kiro"; });
+	CHECK(luna.Connect() && kiro.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	// The same player without its ticket while it plays: a knock, as from anybody, and the turn goes on
+	Knocker bare(invite, "Luna", 0x6161);
+	CHECK(WaitFor([&] { return h.host->Pending().size() == 1 && bare.waiting; }, 2000));
+	CHECK(h.host->Guests().size() == 2);
+	for(const PendingGuest &p : h.host->Pending())
+		h.host->Admit(p.id, false);
+	h.host->DropTicket("t-luna");
+	h.host->EndTurn(luna.client->Welcome().slot);
+	CHECK(WaitFor([&] { return luna.disconnects == 1; }, 2000));
+	// Off: whose turn the queue did not end leaves too, and gets no new invite
+	h.host->SetQueueDoor(false);
+	CHECK(WaitFor([&] { return kiro.disconnects == 1; }, 2000));
+	CHECK(kiro.reason == DisconnectReason::TurnOver);
+	h.host->SetSecret(GenerateSecret(), NewKeyFor::GuestsInside);
+	SleepMs(300);
+	CHECK(h.host->Guests().empty() && kiro.NewInvites().empty() && luna.NewInvites().empty());
+}
+
+TEST(net_a_room_that_goes_on_after_a_queue_lets_nobody_new_in_with_the_viewers_invite)
+{
+	// The console connection was lost, or another source is shared: the queue ended with the host before
+	TestHost h;
+	TestGuest friend_in(h.MakeInvite(), "Friend", kWantAll, 3000, {}, 0x7171);
+	CHECK(friend_in.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	h.host->SetQueueDoor(true);
+	h.host->SetQueueDoor(false);
+	const HostMemory memory = h.host->Memory();
+	HostConfig config = h.config;
+	config.port = h.host->Port();
+	const Invite invite = h.MakeInvite();
+	h.host->StopForReconnect();
+	Host next(config, HostCallbacks());
+	next.Remember(memory);
+	std::string error;
+	CHECK(next.Start(&error));
+	TestGuest back(invite, "Friend", kWantAll, 3000, {}, 0x7171);
+	CHECK(back.Connect());
+	Knocker viewer(invite, "Viewer", 0x7272);
+	CHECK(WaitFor([&] { return next.Pending().size() == 1 && viewer.waiting; }, 2000));
+	CHECK(next.Guests().size() == 1);
 }
 
 TEST(net_a_blocked_webcam_and_chat_reach_nobody)
@@ -12265,16 +12333,20 @@ TEST(net_project_relay_gone_after_a_new_invite_was_handed_to_who_came_in_with_a_
 		TestHost &h = *hp;
 		h.host->SetQueueDoor(true);
 		h.host->SetQueueDoor(false);
-		TestGuest guest(r.InviteFor(h), "Guest");
+		// (who comes with the key the viewers had knocks)
+		std::unique_ptr<Knocker> guest;
 		if(somebody_in)
 		{
-			CHECK(guest.Connect());
-			CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+			guest = std::make_unique<Knocker>(r.InviteFor(h), "Guest", 0x8181);
+			CHECK(WaitFor([&] { return h.host->Pending().size() == 1; }, 2000));
+			for(const PendingGuest &p : h.host->Pending())
+				h.host->Admit(p.id, true);
+			CHECK(WaitFor([&] { return h.host->Guests().size() == 1 && guest->done == 1; }, 3000));
 		}
 		h.config.secret = GenerateSecret();
 		h.host->SetSecret(h.config.secret, NewKeyFor::GuestsInside);
 		if(somebody_in)
-			CHECK(WaitFor([&] { return guest.NewInvite().secret == h.config.secret; }, 2000));
+			CHECK(WaitFor([&] { return guest->guest.NewInvite().secret == h.config.secret; }, 2000));
 		CHECK(h.host->Memory().stranger_keys.count(h.config.secret) == (somebody_in ? 1u : 0u));
 		r.relay->SetAccess(false, {});
 		CHECK(WaitFor([&] { return h.host->Reach().relay_fallback; }, 4000));

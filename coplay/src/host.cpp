@@ -254,6 +254,7 @@ HostMemory Host::Memory()
 	m.counted_friends = counted_friends;
 	m.meet_host_key = meet_host_key;
 	m.stranger_keys = stranger_keys;
+	m.viewers_key = viewers_key;
 	return m;
 }
 
@@ -272,6 +273,8 @@ void Host::Remember(const HostMemory &m)
 	if(m.meet_host_key != Secret{})
 		meet_host_key = m.meet_host_key;
 	stranger_keys.insert(m.stranger_keys.begin(), m.stranger_keys.end());
+	if(m.viewers_key != Secret{})
+		viewers_key = m.viewers_key;
 }
 
 void Host::StopWith(ByeReason reason)
@@ -2741,11 +2744,27 @@ void Host::DropTicket(const std::string &ticket)
 
 void Host::SetQueueDoor(bool on)
 {
-	std::lock_guard<std::mutex> lock(mutex);
-	queue_door = on;
-	// (without the relay it calls nobody)
-	if(on && !relay_fell_back)
-		stranger_keys.insert(config.secret);
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		queue_door = on;
+		// (without the relay it calls nobody)
+		if(on && !relay_fell_back)
+		{
+			stranger_keys.insert(config.secret);
+			viewers_key = config.secret;
+		}
+		// Somebody it called may have come in this very moment, unseen by the queue
+		std::vector<Guest *> viewers;
+		for(auto &entry : guests)
+		{
+			if(!on && !entry.second->ticket.empty())
+				viewers.push_back(entry.second.get());
+		}
+		for(Guest *g : viewers)
+			TurnOver(*g, d);
+	}
+	Fire(d);
 }
 
 void Host::KeyWentToStrangers(const Secret &key)
@@ -2800,18 +2819,23 @@ void Host::EndTurn(uint8_t slot)
 		Guest *g = FindBySlot(slot);
 		if(!g)
 			return;
-		if(!g->ticket.empty())
-			tickets.erase(g->ticket);
-		if(g->player_id)
-		{
-			admitted_players.erase(g->player_id);
-			key_mouse_players.erase(g->player_id);
-		}
-		SendBye(*g, ByeReason::TurnOver);
-		SendBye(*g, ByeReason::TurnOver);
-		RemoveGuest(g->conn_id, d, "'s turn is over");
+		TurnOver(*g, d);
 	}
 	Fire(d);
+}
+
+void Host::TurnOver(Guest &g, Deferred &d)
+{
+	if(!g.ticket.empty())
+		tickets.erase(g.ticket);
+	if(g.player_id)
+	{
+		admitted_players.erase(g.player_id);
+		key_mouse_players.erase(g.player_id);
+	}
+	SendBye(g, ByeReason::TurnOver);
+	SendBye(g, ByeReason::TurnOver);
+	RemoveGuest(g.conn_id, d, "'s turn is over");
 }
 
 void Host::SetRumble(uint8_t left, uint8_t right)
@@ -3047,7 +3071,10 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 		d.logs.push_back("New invite: the ones handed out before do not get in any more");
 		// The next viewers of a queue get this one (without the relay there are none)
 		if(queue_door && !relay_fell_back)
+		{
 			stranger_keys.insert(secret);
+			viewers_key = secret;
+		}
 		// The relay lets guests in with the invite's key: it gets the new one at once
 		const uint64_t now = NowMs();
 		if(relay_on)
@@ -4009,15 +4036,16 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 		}
 		return Admission::In;
 	}
-	// Who is in, or was in this session, comes back without being asked again
+	// Who is in, or was in this session, comes back without being asked again. Not who is in with a ticket: that
+	// one comes back with it
 	bool known = admitted_players.count(player) > 0;
 	for(auto &entry : guests)
-		known = known || (hello.player_id && entry.second->player_id == hello.player_id);
+		known = known || (hello.player_id && entry.second->player_id == hello.player_id && entry.second->ticket.empty());
 	if(known)
 		return Admission::In;
 	if(locked)
 		return Admission::Locked;
-	if(config.join_policy != JoinPolicy::Ask && !queue_door)
+	if(config.join_policy != JoinPolicy::Ask && !ViewersDoor())
 		return Admission::In;
 
 	for(Knock &k : knocks)
@@ -4119,7 +4147,7 @@ void Host::SetJoinPolicy(JoinPolicy policy)
 			return;
 		config.join_policy = policy;
 		// Nobody is asked any more: who waits gets in at its next Hello
-		if(policy != JoinPolicy::Ask && !knocks.empty())
+		if(policy != JoinPolicy::Ask && !ViewersDoor() && !knocks.empty())
 		{
 			for(const Knock &k : knocks)
 				admitted_players.insert(k.player);
