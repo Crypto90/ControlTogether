@@ -1463,6 +1463,8 @@ function renderQueue(problem = '') {
   const q = queueWait.state;
   const host = q.host || 'the streamer';
   const over = QUEUE_OVER.includes(q.state);
+  // Our turn goes on without us in the room, say after a reload: back in with what the queue called us with
+  const back = (q.state === 'called' || q.state === 'playing') && !session && !joining ? queueWait.turn : null;
   queueWait.setReady(!!pad.kind);
   const card = ui.queue;
   card.textContent = '';
@@ -1471,7 +1473,8 @@ function renderQueue(problem = '') {
   face.append(DOOR_ICON.cloneNode(true));
   const head = el('div', 'head-text');
   const kicker = el('p', 'invite-kicker', q.channel ? `${host} · live on Twitch` : host);
-  const title = q.state === 'called' ? 'Your turn: joining…'
+  const title = back ? "It's your turn"
+    : q.state === 'called' ? 'Your turn: joining…'
     : q.state === 'next' ? "You're next"
     : q.state === 'playing' ? "You're playing"
     : q.state === 'missed' ? 'You missed your turn'
@@ -1492,7 +1495,7 @@ function renderQueue(problem = '') {
 
   if (!over) {
     // The code proves the name in the chat (Twitch, YouTube, TikTok): shown until the streamer's app heard it
-    if (!q.twitch && q.code && q.chat !== false) {
+    if (!back && !q.twitch && q.code && q.chat !== false) {
       const step = el('div', 'queue-step');
       step.append(el('p', 'queue-step-title', `Type this in ${host}'s chat`));
       const row = el('div', 'queue-code');
@@ -1525,7 +1528,8 @@ function renderQueue(problem = '') {
     }
     const r = q.rights || {};
     card.append(el('p', 'queue-note', `While you play: microphone ${r.microphone ? 'on' : 'off'}, webcam ${r.camera ? 'on' : 'off'}, chat ${r.chat ? 'on' : 'off'}.`
-      + ' Keep this page open: you hear a sound when you are next, and it joins by itself when it is your turn.'));
+      + (back ? ' Join again brings you back in for the rest of your turn.'
+        : ' Keep this page open: you hear a sound when you are next, and it joins by itself when it is your turn.')));
   }
   if (problem || q.error) card.append(el('p', 'problem', problem || q.error));
   const slot = el('div', 'you-slot');
@@ -1536,6 +1540,12 @@ function renderQueue(problem = '') {
   leave.type = 'button';
   leave.addEventListener('click', leaveQueue);
   foot.append(leave);
+  if (back) {
+    const again = el('button', 'primary', 'Join again');
+    again.type = 'button';
+    again.addEventListener('click', () => queueCalled(back.invite, back.ticket));
+    foot.append(again);
+  }
   card.append(foot);
   placeYou();
 }

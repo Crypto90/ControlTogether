@@ -123,7 +123,8 @@ An account of another platform goes the same way in the same field: `UC…` for 
 - **Round over**: everybody who came from the queue leaves with "Your turn is over" (Bye `TurnOver`), and
   the next ones are called at once. **Keep them a round** starts the round again with the same players.
 - **Called**: the viewer's page gets the ticket and the room's invite and joins by itself. Who has not come
-  in within 60 s (**Skip who isn't there**) loses the turn, and the next one is called.
+  in within 60 s (**Skip who isn't there**) loses the turn, and the next one is called. The page keeps both until
+  the turn is over: loaded again meanwhile, it has **Join again**.
 - **Nobody new in line** stops new entries; **End the queue** closes it for everybody.
 - A viewer hears `turn-soon` when they are next (with a limit: 30 s before the round ends) and `turn-now`
   when called.

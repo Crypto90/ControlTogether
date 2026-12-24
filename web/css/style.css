@@ -5291,6 +5291,7 @@ kbd {
 .queue-foot {
   display: flex;
   justify-content: flex-end;
+  gap: 10px;
 }
 
 .queue-foot button.leave {

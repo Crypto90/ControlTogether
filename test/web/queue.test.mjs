@@ -249,6 +249,34 @@ test('leaving the line tells the server and stops asking', async () => {
   assert.equal(s.calls.length, asked);
 });
 
+test('our turn after a reload: the way back in is kept until the turn is over', async () => {
+  const s = server();
+  const storage = memoryStorage();
+  const timers = [];
+  const called = [];
+  const open = () => new Q.QueueWait({ queue: '0123456789abcdef', name: 'x', fetcher: s.fetcher, storage, random: (k) => new Uint8Array(k).fill(9),
+    setTimer: (f) => timers.push(f), clearTimer: () => {} }, { onCalled: (i, t) => called.push([i, t]) });
+  const w = open();
+  await w.start();
+  assert.equal(w.turn, null);
+  s.word[w.entry] = { s: 'called', t: 'ticket-1', i: 'https://play.controltogether.com/#AAAA' };
+  await timers.pop()();
+  s.word[w.entry] = { s: 'playing' };
+
+  // The page is loaded again: the same place, and what it was called with. Nothing joins by itself
+  const again = open();
+  await again.start();
+  assert.equal(again.entry, w.entry);
+  assert.equal(again.state.state, 'playing');
+  assert.deepEqual(again.turn, { invite: 'https://play.controltogether.com/#AAAA', ticket: 'ticket-1' });
+  assert.equal(called.length, 1);
+
+  s.word[w.entry] = { s: 'done' };
+  await timers.pop()();
+  assert.equal(storage.getItem('psrpt.queue.0123456789abcdef'), null);
+  assert.equal(open().turn, null);
+});
+
 // ---- The page itself (web/js/app.js): its functions around the queue, read from the file as they are and run with
 // a stand-in for the rest of the page
 
@@ -350,4 +378,22 @@ test('the page: called while a link is looked up, it joins; a turn that is over 
   p.item.afterTurn = id;
   await p.open('#q=' + id);
   assert.notEqual(p.item.queueWait.entry, entry);
+});
+
+test('the page: out of the room while our turn goes on, its card has the way back in', async () => {
+  const id = '0123456789abcdef';
+  const s = server();
+  const p = page(s, {});
+  await p.open('#q=' + id);
+  const entry = p.item.queueWait.entry;
+  s.word[entry] = { s: 'called', t: 'ticket-1', i: 'the-room' };
+  await p.poll();
+  s.word[entry] = { s: 'playing' };
+  await p.poll();
+  assert.ok(!p.buttons.includes('Join again'), 'in the room: nothing to go back to');
+  p.item.session = null;
+  await p.open('#q=' + id);
+  assert.deepEqual([p.card, p.buttons], ['queue', ['Leave the line', 'Join again']]);
+  p.press('Join again');
+  assert.deepEqual(p.item.joined, [['the-room', 'ticket-1'], ['the-room', 'ticket-1']]);
 });
