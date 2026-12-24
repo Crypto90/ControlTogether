@@ -796,6 +796,8 @@ final class AppModel: ObservableObject {
     /// Gets in line in a streamer's queue (`link`: the room link it came through, "" for a link with "#q=") and shows
     /// the page that waits; the same queue again keeps the place. `quiet`: the room then too, as join().
     func openQueue(_ id: String, link: String, quiet: Bool = false) {
+        // Another session ends; our turn from this queue goes on
+        if session != nil, queueFrom?.id != id || queueWait?.now.over != false { leave() }
         joinedQuiet = quiet
         if let q = queueWait, q.queue == id, !q.now.over { return }
         queueWait?.leave()
@@ -1525,13 +1527,19 @@ final class AppModel: ObservableObject {
            outside?.leads(to: q.queue, by: RoomLinks.nameIn(q.link)) == true { outside = nil }
     }
 
-    /// The answer to an invite from outside: in, with what is played here over first.
+    /// The answer to an invite from outside: in, with what is played here over first. Where a room link leads is looked
+    /// up before anything ends: join() does it then.
     func joinOutside(quiet: Bool) {
         guard let invite = outside else { return }
         outside = nil
-        // A link that may lead to the line we are in: join() keeps the place then, and leaves the line where it does not
-        if session != nil { leave() } else if queueWait != nil, !invite.queue, invite.room.isEmpty { leaveQueue() }
-        if consoleSession != nil { leaveConsole() }
+        if invite.room.isEmpty {
+            // To a line: openQueue() keeps the place where it is the one we are in
+            if !invite.queue {
+                if session != nil { leave() }
+                if queueWait != nil { leaveQueue() }
+            }
+            if consoleSession != nil { leaveConsole() }
+        }
         join(invite.text, quiet: quiet)
     }
 
@@ -1554,9 +1562,13 @@ final class AppModel: ObservableObject {
             let text = invite.trimmingCharacters(in: .whitespacesAndNewlines)
             Task { @MainActor in
                 do {
-                    switch try await RoomLinks.lookup(name: roomLink) {
+                    let target = try await RoomLinks.lookup(name: roomLink)
+                    if consoleSession != nil { leaveConsole() }
+                    switch target {
                     case .invite(let resolved):
-                        if queueWait != nil { leaveQueue() } // into the room, out of any line
+                        // Into the room, out of any session and line
+                        if session != nil { leave() }
+                        if queueWait != nil { leaveQueue() }
                         join(resolved, remembered: text, fromPage: fromPage, quiet: quiet)
                     case .queue(let id): openQueue(id, link: text, quiet: quiet)
                     }

@@ -40,7 +40,7 @@ data class OutsideInvite(
         else -> ""
     }
 
-    /** `playing`: one's own console or game computer plays here, `session`: a friend's session does; they end first. */
+    /** `playing`: one's own console or game computer plays here, `session`: a friend's session does; they end first, for a room link once it leads somewhere. */
     fun words(webcam: Boolean, playing: Boolean, session: Boolean): String = listOf(
         when {
             queue -> "The link leads to a streamer's line of viewers. When it is your turn, you join their session by yourself."
@@ -58,8 +58,8 @@ data class OutsideInvite(
         "Everybody there sees your name and your picture. " +
             if (webcam) "Your microphone and your webcam stay off until you switch them on." else "Your microphone stays off until you switch it on.",
         when {
-            session -> "You leave the session you are in now."
-            playing -> "What you play here now ends."
+            session -> if (room.isNotEmpty()) "If somebody hosts there, you leave the session you are in now." else "You leave the session you are in now."
+            playing -> if (room.isNotEmpty()) "If somebody hosts there, what you play here now ends." else "What you play here now ends."
             else -> ""
         },
     ).filter { it.isNotEmpty() }.joinToString("\n\n")

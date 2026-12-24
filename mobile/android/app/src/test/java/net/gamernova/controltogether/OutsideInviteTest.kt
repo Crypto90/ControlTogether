@@ -57,5 +57,9 @@ class OutsideInviteTest {
         assertTrue(i.words(false, playing = true, session = false).endsWith("What you play here now ends."))
         assertTrue(i.words(false, playing = false, session = true).endsWith("You leave the session you are in now."))
         assertFalse(i.words(false, playing = false, session = false).contains(" now"))
+        // Where a room link leads shows only once it is joined: what is on ends if it leads somewhere
+        val room = OutsideInvite("https://play.controltogether.com/r/nova", room = "nova")
+        assertTrue(room.words(false, playing = false, session = true).endsWith("If somebody hosts there, you leave the session you are in now."))
+        assertTrue(room.words(false, playing = true, session = false).endsWith("If somebody hosts there, what you play here now ends."))
     }
 }

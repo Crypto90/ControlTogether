@@ -2252,13 +2252,15 @@ class MainActivity : ComponentActivity() {
         else AppLog.i("An invite from outside the app: asked first")
     }
 
-    /** The answer: in, with what is played here over first. */
+    /** The answer: in, with what is played here over first. Where a room link leads is looked up before anything ends: join() does it then. */
     private fun joinOutside(quiet: Boolean) {
         val invite = outside ?: return
         outside = null
-        // A link that may lead to the line we are in: join() keeps the place then, and leaves the line where it does not
-        if (session != null) leave() else if (!invite.queue && invite.room.isEmpty()) leaveQueue()
-        if (consoleSession != null) leaveConsole()
+        if (invite.room.isEmpty()) {
+            // To a line: join() keeps the place where it is the one we are in
+            if (!invite.queue) { if (session != null) leave() else leaveQueue() }
+            if (consoleSession != null) leaveConsole()
+        }
         join(invite.text, quiet = quiet)
     }
 
@@ -2342,10 +2344,12 @@ class MainActivity : ComponentActivity() {
         val queue = QueueWait.inLink(invite)
         if (queue.isNotEmpty()) {
             link = ""
-            // In its line already: the place stays
+            // In its line already, or in our turn from it: the place stays, and only another session ends
             val q = queueWait
-            if (session == null && q != null && q.queue == queue && !q.state.value.over) joinedQuiet = quiet
-            else openQueue(queue, RoomLinks.nameIn(remembered), quiet)
+            if (q != null && q.queue == queue && !q.state.value.over) {
+                if (session != null && queueTicket.isEmpty()) leave(keepQueue = true)
+                joinedQuiet = quiet
+            } else openQueue(queue, RoomLinks.nameIn(remembered), quiet)
             return
         }
         // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
@@ -2353,9 +2357,10 @@ class MainActivity : ComponentActivity() {
         if (roomLink.isNotEmpty() && Native.readInvite(invite) == null) {
             lifecycleScope.launch {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
-                    // Its streamer's viewer queue is on: "#q=<id>", in line by the line above. Else into the room, out of any line
+                    // Its streamer's viewer queue is on: "#q=<id>", in line by the lines above. Else into the room, out of any session and line
                     .onSuccess {
-                        if (QueueWait.inLink(it).isEmpty()) leaveQueue()
+                        if (QueueWait.inLink(it).isEmpty()) { if (session != null) leave() else leaveQueue() }
+                        if (consoleSession != null) leaveConsole()
                         join(it, remembered = invite.trim(), fromPage = fromPage, again = again, quiet = quiet)
                     }
                     .onFailure {

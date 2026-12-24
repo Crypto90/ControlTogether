@@ -47,19 +47,41 @@ test('joined from outside, the microphone and the webcam wait for the player', (
   assert.match(ios('App.swift'), /p == \.playing, !quiet else \{ return \}\s*self\.startVoiceAndCam\(s\)/);
 });
 
+/** A part of a file: from `from` to the end of that function. */
+const part = (source, from, to = '\n    }\n') => {
+  assert.ok(source.includes(from), from);
+  return source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+};
+
 test('a link to the line one is in already keeps the place in it', () => {
-  const part = (source, from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
   const main = android('MainActivity.kt');
   const app = ios('App.swift');
   // Nothing is asked: the link leads to where one is
-  assert.match(part(main, 'private fun joinFromOutside(', '\n    }\n'), /outside\?\.leadsTo\(q\.queue, queueLinkName\) == true\) outside = null/);
-  assert.match(part(app, 'func open(_ text: String)', '\n    }\n'), /outside\?\.leads\(to: q\.queue, by: RoomLinks\.nameIn\(q\.link\)\) == true \{ outside = nil \}/);
-  // Asked all the same (a console plays here, a room link not seen before): only an invite into a room leaves the line at once
-  assert.match(part(main, 'private fun joinOutside(', '\n    }\n'), /else if \(!invite\.queue && invite\.room\.isEmpty\(\)\) leaveQueue\(\)/);
-  assert.match(part(app, 'func joinOutside(', '\n    }\n'), /else if queueWait != nil, !invite\.queue, invite\.room\.isEmpty \{ leaveQueue\(\) \}/);
-  // ... a room link once it turns out to lead into a room, and the same queue again never does
-  assert.match(main, /if \(QueueWait\.inLink\(it\)\.isEmpty\(\)\) leaveQueue\(\)\s*join\(it, /);
-  assert.match(app, /case \.invite\(let resolved\):\s*if queueWait != nil \{ leaveQueue\(\) \}[^\n]*\s*join\(resolved, /);
-  assert.match(main, /q\.queue == queue && !q\.state\.value\.over\) joinedQuiet = quiet\s*else openQueue\(/);
-  assert.match(app, /if let q = queueWait, q\.queue == id, !q\.now\.over \{ return \}/);
+  assert.match(part(main, 'private fun joinFromOutside('), /outside\?\.leadsTo\(q\.queue, queueLinkName\) == true\) outside = null/);
+  assert.match(part(app, 'func open(_ text: String)'), /outside\?\.leads\(to: q\.queue, by: RoomLinks\.nameIn\(q\.link\)\) == true \{ outside = nil \}/);
+  // Asked all the same (a console plays here, a room link not seen before): the same queue again keeps the place and the
+  // turn, and only another session ends
+  assert.match(part(main, 'private fun join('), /q\.queue == queue && !q\.state\.value\.over\) \{\s*if \(session != null && queueTicket\.isEmpty\(\)\) leave\(keepQueue = true\)\s*joinedQuiet = quiet\s*\} else openQueue\(/);
+  assert.match(part(app, 'func openQueue('), /if session != nil, queueFrom\?\.id != id \|\| queueWait\?\.now\.over != false \{ leave\(\) \}\s*joinedQuiet = quiet\s*if let q = queueWait, q\.queue == id, !q\.now\.over \{ return \}/);
+});
+
+test('a room link ends what is on here only once it is known that it leads somewhere', () => {
+  const main = android('MainActivity.kt');
+  const app = ios('App.swift');
+  // With the answer to the question only an invite straight into a room ends something, or the link of a queue
+  const answer = part(main, 'private fun joinOutside(');
+  const answerIos = part(app, 'func joinOutside(');
+  for (const [code, room] of [[answer, 'if (invite.room.isEmpty()) {'], [answerIos, 'if invite.room.isEmpty {']]) {
+    const before = code.slice(0, code.indexOf(room));
+    assert.ok(before.length > 0 && !/\bleave(Queue|Console)?\(\)/.test(before));
+    const after = code.slice(code.indexOf('\n        }\n', code.indexOf(room)));
+    assert.match(after, /^\n {8}\}\n {8}join\(invite\.text/);
+  }
+  assert.match(answer, /if \(!invite\.queue\) \{ if \(session != null\) leave\(\) else leaveQueue\(\) \}\s*if \(consoleSession != null\) leaveConsole\(\)/);
+  assert.match(answerIos, /if !invite\.queue \{\s*if session != nil \{ leave\(\) \}\s*if queueWait != nil \{ leaveQueue\(\) \}\s*\}\s*if consoleSession != nil \{ leaveConsole\(\) \}/);
+  // A room link: once the look-up has answered; a line is left where it leads into a room
+  assert.match(part(main, 'private fun join('), /\.onSuccess \{\s*if \(QueueWait\.inLink\(it\)\.isEmpty\(\)\) \{ if \(session != null\) leave\(\) else leaveQueue\(\) \}\s*if \(consoleSession != null\) leaveConsole\(\)\s*join\(it, /);
+  const look = part(app, 'func join(_ invite: String');
+  assert.match(look, /let target = try await RoomLinks\.lookup\(name: roomLink\)\s*if consoleSession != nil \{ leaveConsole\(\) \}\s*switch target/);
+  assert.match(look, /case \.invite\(let resolved\):[^\n]*\n[^\n]*\n\s*if session != nil \{ leave\(\) \}\s*if queueWait != nil \{ leaveQueue\(\) \}\s*join\(resolved, /);
 });

@@ -40,7 +40,8 @@ struct OutsideInvite: Equatable {
         return webcam ? "\(join) with webcam" : ""
     }
 
-    /// `playing`: one's own console or game computer plays here, `session`: a friend's session does; they end first.
+    /// `playing`: one's own console or game computer plays here, `session`: a friend's session does; they end first,
+    /// for a room link once it leads somewhere.
     func words(webcam: Bool, playing: Bool, session: Bool) -> String {
         let whose: String
         if queue {
@@ -57,7 +58,14 @@ struct OutsideInvite: Equatable {
         }
         let off = "Everybody there sees your name and your picture. "
             + (webcam ? "Your microphone and your webcam stay off until you switch them on." : "Your microphone stays off until you switch it on.")
-        let ends = session ? "You leave the session you are in now." : playing ? "What you play here now ends." : ""
+        let ends: String
+        if session {
+            ends = !room.isEmpty ? "If somebody hosts there, you leave the session you are in now." : "You leave the session you are in now."
+        } else if playing {
+            ends = !room.isEmpty ? "If somebody hosts there, what you play here now ends." : "What you play here now ends."
+        } else {
+            ends = ""
+        }
         return [whose, off, ends].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
