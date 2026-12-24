@@ -227,7 +227,11 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
   says what does, and what goes with it. In a browser that is deleting the page's data, in the Android
   app the app's data, on an iPhone or iPad the app; after that a backup or another device brings the
   friends back. On a computer **Switch on friends** reads the file once more and keeps one that still
-  cannot be read as `friends-….unreadable` beside the new one. Switched on again while the server is
+  cannot be read as `friends-….unreadable` beside the new one. The app asks the password store for the
+  file's key as it starts and keeps it until it quits, so a store that is locked later changes nothing.
+  A new key never takes the place of one the store may still have for a file put aside: it is kept
+  next to the new file (`friends.key`, which only this user can read) until the store gives its own
+  again. As it starts, the app tries both. Switched on again while the server is
   still being told that they are switched off (10 seconds at most), it starts new as well and keeps the
   old file in the same way.
 - **Read and typing:** "seen" is kept per chat and told to the others in the next message or status;

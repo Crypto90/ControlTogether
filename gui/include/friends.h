@@ -328,6 +328,12 @@ class FriendsClient : public QObject
 		// ---- state, kept in one sealed file
 		void Load();
 		void Save();
+		/** The key of that file in the password store; false if it gives none (right now). */
+		bool StoredKey(coplay::friends::Key32 &key) const;
+		/** The one next to the file, where there is no password store; false if there is none. */
+		bool KeyBesideFile(coplay::friends::Key32 &key) const;
+		/** Before the first save of new friends: the key that is there, else a new one, kept in the store or next to the file. */
+		void MakeFileKey();
 		/** Moves a file that could not be read out of the way before a new one is written; false (and `problem` says so) if it cannot be. */
 		bool PutAside();
 		/** Tells the own other devices about a changed friend, the friends key or the link key. */
@@ -485,6 +491,9 @@ class FriendsClient : public QObject
 		QTimer status_timer;
 		QString folder;
 		QString secret_name;
+		/** What seals the file, from when it was read or first written on: the password store is not asked again. */
+		coplay::friends::Key32 file_key{};
+		bool have_file_key = false;
 		QString server;
 		bool enabled = false;
 		bool online = false;

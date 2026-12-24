@@ -927,37 +927,74 @@ void FriendsClient::SetBackground(bool in_tray)
 
 // ------------------------------------------------------------------ the sealed state file
 
+bool FriendsClient::StoredKey(fc::Key32 &key) const
+{
+	// Tests give no name: they never touch the password store
+	return !secret_name.isEmpty() && Unhex(keystore::Load(secret_name), key);
+}
+
+bool FriendsClient::KeyBesideFile(fc::Key32 &key) const
+{
+	QFile key_file(QDir(folder).filePath(QStringLiteral("friends.key")));
+	return key_file.open(QIODevice::ReadOnly) && Unhex(QString::fromLatin1(key_file.readAll().trimmed()), key);
+}
+
+void FriendsClient::MakeFileKey()
+{
+	if(have_file_key)
+		return;
+	have_file_key = true;
+	if(StoredKey(file_key) || KeyBesideFile(file_key))
+		return;
+	coplay::RandomBytes(file_key.data(), file_key.size());
+	// Friends put aside (PutAside) may have their key in the store all the same, which only gives none at
+	// the moment: a new one never takes its place
+	const bool aside = !QDir(folder).entryList({ QStringLiteral("friends-*.unreadable") }, QDir::Files).isEmpty();
+	if(!secret_name.isEmpty() && !aside && keystore::Save(secret_name, Hex(file_key)))
+		return;
+	// Without a password store: a file only this user may read, next to the data
+	QFile key_file(QDir(folder).filePath(QStringLiteral("friends.key")));
+	if(key_file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+	{
+		key_file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+		key_file.write(Hex(file_key).toLatin1());
+		key_file.close();
+	}
+}
+
 void FriendsClient::Load()
 {
 	state = QJsonObject();
 	enabled = false;
+	have_file_key = false;
 	QFile file(QDir(folder).filePath(QStringLiteral("friends.dat")));
 	if(!file.open(QIODevice::ReadOnly))
 		return;
 	const QByteArray all = file.readAll();
 	const QByteArray head(kFileHead);
 	fc::Bytes sealed;
-	fc::Key32 key{};
-	// Tests give no name: they never touch the password store
-	QString key_hex = secret_name.isEmpty() ? QString() : keystore::Load(secret_name);
-	if(key_hex.isEmpty())
-	{
-		// No password store on this computer: the key sits next to the file
-		QFile key_file(QDir(folder).filePath(QStringLiteral("friends.key")));
-		if(key_file.open(QIODevice::ReadOnly))
-			key_hex = QString::fromLatin1(key_file.readAll().trimmed());
-	}
-	if(!all.startsWith(head) || !Unhex(key_hex, key) || !UnB64(QString::fromLatin1(all.mid(head.size()).trimmed()), sealed) || sealed.size() < 12 + 16)
+	// The key in the password store, or the one next to the file (KeyBesideFile): both are tried, since a
+	// store that gave none for a moment may have left the file with the other one
+	fc::Key32 stored{}, beside{};
+	const bool have_stored = StoredKey(stored), have_beside = KeyBesideFile(beside);
+	if(!all.startsWith(head) || (!have_stored && !have_beside) || !UnB64(QString::fromLatin1(all.mid(head.size()).trimmed()), sealed) || sealed.size() < 12 + 16)
 	{
 		problem = tr("The friends of this computer cannot be read: their key is not in the password store any more. A backup brings them back.");
 		return;
 	}
 	fc::Bytes plain;
-	if(!fc::Open(key.data(), sealed.data(), fc::Label("psrpt friends store"), fc::Bytes(sealed.begin() + 12, sealed.end()), plain))
+	auto opens = [&](const fc::Key32 &key) {
+		return fc::Open(key.data(), sealed.data(), fc::Label("psrpt friends store"), fc::Bytes(sealed.begin() + 12, sealed.end()), plain);
+	};
+	if(!(have_stored && opens(stored)) && !(have_beside && opens(beside)))
 	{
 		problem = tr("The friends of this computer cannot be read.");
 		return;
 	}
+	// Kept for every later save, so that it does not matter whether the store answers then; the store's
+	// own wherever there is one, also for a file that the other one opened
+	file_key = have_stored ? stored : beside;
+	have_file_key = true;
 	state = QJsonDocument::fromJson(ToQ(plain)).object();
 	CleanAvatars(state);
 	enabled = state.contains(QStringLiteral("identity"));
@@ -985,29 +1022,7 @@ void FriendsClient::Save()
 	if(folder.isEmpty() || !enabled)
 		return;
 	QDir().mkpath(folder);
-	fc::Key32 key{};
-	QString key_hex = secret_name.isEmpty() ? QString() : keystore::Load(secret_name);
-	QFile key_file(QDir(folder).filePath(QStringLiteral("friends.key")));
-	if(key_hex.isEmpty() && key_file.open(QIODevice::ReadOnly))
-	{
-		key_hex = QString::fromLatin1(key_file.readAll().trimmed());
-		key_file.close();
-	}
-	if(!Unhex(key_hex, key))
-	{
-		coplay::RandomBytes(key.data(), key.size());
-		key_hex = Hex(key);
-		if(secret_name.isEmpty() || !keystore::Save(secret_name, key_hex))
-		{
-			// Without a password store: a file only this user may read, next to the data
-			if(key_file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-			{
-				key_file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-				key_file.write(key_hex.toLatin1());
-				key_file.close();
-			}
-		}
-	}
+	MakeFileKey();
 	QJsonObject settings = state.value(QStringLiteral("settings")).toObject();
 	settings[QStringLiteral("state")] = my_state;
 	settings[QStringLiteral("free")] = my_free;
@@ -1016,7 +1031,7 @@ void FriendsClient::Save()
 	uint8_t nonce[12];
 	coplay::RandomBytes(nonce, sizeof(nonce));
 	fc::Bytes sealed;
-	if(!fc::Seal(key.data(), nonce, fc::Label("psrpt friends store"), ToBytes(json), sealed))
+	if(!fc::Seal(file_key.data(), nonce, fc::Label("psrpt friends store"), ToBytes(json), sealed))
 		return;
 	fc::Bytes all(nonce, nonce + 12);
 	all.insert(all.end(), sealed.begin(), sealed.end());
@@ -1128,6 +1143,7 @@ void FriendsClient::disable()
 		QFile::remove(QDir(folder).filePath(QStringLiteral("friends.key")));
 		if(!secret_name.isEmpty())
 			keystore::Remove(secret_name);
+		have_file_key = false;
 		emit changed();
 	};
 	if(!enabled)

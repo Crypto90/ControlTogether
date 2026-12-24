@@ -559,9 +559,9 @@ if(APPLE)
 endif()
 
 # Friends end to end: clients of the app against a friends server (test/friends-client.sh
-# starts one with php -S); not part of ctest, it needs PHP
+# starts one with php -S); not part of ctest, it needs PHP. The password store is the test's own
 if(COPLAY_ENABLE_TESTS)
-	add_executable(friends-client-test "${CMAKE_SOURCE_DIR}/test/friends-client.cpp" include/friends.h src/friends.cpp include/padfield.h src/padfield.cpp include/friendgift.h src/friendgift.cpp include/keystore.h src/keystore.cpp
+	add_executable(friends-client-test "${CMAKE_SOURCE_DIR}/test/friends-client.cpp" include/friends.h src/friends.cpp include/padfield.h src/padfield.cpp include/friendgift.h src/friendgift.cpp
 		include/chattext.h src/chattext.cpp include/coplaylinkpreview.h src/coplaylinkpreview.cpp)
 	target_include_directories(friends-client-test PRIVATE include)
 	target_compile_definitions(friends-client-test PRIVATE GIFT_VECTORS="${CMAKE_SOURCE_DIR}/test/web/gift-vectors.json")

@@ -4,7 +4,7 @@
 // own against a real friends server (server/friends/psrpt_friends.php). test/friends-client.sh
 // starts the server with php -S and runs this with its address. Nothing here touches the
 // player's settings or password store: the clients get no store name, their keys stay in the
-// temporary folders.
+// temporary folders, and the one part about the store has a stand-in.
 //
 // A request and a yes, statuses, chats both ways, link previews, a second device of the same
 // identity from a backup, friend codes, a new friend link, unfriending and blocking, and the
@@ -31,6 +31,7 @@
 
 #include "friends.h"
 #include "friendgift.h"
+#include "keystore.h"
 
 #include <coplay/crypto.h>
 #include <coplay/friends_crypto.h>
@@ -49,6 +50,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QHash>
 #include <QSet>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -63,6 +65,40 @@
 #include <functional>
 #include <initializer_list>
 #include <memory>
+
+// The password store, a stand-in for gui/src/keystore.cpp: what is in it, and whether it gives and
+// takes anything right now. As the app's, what the store did not take is kept until the app quits
+namespace keystore {
+
+static QHash<QString, QString> store, memory;
+static bool gives = true, takes = true;
+static int asked = 0;
+
+bool Save(const QString &name, const QString &secret, QString *)
+{
+	memory.remove(name);
+	(takes ? store : memory).insert(name, secret);
+	return takes;
+}
+
+QString Load(const QString &name)
+{
+	asked++;
+	return memory.contains(name) ? memory.value(name) : gives ? store.value(name) : QString();
+}
+
+void Remove(const QString &name)
+{
+	memory.remove(name);
+	store.remove(name);
+}
+
+QString StoreName()
+{
+	return QStringLiteral("a stand-in");
+}
+
+} // namespace keystore
 
 static int failures = 0;
 static int checks = 0;
@@ -457,8 +493,8 @@ static void LinkDevice(FriendsClient &c, FriendsClient &n)
 	Settle({ &c, &n });
 }
 
-/** What a client keeps in its folder, changed by the test (the clients there get no store name: the key is beside it). */
-static void ChangeState(const QString &folder, const std::function<void(QJsonObject &)> &change)
+/** What a client keeps in its folder, changed by the test with the key that is beside it; new_key (hex) seals it anew. */
+static void ChangeState(const QString &folder, const std::function<void(QJsonObject &)> &change, const QByteArray &new_key = QByteArray())
 {
 	namespace fc = coplay::friends;
 	const QByteArray head("PSRPT-FRIENDS 1\n");
@@ -472,11 +508,119 @@ static void ChangeState(const QString &folder, const std::function<void(QJsonObj
 	CHECK(key.size() == 32 && sealed.size() > 12 && fc::Open(k, s, label, fc::Bytes(s + 12, s + sealed.size()), plain));
 	QJsonObject state = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(plain.data()), static_cast<int>(plain.size()))).object();
 	change(state);
-	const QByteArray json = QJsonDocument(state).toJson(QJsonDocument::Compact);
-	CHECK(fc::Seal(k, s, label, fc::Bytes(json.begin(), json.end()), again));
+	const QByteArray json = QJsonDocument(state).toJson(QJsonDocument::Compact), anew = QByteArray::fromHex(new_key);
+	CHECK(fc::Seal(anew.isEmpty() ? k : reinterpret_cast<const uint8_t *>(anew.constData()), s, label, fc::Bytes(json.begin(), json.end()), again));
 	file.resize(0);
 	file.seek(0);
 	file.write(head + (sealed.left(12) + QByteArray(reinterpret_cast<const char *>(again.data()), static_cast<int>(again.size()))).toBase64(url64));
+}
+
+// The key of the friends' file is in the password store: one that gives none for a moment (it is
+// locked) costs nothing, whenever that happens
+static void KeyOutOfReach(const QString &server, const QTemporaryDir &dir)
+{
+	const QString name = QStringLiteral("friends-client-test"), folder = dir.filePath(QStringLiteral("locked"));
+	auto path = [&folder](const char *file) { return QDir(folder).filePath(QLatin1String(file)); };
+	auto read = [&path]() {
+		QFile f(path("friends.dat"));
+		return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+	};
+	auto aside = [&folder]() { return QDir(folder).entryList({ QStringLiteral("friends-*.unreadable") }, QDir::Files); };
+	// The app started: what it reads, then what `then` does with it. The store keeps what it has, the app forgets
+	auto start = [&](const std::function<void(FriendsClient &)> &then) {
+		keystore::memory.clear();
+		FriendsClient c;
+		c.SetStorage(folder, name);
+		c.SetServer(server);
+		then(c);
+		Settle({ &c });
+	};
+	auto locked = [](bool on) { keystore::gives = keystore::takes = !on; };
+	QString first;
+	start([&](FriendsClient &c) {
+		c.enable();
+		first = c.Fingerprint();
+	});
+	const QString key = keystore::store.value(name);
+	CHECK(!first.isEmpty() && key.size() == 64 && !QFile::exists(path("friends.key")));
+
+	// Locked while the app runs: what is saved then is read at the next start, with the same key
+	start([&](FriendsClient &c) {
+		CHECK(c.Enabled() && c.Fingerprint() == first);
+		const QByteArray before = read();
+		const int asked = keystore::asked;
+		locked(true);
+		c.SetMyState(QStringLiteral("busy"));
+		Settle({ &c });
+		CHECK(read() != before && !QFile::exists(path("friends.key")));
+		CHECK(keystore::asked == asked);
+		locked(false);
+	});
+	CHECK(keystore::store.value(name) == key);
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == first && c.MyState() == QLatin1String("busy")); });
+
+	// Locked as it starts: nothing is written, and Switch on friends brings them back once it is open
+	const QByteArray kept = read();
+	locked(true);
+	start([&](FriendsClient &c) {
+		CHECK(!c.Enabled() && !c.Problem().isEmpty());
+		c.SetMyState(QStringLiteral("away"));
+		CHECK(read() == kept && !QFile::exists(path("friends.key")));
+		locked(false);
+		c.enable();
+		CHECK(c.Enabled() && c.Fingerprint() == first && c.Problem().isEmpty() && aside().isEmpty());
+	});
+
+	// A file that is there with another key, next to it, while the store has its own (as an older version left it):
+	// it is read, and the store's key is good for it from its next save on
+	const QByteArray other(64, 'c');
+	auto older = [&](const QByteArray &from, const QByteArray &to) {
+		QFile key_file(path("friends.key"));
+		CHECK(key_file.open(QIODevice::WriteOnly | QIODevice::Truncate) && key_file.write(from) == from.size());
+		key_file.close();
+		ChangeState(folder, [](QJsonObject &) {}, to);
+		CHECK(key_file.open(QIODevice::WriteOnly | QIODevice::Truncate) && key_file.write(to) == to.size());
+	};
+	older(key.toLatin1(), other);
+	start([&](FriendsClient &c) {
+		CHECK(c.Enabled() && c.Fingerprint() == first && c.MyState() == QLatin1String("busy"));
+		c.SetMyState(QStringLiteral("online"));
+	});
+	CHECK(keystore::store.value(name) == key);
+	CHECK(QFile::remove(path("friends.key")));
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == first && c.MyState() == QLatin1String("online")); });
+
+	// Switched on anew while the store gives no key, though it would take one: the old file is put aside, and
+	// what opens it stays in the store
+	keystore::gives = false;
+	QString second;
+	start([&](FriendsClient &c) {
+		CHECK(!c.Enabled());
+		c.enable();
+		second = c.Fingerprint();
+		CHECK(c.Enabled() && second != first);
+	});
+	CHECK(keystore::store.value(name) == key && keystore::store.size() == 1 && aside().size() == 1);
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == second); });
+	keystore::gives = true;
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == second); });
+	CHECK(QFile::remove(path("friends.dat")) && QFile::rename(QDir(folder).filePath(aside().value(0)), path("friends.dat")));
+	start([&](FriendsClient &c) {
+		CHECK(c.Enabled() && c.Fingerprint() == first);
+		// Switched off: the key goes with the friends
+		c.disable();
+	});
+	CHECK(keystore::store.isEmpty() && !QFile::exists(path("friends.dat")) && !QFile::exists(path("friends.key")));
+
+	// No password store at all: the key is next to the file
+	locked(true);
+	start([&](FriendsClient &c) {
+		c.enable();
+		first = c.Fingerprint();
+	});
+	CHECK(QFile::exists(path("friends.key")));
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == first); });
+	locked(false);
 }
 
 /** What was written in a chat, sorted (messages of the same moment have no order). */
@@ -1710,6 +1854,7 @@ int main(int argc, char **argv)
 	Settle({ &a2 });
 	CHECK(!QFile::exists(dir.filePath(QStringLiteral("a2/friends.dat"))));
 
+	KeyOutOfReach(server, dir);
 	if(!www.isEmpty())
 	{
 		CardWithoutAnswer(server, www, dir);
