@@ -137,7 +137,8 @@ next sessions are the ones made in the app.
 1. Before the first group: `control` with `{"policy": "turns", "turnMinutes": 15,
    "hostTakesTurns": false, "guestSystemButtons": false}` and `lock` with
    `{"locked": false}`.
-2. Hand the group the `web` (or `app`) invite from `/v1/status`.
+2. Hand the group the `web` (or `app`) invite from `/v1/status`. Read it anew for each session: after one
+   with the [viewer queue](viewer-queue.md) or a [room link](supporters.md#the-room-link) on, the next has another.
 3. Watch `/v1/events`: who is here, whose turn it is.
 4. Near the end of the slot: `say` a warning.
 5. At the end: `start-over`. Everybody of this group is out, the next group gets

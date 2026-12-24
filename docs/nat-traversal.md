@@ -130,7 +130,9 @@ get that key over their own encrypted connection (`NewKey`, 0x3d), so that they 
 the host again. It comes from whoever hosts the session they are in, and their app
 keeps it in place of the one they joined with, also for Join again and in Recent
 sessions. A friend whose kept invite leads nowhere any more, or to somebody else,
-needs the host's again.
+needs the host's again. A computer's private key stays from session to session, unless
+strangers may have it: after a session with the viewer queue or a room link on, there is
+a new one before the next session's first note.
 
 ### 4. Punching
 

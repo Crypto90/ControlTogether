@@ -781,10 +781,12 @@ void TurnOff(Queue &q)
 	QueueActions a;
 	// Whose turn ends is who is there now: a viewer's place may be a friend's since (the relay went)
 	const std::vector<std::pair<std::string, uint8_t>> in = InRoomNow(ctinternal::HostCore(q.h));
+	bool goes_on = false;
 	{
 		std::lock_guard<std::mutex> lock(q.mutex);
 		if(!q.on)
 			return;
+		goes_on = !q.stop;
 		q.queue.InRoom(in, SteadyMs(), a);
 		q.queue.Close(a);
 		q.on = false;
@@ -794,6 +796,8 @@ void TurnOff(Queue &q)
 	Apply(q, a);
 	if(Host *host = ctinternal::HostCore(q.h))
 		host->SetQueueDoor(false);
+	if(goes_on)
+		ctinternal::HostQueueOver(q.h);
 	// The room link leads back to the room
 	ctinternal::HostPokeLink(q.h);
 	ctinternal::HostSendState(q.h);

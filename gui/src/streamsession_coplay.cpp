@@ -3515,11 +3515,17 @@ void StreamSession::coplayQueueOn(bool on)
 		CoPlayKeyWentToStrangers();
 		CoPlayQueueRoom();
 		coplay->queue->Start(coplay->host.get());
+		// The room link leads to the queue
+		CoPlayUpdateRoomLink();
 	}
 	else
+	{
 		coplay->queue->Stop();
-	// The room link leads to the queue (or back to the room)
-	CoPlayUpdateRoomLink();
+		// The viewers it called had the invite: the room gets another one, which who is in is handed, and the
+		// room link leads to that
+		coplayNewInvite();
+		emit CoPlayNotice(QString::fromStdString(coplay::QueueOffText(!GetCoPlayRoomLink().isEmpty())));
+	}
 	emit CoPlayQueueChanged();
 }
 

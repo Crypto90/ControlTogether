@@ -3121,10 +3121,28 @@ static void ViewerQueueHosting()
 	CHECK(WaitFor([&] { return hs.Field("action=sync", "state").find("\"e3e3e3e3e3e3e3e3\":{\"p\":0,\"s\":\"removed\"") != std::string::npos; }, 5000));
 
 	// Off: the server forgets it, the room link leads to the room again
+	ct_host_set_join_policy(h, 0);
 	ct_host_queue_on(h, 0);
 	CHECK(WaitFor([&] { return hs.Count("action=close") == 1 && hs.Field("action=close", "queue") == qid; }, 5000));
 	CHECK(WaitFor([&] { return hs.Says("\"queue\":{\"on\":false,\"id\":\"\""); }, 3000));
 	CHECK(WaitFor([&] { return !hs.Field("action=set&name=nova", "invite").empty() && hs.Field("action=set&name=nova", "queue").empty(); }, 5000));
+	// The room has a new invite: who is in is handed it, the one the viewers had leads in no more, however open the door
+	CHECK(WaitFor([&] { return hs.Says("The viewer queue is off, so there is a new invite") && hs.Says("your room link leads to your room again"); }, 3000));
+	const std::string fresh = TextOf(hs.State(), "invite");
+	CHECK(!fresh.empty() && fresh != inv);
+	const std::string fresh_key = fresh.substr(fresh.rfind('/') + 1, 22);
+	CHECK(WaitFor([&] { return hs.Field("action=set&name=nova", "invite").find(fresh_key) != std::string::npos; }, 5000));
+	CHECK(WaitFor([&] { return ava.Heard("{\"event\":\"invite\",\"invite\":"); }, 5000));
+	for(const bool with_new : { false, true })
+	{
+		QueueGuest late;
+		ct_callbacks lcb = QueueGuestCallbacks(late);
+		ct_session *l = ct_session_new(with_new ? fresh.c_str() : inv, "Late", 705, CT_CONTROLLER_DUALSENSE, &lcb, why, sizeof(why));
+		CHECK(l && JoinWithin(l, 2500) == (with_new ? 1 : 0));
+		CHECK(!late.waited);
+		if(l)
+			ct_session_free(l);
+	}
 	// On again, and the host stops: the queue is closed before the room goes
 	ct_host_queue_on(h, 1);
 	CHECK(WaitFor([&] { return hs.Count("action=open") == 2; }, 5000));

@@ -2,11 +2,14 @@
 //
 // The setting sets (gui/src/settings.cpp), in a folder of the test's own: a set renamed keeps everything in it,
 // also by upper and lower case alone and where both names lead to one store, as on Windows. A settings file opened
-// takes the place of its own set alone, which is kept in a file first, and any other file changes nothing.
+// takes the place of its own set alone, which is kept in a file first, and any other file changes nothing. And a set's
+// private invite, made new when strangers may have it.
 //
 //   build/test/settings-unit
 
 #include <settings.h>
+
+#include <coplay/invite.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -287,6 +290,73 @@ static void Opening(const QString &dir)
 	}
 }
 
+/** The private invite stays from session to session, unless strangers have it: then the next session has another. */
+static void NewInvites()
+{
+	Settings s{QString()};
+	// None yet: nothing to make new
+	CHECK(!s.RenewCoPlaySecretAfterStrangers());
+	CHECK(s.GetCoPlaySecret().isEmpty() && !s.GetCoPlayNewInviteUnsaid());
+	s.SetCoPlaySecret("friends");
+	CHECK(!s.RenewCoPlaySecretAfterStrangers());
+	CHECK(s.GetCoPlaySecret() == "friends");
+	// A viewer the queue called had it. Whatever ended that session: the next start of the app knows
+	s.SetCoPlaySecretWithStrangers("friends");
+	s.Sync();
+	{
+		Settings next{QString()};
+		CHECK(next.RenewCoPlaySecretAfterStrangers());
+		coplay::Secret secret;
+		CHECK(coplay::SecretFromString(next.GetCoPlaySecret().toStdString(), secret));
+		CHECK(next.GetCoPlayNewInviteUnsaid());
+		// Once, and the new one stays
+		const QString fresh = next.GetCoPlaySecret();
+		CHECK(!next.RenewCoPlaySecretAfterStrangers());
+		CHECK(next.GetCoPlaySecret() == fresh);
+		next.SetCoPlayNewInviteUnsaid(false);
+		CHECK(!next.GetCoPlayNewInviteUnsaid());
+	}
+}
+
+/** Where nothing is noted about who had the invite: what else is in the set says it, once. */
+static void InvitesNotNoted()
+{
+	struct { const char *set; QMap<QString, QVariant> in_it; bool renewed; } sets[] = {
+		{ "friends", {}, false },
+		{ "relay", { { "coplay/relay_mode", 2 }, { "coplay/relay", "psrpt-relay://relay.example" }, { "supporter/key", "a key" } }, false },
+		{ "queue", { { "coplay/queue/seats", 2 } }, true },
+		{ "link", { { "supporter/room_name", "nico" } }, true },
+		{ "link given up", { { "supporter/room_name", "" } }, true },
+	};
+	for(const auto &one : sets)
+	{
+		{
+			Settings before(one.set);
+			before.SetCoPlaySecret("friends");
+			for(auto i = one.in_it.cbegin(); i != one.in_it.cend(); ++i)
+				before.SetValue(i.key(), i.value());
+		}
+		Settings s(one.set);
+		CHECK(s.RenewCoPlaySecretAfterStrangers() == one.renewed);
+		CHECK((s.GetCoPlaySecret() != "friends") == one.renewed);
+		CHECK(s.GetCoPlayNewInviteUnsaid() == one.renewed);
+		// Once: from now on it is noted when strangers get it, whatever is set
+		const QString kept = s.GetCoPlaySecret();
+		s.SetValue("coplay/queue/seats", 3);
+		s.SetSupporterRoomName("nico");
+		s.Sync();
+		Settings next(one.set);
+		CHECK(!next.RenewCoPlaySecretAfterStrangers());
+		CHECK(next.GetCoPlaySecret() == kept);
+	}
+
+	// The queue's key is one for all sets
+	Settings s("queue key");
+	s.SetCoPlaySecret("friends");
+	s.SetQueueKey("Ctrl+Alt+Q");
+	CHECK(s.RenewCoPlaySecretAfterStrangers());
+}
+
 int main(int argc, char *argv[])
 {
 	QTemporaryDir dir;
@@ -297,8 +367,10 @@ int main(int argc, char *argv[])
 	QCoreApplication app(argc, argv);
 	QCoreApplication::setOrganizationName(QStringLiteral("ControlTogether test"));
 	QCoreApplication::setApplicationName(QStringLiteral("settings-unit"));
-	for(const char *set : { "", "-living room", "-sofa", "-attic", "-guest" })
+	for(const char *set : { "", "-living room", "-sofa", "-attic", "-guest", "-friends", "-relay", "-queue", "-link", "-link given up", "-queue key" })
 		QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName() + set).clear();
+	NewInvites();
+	InvitesNotNoted();
 	Renaming();
 	Opening(dir.path());
 	std::printf("%d checks, %d failed\n", checks, failed);

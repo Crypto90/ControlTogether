@@ -3894,6 +3894,21 @@ std::string HostName(ct_host *h) { return h ? h->name : std::string(); }
 
 // For the viewer queue (ctqueue_internal.h)
 
+void HostQueueOver(ct_host *h)
+{
+	std::lock_guard<std::recursive_mutex> one(h->key_mutex);
+	{
+		// The relay went: RelayGone() ended the queue, and makes the new invite itself
+		std::lock_guard<std::mutex> lock(h->mutex);
+		if(h->fell_back)
+			return;
+	}
+	if(!h->host || h->host->Reach().relay_fallback)
+		return;
+	h->NewKey(false);
+	ExtrasNotice(h, QueueOffText(HostHasLink(h)));
+}
+
 bool HostHasLink(ct_host *h)
 {
 	std::lock_guard<std::mutex> lock(h->extras->mutex);

@@ -621,7 +621,7 @@ Usually not: with most routers friends get in by themselves, through the meeting
 The IP addresses of the computers that ask it, like any web server. It cannot read the notes the apps leave there, never sees the session's key, and no picture, sound or controller data passes through it. The **Meeting point** switch under **Settings → Network & invites** turns it off; then the forwarded port is the only way in.
 
 **Is the invite safe to share?**
-It is the key to your session, so give it only to the people who should join. Everything between host and guests is encrypted with it, and **New invites…** under **Settings → Network & invites** makes old ones stop working.
+It is the key to your session, so give it only to the people who should join. Everything between host and guests is encrypted with it, and **New invites…** under **Settings → Network & invites** makes old ones stop working. On a computer your private invite stays the same from session to session, so that friends can keep it; after a session with the [viewer queue](docs/viewer-queue.md) or your [room link](docs/supporters.md#the-room-link) on, the app makes a new one by itself and says so.
 
 **Can strangers get into my session?**
 Only into a public room, or with an invite, a room code or a room link of yours that reached them, and only as you set it up: with **Ask to join** under **Who gets in** on the Host page, nobody sees or plays anything before you let them in. Choose that for a private session too when its link stands where everybody reads it. Your private invites never appear on the list; a public room has a key of its own, which is new for every public session. **Closed to newcomers** in the stream menu takes the room off the list.

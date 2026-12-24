@@ -13,6 +13,7 @@
 #include <QKeySequence>
 #include <QCoreApplication>
 
+#include <algorithm>
 #include <filesystem>
 
 #include <chiaki/config.h>
@@ -2836,6 +2837,31 @@ QString Settings::GetCoPlayMeetKey()
 		settings.setValue("coplay/meet_key", text);
 	}
 	return text;
+}
+
+/**
+ * Whether the viewer queue or a room link was used with this set, as far as it says: a choice made in the queue's
+ * window (its key is one for all sets, `all`), or a room link's name, which stays, empty, where it was given up.
+ */
+static bool HadStrangers(const QSettings &set, const QSettings &all)
+{
+	if(set.contains("supporter/room_name") || all.contains("queue/key"))
+		return true;
+	const QStringList keys = set.allKeys();
+	return std::any_of(keys.cbegin(), keys.cend(), [](const QString &key) { return key.startsWith(QLatin1String("coplay/queue/")); });
+}
+
+bool Settings::RenewCoPlaySecretAfterStrangers()
+{
+	// Nothing noted in this set yet: once, what else is in it says whether strangers may have the invite
+	if(!settings.contains("coplay/secret_with_strangers"))
+		SetCoPlaySecretWithStrangers(HadStrangers(settings, default_settings) ? GetCoPlaySecret() : QString());
+	const QString secret = GetCoPlaySecret();
+	if(secret.isEmpty() || secret != GetCoPlaySecretWithStrangers())
+		return false;
+	SetCoPlaySecret(QString::fromStdString(coplay::SecretToString(coplay::GenerateSecret())));
+	SetCoPlayNewInviteUnsaid(true);
+	return true;
 }
 
 void Settings::SetCoPlayRelayMaxKbps(const QString &link, bool project, uint32_t kbps)

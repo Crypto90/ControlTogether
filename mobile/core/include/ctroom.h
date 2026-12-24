@@ -337,7 +337,8 @@ void ct_session_set_ticket(ct_session *session, const char *ticket);
 
 /*
  * The host: the viewer queue on or off, after ct_host_start. On only with a relay (the state's queue
- * "allowed"); off ends every turn. While it is on, nobody without a ticket gets in by themselves
+ * "allowed"); off ends every turn, and the room gets a new invite, which who is in is handed
+ * and the state's "notice" tells of. While it is on, nobody without a ticket gets in by themselves
  * (they knock), and the room link leads to the queue instead of the room. This and the queue's other
  * calls never wait: the queue's thread does them in turn, and the state callback says it a moment later.
  *

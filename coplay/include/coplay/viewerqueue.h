@@ -232,6 +232,9 @@ class ViewerQueue
 		uint64_t round_ends_ms = 0;
 };
 
+/** For the host, once its queue is off and the room has the new invite: why there is one, and where its room link leads. */
+std::string QueueOffText(bool room_link);
+
 /** The code after "!join" in a chat message ("!join k7p2" -> "K7P2"), or "" when it is not one. */
 std::string JoinCommandCode(const std::string &text);
 

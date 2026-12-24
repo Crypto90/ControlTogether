@@ -122,6 +122,8 @@ ctqueue::Queue &HostQueue(ct_host *h);
 void HostSendState(ct_host *h);
 /** The room link's thread hears that the queue went on or off: the link leads to the queue, or back to the room. */
 void HostPokeLink(ct_host *h);
+/** The queue is off and the room goes on: it gets a new invite, which its viewers do not have, and the host is told. */
+void HostQueueOver(ct_host *h);
 /** Whether this host has a room link. */
 bool HostHasLink(ct_host *h);
 /** For the core's test, before the start: the relay set counts as the project's, which the session may go on without. */

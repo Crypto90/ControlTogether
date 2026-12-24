@@ -157,6 +157,7 @@ QtObject {
     property bool coplayControllerOnly: false
     property bool coplayAutoReconnect: false
     property string coplayInvite: ""
+    property bool coplayNewInviteUnsaid: false
     property string coplayLocalAddress: ""
     property string coplayInviteLan: ""
     property string coplayInvitePublic: ""
@@ -348,6 +349,7 @@ QtObject {
     function seenPurchases() { return undefined; }
     function noteGiven() { return undefined; }
     function coplayNewKey() { return undefined; }
+    function coplayNewInviteSaid() { return undefined; }
     function coplayCopyInvite() { return undefined; }
     function coplayLookupPublicAddress() { return undefined; }
     function coplayRefreshPublicAddress() { return undefined; }

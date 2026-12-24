@@ -17,6 +17,7 @@ BackendBase {
     readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")
 
     settings: SettingsBase {
+        function coplayNewInviteSaid() { coplayNewInviteUnsaid = false; }
         // Emotes: their sounds on, the controller's wheel on, the free pack
         coplayEmoteSounds: true
         coplayEmoteCombo: true

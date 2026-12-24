@@ -89,6 +89,12 @@ turns your session away, the link leads nowhere until you share again: whoever f
 it would learn your address. After your support ends, the link says so, and the name stays
 yours for 90 days.
 
+**Your private invite with it.** The link hands out the session's invite, and anybody may
+have the link. So after a session it led to, your computer makes a new private invite for
+the next one and says so. Friends in your Friends list, and whoever uses the room link,
+notice nothing; an invite you sent by hand has to be sent again. (Phones and tablets make
+a new one for every session anyway.)
+
 **Its preview.** Shared in a chat app that shows previews of links, the room link
 shows a preview of its own: "YourName’s room · ControlTogether",
 "Join from your browser or the app, whenever YourName plays." and a picture with your

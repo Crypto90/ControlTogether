@@ -32,6 +32,15 @@ Who is called and does not come in within a minute loses the turn (*Skip who isn
 line* off stops new places; switching the queue off ends every turn. On phones and tablets the queue works the same;
 they read the chat while you are live from them (since 1.4.5).
 
+**Your invite afterwards.** To play, a viewer's app gets your room's invite, for one turn. So when you switch the queue
+off, the room gets a new invite, and a notice says so: who is in has it by themselves, the viewers do not. And once
+the session is over, a computer makes a new private invite for the next one (phones and tablets have a new one for every
+session anyway). Friends in your Friends list get in through your status as before; send everybody else the new one. A
+console that reconnects, sleeps or is replaced by another source is still the same session. Its queue is off then, and
+whoever is new and comes with an invite from before knocks, whatever **Who gets in** says, until there is a new invite.
+A room link of your own leads to your room again once the queue is off: if it stands on your stream, choose
+**Ask to join** under **Who gets in** first.
+
 ## A guest runs the queue
 
 Your console or computer shares the game, and a friend in the room streams it on their own channel: their viewers can play too.

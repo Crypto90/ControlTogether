@@ -1759,6 +1759,25 @@ void QmlSettings::coplayNewKey()
     emit coplayChanged();
 }
 
+bool QmlSettings::coplayRenewKeyAfterStrangers()
+{
+    if (!settings->RenewCoPlaySecretAfterStrangers())
+        return false;
+    emit coplayChanged();
+    return true;
+}
+
+bool QmlSettings::coplayNewInviteUnsaid() const
+{
+    return settings->GetCoPlayNewInviteUnsaid();
+}
+
+void QmlSettings::coplayNewInviteSaid()
+{
+    settings->SetCoPlayNewInviteUnsaid(false);
+    emit coplayChanged();
+}
+
 void QmlSettings::coplayCopyInvite()
 {
     QGuiApplication::clipboard()->setText(coplayInvite());

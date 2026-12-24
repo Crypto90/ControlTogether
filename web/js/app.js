@@ -2849,7 +2849,7 @@ function onClosed(reason) {
   if (reason === 'kicked' || reason === 'ended') {
     leaveStage();
     message(reason === 'kicked' ? 'You were removed' : 'The session is over',
-      reason === 'kicked' ? 'The host removed you from the session.' : 'The host has stopped sharing. When they share again, the same link lets you back in.',
+      reason === 'kicked' ? 'The host removed you from the session.' : 'The host has stopped sharing. When they share again, the same link lets you back in, unless they have a new one by then.',
       'Join again', reason === 'kicked');
     return;
   }

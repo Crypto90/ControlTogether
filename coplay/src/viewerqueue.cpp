@@ -70,6 +70,12 @@ const char *QueueAccountFrom(const std::string &account)
 	return account.compare(0, 2, "UC") == 0 ? "youtube" : "twitch";
 }
 
+std::string QueueOffText(bool room_link)
+{
+	return std::string("The viewer queue is off, so there is a new invite: the one its viewers had no longer works. Who is in has the new one")
+		+ (room_link ? ", and your room link leads to your room again." : ".");
+}
+
 std::string JoinCommandCode(const std::string &text)
 {
 	size_t i = 0;

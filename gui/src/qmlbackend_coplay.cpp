@@ -113,8 +113,9 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         return;
     }
     QString player = name.trimmed().left(static_cast<int>(coplay::kMaxNameLength));
-    settings->SetCoPlayLastInvite(invite_text.trimmed());
+    // By a room link, or as a viewer of a streamer's queue: that link is kept. What it led to is for this once
     coplay_join_text = coplay_room_link_text.isEmpty() ? invite_text.trimmed() : coplay_room_link_text;
+    settings->SetCoPlayLastInvite(coplay_join_text);
     settings->SetCoPlayName(player);
     settings->SetCoPlayControllerOnly(controller_only);
 
@@ -323,9 +324,11 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         info.coplay_client_config = client_config;
         info.coplay_joined_room = joined_room;
 
-        // For the list of sessions joined before: who hosted it, and on what
-        settings_qml->recent()->Joined(joined_invite, QString::fromStdString(welcome.host_name),
-            CoPlayRecent::ConsoleOf(welcome.stream.ps5, static_cast<int>(welcome.stream.source)));
+        // For the list of sessions joined before: who hosted it, and on what (not a turn of a viewer queue: its
+        // ticket lets in once)
+        if (client_config->ticket.empty())
+            settings_qml->recent()->Joined(joined_invite, QString::fromStdString(welcome.host_name),
+                CoPlayRecent::ConsoleOf(welcome.stream.ps5, static_cast<int>(welcome.stream.source)));
         emit coplayJoinFinished(true, QString());
         createSession(info);
     });
@@ -412,10 +415,9 @@ void QmlBackend::coplayQueueJoin(const QString &queue, const QString &name, bool
                 return;
             // Our turn: into the room with the ticket. Joining again later goes by the link, which leads to the queue
             coplay_join_ticket = ticket;
-            const QString link = coplay_queue_link;
+            coplay_room_link_text = coplay_queue_link;
             joinCoPlay(invite, coplay_queue_name, coplay_queue_controller_only);
-            if (!link.isEmpty() && coplay_join_text == invite)
-                coplay_join_text = link;
+            coplay_room_link_text.clear();
         });
     }
     coplay_queue_name = name.trimmed().left(static_cast<int>(coplay::kMaxNameLength));

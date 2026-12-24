@@ -412,6 +412,15 @@ class Settings : public QObject
 		 */
 		QString GetCoPlaySecretWithStrangers() const	{ return settings.value("coplay/secret_with_strangers").toString(); }
 		void SetCoPlaySecretWithStrangers(const QString &s)	{ settings.setValue("coplay/secret_with_strangers", s); }
+		/**
+		 * No session goes on with the private invite: where strangers have it, it is made new. @return whether it was,
+		 * which is then to be said once (GetCoPlayNewInviteUnsaid()), in this run of the app or the next. Where nothing
+		 * is noted yet, the set is looked through once: settings of the viewer queue or a room link in it mean that
+		 * strangers may have the invite, a relay alone does not.
+		 */
+		bool RenewCoPlaySecretAfterStrangers();
+		bool GetCoPlayNewInviteUnsaid() const	{ return settings.value("coplay/new_invite_unsaid", false).toBool(); }
+		void SetCoPlayNewInviteUnsaid(bool unsaid)	{ settings.setValue("coplay/new_invite_unsaid", unsaid); }
 		/** This app's own at the meeting point (coplay::MeetConfig::host_key), made the first time it is asked for. */
 		QString GetCoPlayMeetKey();
 		QString GetCoPlayName() const			{ return settings.value("coplay/name").toString(); }
