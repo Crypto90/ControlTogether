@@ -381,7 +381,7 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 	}
 	// Entrances (web/js/entrances.js draws them as the page does), their drawings from the app: Pop in's
 	// resources, a premium entrance's kept file (LiveEntrances)
-	else if(path == "/js/entrances.js" || path == "/js/entrancemotion.js" || path == "/js/entrancefiles.js")
+	else if(path == "/js/entrances.js" || path == "/js/entrancedraw.js" || path == "/js/entrancemotion.js" || path == "/js/entrancefiles.js")
 		ServeResource(socket, path, false);
 	// The looks' entrances that came as data (style, colours, words), and their typefaces
 	else if(path == "/entrances/list.json")

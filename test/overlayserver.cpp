@@ -17,6 +17,7 @@
 #include <QEventLoop>
 #include <QImage>
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QTcpSocket>
 
 #include <cstdio>
@@ -121,6 +122,25 @@ int main(int argc, char **argv)
 	Check("the state", Ask(port, "GET", "/state", own).contains("\"name\":\"Leo\""));
 	Check("the events", Ask(port, "GET", "/events", own, [](const QByteArray &in) { return in.contains("event: state"); }).contains("event: state"));
 	Check("its own page may say who it is", Status(Ask(port, "GET", "/state", own + "Origin: http://localhost:" + number + "\r\n")) == 200);
+
+	// ---- its pages find every script and style they start with, and what those scripts import
+	QStringList files = { "/", "/alerts", "/scene/current" };
+	for(int i = 0; i < files.size(); i++)
+	{
+		const QByteArray answer = Ask(port, "GET", files[i].toUtf8(), own);
+		Check("a file of its pages", Status(answer) == 200, files[i].toUtf8());
+		static const QRegularExpression named(R"re((?:<script[^>]* src|<link[^>]* href)="([^"]+)"|^\s*import\b[^;]*'([^']+)';)re",
+			QRegularExpression::MultilineOption);
+		auto it = named.globalMatch(QString::fromUtf8(answer));
+		while(it.hasNext())
+		{
+			const QRegularExpressionMatch m = it.next();
+			const QString file = QUrl(files[i]).resolved(QUrl(m.captured(1) + m.captured(2))).path();
+			if(!files.contains(file))
+				files.append(file);
+		}
+	}
+	Check("with the entrances' drawing", files.contains("/js/entrancedraw.js") && files.size() > 20, files.join(' ').toUtf8());
 
 	// ---- another name that leads here, and other pages
 	for(const char *target : { "/", "/state", "/events", "/voice", "/config", "/cam/1.jpg", "/cam/1.mjpg", "/scene/data", "/scene/current", "/alerts" })

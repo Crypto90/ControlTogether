@@ -1,0 +1,13 @@
+<RCC>
+  <!-- What the overlay's pages show and play from the app's resources (gui/res/resources.qrc, gui/src/qml/qml.qrc) -->
+  <qresource prefix="/">
+    <file alias="scenes/AlertMotion.js">../gui/src/qml/scenes/AlertMotion.js</file>
+    <file alias="icons/ui/app-icon.svg">../gui/res/ui/app-icon.svg</file>
+    <file alias="fonts/PlusJakartaSans.ttf">../gui/res/fonts/PlusJakartaSans.ttf</file>
+    <file alias="twitch/follow-big.svg">../gui/res/twitch/follow-big.svg</file>
+    <file alias="sounds/follow.flac">../gui/res/sounds/follow.flac</file>
+    <file alias="sounds/presses/presses.mp3">../web/sounds/presses/presses.mp3</file>
+    <file alias="sounds/presses/presses.json">../web/sounds/presses/presses.json</file>
+    <file alias="entrances/hello/plate.svg">../web/img/entrances/hello/plate.svg</file>
+  </qresource>
+</RCC>

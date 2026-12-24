@@ -583,7 +583,8 @@ if(COPLAY_ENABLE_TESTS)
 	target_link_libraries(streampeople-test Qt::Core)
 	# The OBS overlay's server over real sockets, with stand-ins for the session and the rest (test/overlayserver.cpp)
 	add_executable(overlayserver-test "${CMAKE_SOURCE_DIR}/test/overlayserver.cpp" "${CMAKE_SOURCE_DIR}/test/overlay/streamsession.h"
-		include/overlayserver.h src/overlayserver.cpp include/skins.h src/skins.cpp res/overlay/overlay.qrc)
+		include/overlayserver.h src/overlayserver.cpp include/skins.h src/skins.cpp res/overlay/overlay.qrc
+		"${CMAKE_SOURCE_DIR}/test/overlaypages.qrc")
 	target_include_directories(overlayserver-test BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/test/overlay" include)
 	target_link_libraries(overlayserver-test coplay Qt::Core Qt::Gui Qt::Network Qt::Svg)
 	set_target_properties(overlayserver-test PROPERTIES AUTOMOC ON AUTORCC ON)
