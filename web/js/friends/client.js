@@ -69,6 +69,8 @@ const CARD_CACHE_MS = 10 * 60 * 1000;
 const CARD_REFUSED = ['banned', 'bad_card', 'bad_signature', 'malformed', 'version', 'unknown_op', 'too_big'];
 const POLL_VISIBLE_MS = 30000;
 const POLL_HIDDEN_MS = 120000;
+/** What waits in the boxes is read in this many answers at most, the rest at the next poll. */
+const POLL_ROUNDS = 200;
 const CALL_TIMEOUT_MS = 15000;
 const MAX_ANSWER = 4 * 1024 * 1024;
 const DEVICE_KIND_WEB = 2;
@@ -2873,9 +2875,10 @@ export class FriendsClient extends EventTarget {
       const now = this.#group(gid);
       if (after && num((notes.at(-1) || {}).id) - after > notes.length && now && isObject(now.mine)) now.mine.over = true;
       await this.#takeGroupNotes(gid, notes);
-      await this.#askForKeys(gid);
-      // More waiting than one answer holds: again once these are read
-      if (answer.more === true) this.#pollAgain = true;
+      // Read to its end: a sender key that is still missing is not in the box. More waiting than one
+      // answer holds: again once these are read
+      if (answer.more !== true) await this.#askForKeys(gid);
+      else if (Math.trunc(num((this.#group(gid) || {}).after)) > after) this.#pollAgain = true;
     }));
   }
 
@@ -3631,10 +3634,11 @@ export class FriendsClient extends EventTarget {
     }
     this.#polling = this.#task(async () => {
       try {
+        let rounds = 0;
         do {
           this.#pollAgain = false;
-          await this.#pollOnce();
-        } while (this.#pollAgain && this.#enabled);
+          await this.#pollOnce(rounds === 0);
+        } while (this.#pollAgain && this.#enabled && ++rounds < POLL_ROUNDS);
       } finally {
         this.#polling = null;
       }
@@ -3642,14 +3646,17 @@ export class FriendsClient extends EventTarget {
     return this.#polling;
   }
 
-  async #pollOnce() {
+  /** What waits on the server, as much as one answer holds; `first`: and what is to be tried again at each poll. */
+  async #pollOnce(first) {
     if (!this.#enabled) return;
-    // The card, when the server did not take it (or did not answer) the last time
-    if (this.#cardDue && !this.#publishing) this.#publishCard();
-    // The groups, when not everybody has heard of a change of the card yet
-    this.#spawn(this.#tellGroups());
-    // The friend code's alias, when it is due
-    this.#spawn(this.#putCode());
+    if (first) {
+      // The card, when the server did not take it (or did not answer) the last time
+      if (this.#cardDue && !this.#publishing) this.#publishCard();
+      // The groups, when not everybody has heard of a change of the card yet
+      this.#spawn(this.#tellGroups());
+      // The friend code's alias, when it is due
+      this.#spawn(this.#putCode());
+    }
     const device = b64(this.#ownDevice() || new Uint8Array(0));
     const lk = unhex(this.#state.lk, 16);
     await Promise.all([
@@ -3657,9 +3664,8 @@ export class FriendsClient extends EventTarget {
       (async () => {
         const { ok, answer } = await this.#call('inbox_get', { device }, true);
         if (!ok) return;
-        await this.#takeNotes(answer.notes, false, 'device', device);
-        // More waiting than one answer holds: again once these are taken away
-        if (answer.more === true) this.#pollAgain = true;
+        // More waiting than one answer holds: again once some of these are taken away
+        if ((await this.#takeNotes(answer.notes, false, 'device', device)) && answer.more === true) this.#pollAgain = true;
         if (typeof answer.prekeys === 'number' && answer.prekeys < PREKEY_LOW) this.#spawn(this.#topUpPrekeys());
       })(),
       // The groups' boxes
@@ -4194,12 +4200,15 @@ export class FriendsClient extends EventTarget {
 
   // ---------------------------------------------------------------- receiving
 
-  /** Notes from an inbox or the request box: unknown senders' cards first, then each one, then the ack. */
+  /**
+   * Notes from an inbox or the request box: unknown senders' cards first, then each one, then the ack.
+   * Resolves to whether the server took some of them away.
+   */
   async #takeNotes(notesIn, fromRequestBox, ackField, ackValue) {
     const notes = Array.isArray(notesIn) ? notesIn.filter(isObject) : [];
-    if (!notes.length) return;
+    if (!notes.length) return false;
     const ownDevice = this.#ownDevice();
-    if (!ownDevice) return;
+    if (!ownDevice) return false;
     const read = notes.map((n) => {
       const bytes = unb64(n.note);
       return { id: str(n.id), bytes, e: bytes ? fc.decodeEnvelope(bytes) : null };
@@ -4224,7 +4233,9 @@ export class FriendsClient extends EventTarget {
       if (e && fromRequestBox && !bytesEqual(e.toDevice, ownDevice)) continue;
       if (!e || (await this.#handleEnvelope(bytes, fromRequestBox)) || gone.has(b64(e.fromFp))) ids.push(id);
     }
-    if (ids.length) await this.#call('inbox_ack', { [ackField]: ackValue, ids: ids.join(',') }, true);
+    if (!ids.length) return false;
+    const { ok, answer } = await this.#call('inbox_ack', { [ackField]: ackValue, ids: ids.join(',') }, true);
+    return ok && num(answer.removed) > 0;
   }
 
   /** False if it has to wait (the sender's card is missing); true once it is done with, opened or not. */

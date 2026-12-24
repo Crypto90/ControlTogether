@@ -601,6 +601,13 @@ FriendsClient::FriendsClient(QObject *parent) : QObject(parent), network(new QNe
 	server = QString::fromLatin1(kDefaultServer);
 	poll_timer.setInterval(30000);
 	connect(&poll_timer, &QTimer::timeout, this, &FriendsClient::Poll);
+	for(QTimer *timer : { &more_timer, &more_groups_timer })
+	{
+		timer->setSingleShot(true);
+		timer->setInterval(1500);
+	}
+	connect(&more_timer, &QTimer::timeout, this, &FriendsClient::Poll);
+	connect(&more_groups_timer, &QTimer::timeout, this, &FriendsClient::PollGroups);
 	status_timer.setInterval(static_cast<int>(kStatusPutMs));
 	connect(&status_timer, &QTimer::timeout, this, &FriendsClient::PutStatus);
 	link_timer.setInterval(1500);
@@ -1536,10 +1543,12 @@ void FriendsClient::Poll()
 	Call(QStringLiteral("inbox_get"), { { QStringLiteral("device"), device } }, true, [this, device](bool ok, const QJsonObject &answer) {
 		if(!ok)
 			return;
-		TakeNotes(answer.value(QStringLiteral("notes")).toArray(), false, QStringLiteral("device"), device);
-		// More waiting than one answer holds: again once these are taken away
-		if(answer.value(QStringLiteral("more")).toBool())
-			QTimer::singleShot(1500, this, &FriendsClient::Poll);
+		// More waiting than one answer holds: again once some of these are taken away
+		TakeNotes(answer.value(QStringLiteral("notes")).toArray(), false, QStringLiteral("device"), device,
+			[this, more = answer.value(QStringLiteral("more")).toBool()]() {
+				if(more)
+					more_timer.start();
+			});
 		if(answer.contains(QStringLiteral("prekeys")) && answer.value(QStringLiteral("prekeys")).toInt() < kPrekeyLow)
 			TopUpPrekeys();
 	});
@@ -3477,7 +3486,8 @@ void FriendsClient::SyncOwn(const QString &friend_fp, bool fk, bool lk)
 
 // ------------------------------------------------------------------ receiving
 
-void FriendsClient::TakeNotes(const QJsonArray &notes, bool from_request_box, const QString &ack_field, const QString &ack_value)
+void FriendsClient::TakeNotes(const QJsonArray &notes, bool from_request_box, const QString &ack_field, const QString &ack_value,
+	std::function<void()> taken)
 {
 	fc::DeviceId own_device{};
 	OwnDevice(state, own_device);
@@ -3496,7 +3506,7 @@ void FriendsClient::TakeNotes(const QJsonArray &notes, bool from_request_box, co
 	// Senders the server has no card of: their notes can never be opened and go (a box full of
 	// them would keep real requests out)
 	auto gone = std::make_shared<QSet<QString>>();
-	auto handle = [self, notes, from_request_box, ack_field, ack_value, own_device, gone]() {
+	auto handle = [self, notes, from_request_box, ack_field, ack_value, own_device, gone, taken]() {
 		if(!self)
 			return;
 		QStringList ids;
@@ -3515,7 +3525,13 @@ void FriendsClient::TakeNotes(const QJsonArray &notes, bool from_request_box, co
 				qCDebug(lcFriends) << "note kept for later: the sender's card is missing";
 		}
 		if(!ids.isEmpty())
-			self->Call(QStringLiteral("inbox_ack"), { { ack_field, ack_value }, { QStringLiteral("ids"), ids.join(QLatin1Char(',')) } }, true, nullptr);
+		{
+			self->Call(QStringLiteral("inbox_ack"), { { ack_field, ack_value }, { QStringLiteral("ids"), ids.join(QLatin1Char(',')) } }, true,
+				[taken](bool ok, const QJsonObject &answer) {
+					if(taken && ok && answer.value(QStringLiteral("removed")).toInt() > 0)
+						taken();
+				});
+		}
 	};
 	if(unknown.isEmpty())
 	{
@@ -4853,15 +4869,19 @@ void FriendsClient::PollGroups()
 					g[QStringLiteral("mine")] = mine;
 					PutGroup(state, gid, g);
 				}
-				TakeGroupNotes(gid, notes);
-				AskForKeys(gid);
-				if(answer.value(QStringLiteral("more")).toBool())
-					QTimer::singleShot(1500, this, &FriendsClient::PollGroups);
+				// Read to its end: a sender key that is still missing is not in the box. More waiting than one
+				// answer holds: again once these are read
+				TakeGroupNotes(gid, notes, [this, gid, after, more = answer.value(QStringLiteral("more")).toBool()]() {
+					if(!more)
+						AskForKeys(gid);
+					else if(static_cast<qint64>(GroupOf(state, gid).value(QStringLiteral("after")).toDouble()) > after)
+						more_groups_timer.start();
+				});
 			});
 	}
 }
 
-void FriendsClient::TakeGroupNotes(const QString &gid, const QJsonArray &notes)
+void FriendsClient::TakeGroupNotes(const QString &gid, const QJsonArray &notes, std::function<void()> then)
 {
 	fc::DeviceId own_device{};
 	OwnDevice(state, own_device);
@@ -4877,7 +4897,7 @@ void FriendsClient::TakeGroupNotes(const QString &gid, const QJsonArray &notes)
 			unknown.insert(B64(e.from_fp));
 	}
 	QPointer<FriendsClient> self(this);
-	auto handle = [self, gid, notes, own_device]() {
+	auto handle = [self, gid, notes, own_device, then]() {
 		if(!self)
 			return;
 		int keys_before = self->sender_keys_taken;
@@ -4951,6 +4971,8 @@ void FriendsClient::TakeGroupNotes(const QString &gid, const QJsonArray &notes)
 		g[QStringLiteral("waiting")] = waiting;
 		PutGroup(self->state, gid, g);
 		self->Save();
+		if(then)
+			then();
 	};
 	if(unknown.isEmpty())
 	{

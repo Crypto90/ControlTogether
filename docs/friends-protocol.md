@@ -383,10 +383,11 @@ and told by the friends panel of the same app).
     them with the bundle ("Linking a device"). It is new until the server answered that it has the card
     with it.
   - A message that has waited a minute for its key: the device asks for it with `askkeys`, once a day
-    at most: the writer's device, and its own other devices. The writer's answers with its
-    `senderkey`; an own other device also hands on others' keys as they are there (`senderkeys`,
-    about 20 in one note), which count only from an own device and never replace a newer chain. An
-    answer goes only to a device that is on its card, fetched again for it.
+    at most and only when it has read the box to its end (the key may be further on): the writer's
+    device, and its own other devices. The writer's answers with its `senderkey`; an own other device
+    also hands on others' keys as they are there (`senderkeys`, about 20 in one note), which count only
+    from an own device and never replace a newer chain. An answer goes only to a device that is on its
+    card, fetched again for it.
   - The same key once more (the same `chain` and `pub`) counts only where it reaches further back (a
     smaller `iter`): then what was written in between opens, too.
   - An app before 1.4.7 does none of this and ignores both payloads: its sender key reaches a later
@@ -656,6 +657,8 @@ Details:
   (each counts as whole blocks of 4 KB); the oldest go. A note whose byte 1 is 1 or 2 is an envelope
   (its writer at bytes 2 to 18), any other a group message (its writer at bytes 17 to 33). A box's ids
   count up by one, so a gap in them says that notes went.
+- `more` in an answer: a client asks for the rest at once only if the answer brought it on (the server
+  took notes away, or a larger id came), else at its next poll.
 - `report`: `text` is JSON: `why`, `by` (the reporter's FP), `group` (a group chat or not), and
   `messages`, each `from`, `at`, `text`, as the reporter's app shows them. Only what the player chose.
 - Link boxes: `side` is 1 (the old device) or 2 (the new one), `part` a number from 0 to 999 (the

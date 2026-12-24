@@ -2825,6 +2825,130 @@ test('a sender key that never came is asked for: from the own other devices, who
   assert.deepEqual(early, []);
 });
 
+/** Waits for something, but only so long. */
+function atMost(ms, p) {
+  let timer;
+  return Promise.race([p, new Promise((resolve) => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
+}
+
+/** A client's requests, counted by op, and by whose card it asks for ("card_get <fp>"). */
+function counting(seen) {
+  return (f) => (address, init) => {
+    const form = new URLSearchParams(init.body);
+    const op = form.get('op');
+    for (const what of op === 'card_get' ? [op, `${op} ${form.get('fp')}`] : [op]) seen[what] = (seen[what] || 0) + 1;
+    return f(address, init);
+  };
+}
+
+test('what waits is read to its end at one look, and an answer that brings nothing on is not asked for again at once', { timeout: 120000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  // What Bob's app gets, by op: made from the server's answer, or (`alone`) without asking it
+  let instead = {};
+  const bobs = {};
+  const { a, b, c, gid } = await threeInAGroup(url, {
+    b: (f) => counting(bobs)(async (address, init) => {
+      const change = instead[new URLSearchParams(init.body).get('op')];
+      if (!change) return f(address, init);
+      const answer = instead.alone ? { ok: true, poll: 30000 } : await (await f(address, init)).json();
+      return new Response(JSON.stringify({ ...answer, ...change() }), { status: 200 });
+    }),
+  });
+  const look = async (what) => {
+    instead = what;
+    for (const key of Object.keys(bobs)) delete bobs[key];
+    await atMost(20000, refresh(b));
+    const seen = { ...bobs };
+    instead = {};
+    await settle(b);
+    return seen;
+  };
+  // More than one answer holds
+  const said = [];
+  for (let i = 0; i < 230; i++) said.push(`message ${i}`);
+  for (const text of said) await a.send(gid, text);
+  await settle(a);
+  let seen = await look({});
+  assert.deepEqual(without(said, groupTexts(b, gid)), []);
+  assert.equal(seen.group_get, 2);
+  // More is waiting, says the server, and gives nothing
+  const nothing = () => ({ notes: [], more: true });
+  seen = await look({ alone: true, group_get: nothing, inbox_get: nothing });
+  assert.deepEqual([seen.group_get, seen.inbox_get], [1, 2]);
+  // Or does not take away what was read
+  await a.send(b.fingerprint, 'only once');
+  await settle(a);
+  seen = await look({ inbox_get: () => ({ more: true }), inbox_ack: () => ({ removed: 0 }) });
+  assert.deepEqual([seen.group_get, seen.inbox_get, seen.inbox_ack], [1, 2, 1]);
+  await refresh(b);
+  assert.deepEqual(texts(b, a.fingerprint, false), ['only once']);
+  // Or has something new each time, without an end: the rest is for the next look, and the card, which the server
+  // does not take, is put once for each look
+  let id = 1000000;
+  instead = { card_put: () => ({ ok: false, error: 'cannot_write' }) };
+  await b.setProfile('Bob again');
+  await settle(b);
+  seen = await look({ alone: true, group_get: () => ({ notes: [{ id: ++id, note: 'AAAA' }], more: true }), inbox_get: () => ({ notes: [] }),
+    status_get: () => ({ notes: {} }), card_put: () => ({ ok: false, error: 'cannot_write' }) });
+  assert.deepEqual([seen.group_get, seen.card_put], [200, 1]);
+  for (const x of [a, b, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
+test('a sender key is asked for only once the group\'s box was read to its end: it may be further on', { timeout: 120000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  // Bob's new sender key goes into the box only when it may, after his message and one of Carol's
+  let letGo;
+  const may = new Promise((resolve) => { letGo = resolve; });
+  const { a: first, b: before, c, gid } = await threeInAGroup(url);
+  const b = await reopened(url, before, 'Bob', (state) => {
+    state.groups[gid].mine.made -= 8 * 24 * 3600 * 1000;
+  }, (f) => async (address, init) => {
+    const form = new URLSearchParams(init.body);
+    if (form.get('op') === 'group_put' && base64UrlDecode(form.get('note'))[1] < 0x80) await may;
+    return f(address, init);
+  });
+  b.send(gid, 'from Bob');
+  await until('it is in the box', async () => b.messages(gid).some((m) => m.text === 'from Bob' && m.state === 'sent'));
+  await c.send(gid, 'from Carol');
+  await settle(c);
+  letGo();
+  await settle(b);
+  // Alice's app gets one note with each answer, and at first only one answer
+  let answers = 1;
+  const alices = {};
+  const over = (f) => counting(alices)(async (address, init) => {
+    if (new URLSearchParams(init.body).get('op') !== 'group_get') return f(address, init);
+    if (answers-- <= 0) throw new TypeError('fetch failed');
+    const answer = await (await f(address, init)).json();
+    return new Response(JSON.stringify({ ...answer, notes: answer.notes.slice(0, 1), more: answer.notes.length > 1 }), { status: 200 });
+  });
+  let a = await reopened(url, first, 'Alice', () => {}, over);
+  await refresh(a);
+  a = await reopened(url, a, 'Alice', (state) => {
+    assert.equal(state.groups[gid].waiting.length, 1);
+    state.groups[gid].waiting[0].since -= 3600000;
+  }, over);
+  await settle(a);
+  answers = 100;
+  for (const key of Object.keys(alices)) delete alices[key];
+  await refresh(a);
+  // Carol's message, and Bob's key for each of the two
+  assert.equal(alices.group_get, 3);
+  assert.deepEqual(without(['from Bob', 'from Carol'], groupTexts(a, gid)), []);
+  assert.deepEqual([alices.group_put, alices.inbox_put], [undefined, undefined]);
+  for (const x of [a, b, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
 test('messages that waited for a sender key are kept until they are opened and stored', { timeout: 240000 }, async (t) => {
   if (!PHP) {
     t.skip('php is not installed');

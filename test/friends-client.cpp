@@ -59,6 +59,7 @@
 
 #include <QSocketNotifier>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -349,6 +350,7 @@ static QStringList DeviceIds(const FriendsClient &c)
  * The friends server as one client reaches it, in the web server's folder: an op with a file
  * "<name>-<op>" there gets what is in it (its first line the status) in place of an answer; with
  * "lost" in front, the server does what it was asked, and only its answer does not come back.
+ * What the client asks is counted, by op and by whose card.
  */
 struct Unsteady
 {
@@ -360,6 +362,7 @@ struct Unsteady
 		QFile f(www.filePath(name + QStringLiteral(".php")));
 		CHECK(f.open(QIODevice::WriteOnly));
 		f.write("<?php\n$f = substr(__FILE__, 0, -4) . '-' . preg_replace('/[^a-z_]/', '', (string) ($_POST['op'] ?? ''));\n"
+			"file_put_contents(substr(__FILE__, 0, -4) . '.asked', ($_POST['op'] ?? '') . ' ' . ($_POST['fp'] ?? '') . \"\\n\", FILE_APPEND);\n"
 			"if (is_file($f)) {\n\t[$status, $body] = explode(\"\\n\", (string) file_get_contents($f), 2);\n"
 			"\tif (strpos($status, 'lost') === 0) {\n\t\tob_start(static function () use ($status, $body) {\n"
 			"\t\t\theader_remove('Content-Length');\n\t\t\thttp_response_code((int) substr($status, 5));\n\t\t\treturn $body;\n\t\t});\n"
@@ -374,6 +377,18 @@ struct Unsteady
 		QFile f(path);
 		CHECK(f.open(QIODevice::WriteOnly) && f.write(answer) == answer.size());
 	}
+	/** How often the client asked for `op` (and `fp`) since the last Forget. */
+	int Asked(const QString &op, const QString &fp = QString()) const
+	{
+		QFile f(www.filePath(name + QStringLiteral(".asked")));
+		if(!f.open(QIODevice::ReadOnly))
+			return 0;
+		const QStringList lines = QString::fromLatin1(f.readAll()).split(QLatin1Char('\n'));
+		return static_cast<int>(std::count_if(lines.begin(), lines.end(), [&](const QString &line) {
+			return line.section(QLatin1Char(' '), 0, 0) == op && (fp.isEmpty() || line.section(QLatin1Char(' '), 1) == fp);
+		}));
+	}
+	void Forget() { QFile::remove(www.filePath(name + QStringLiteral(".asked"))); }
 };
 
 // The card is put only when the server said what is on it: no answer never takes the other own
@@ -1076,6 +1091,99 @@ static void TakenOff(const QString &server, const QString &www, const QTemporary
 	Refresh({ &tablet.client });
 	const QStringList read = Written(tablet.client, gid);
 	CHECK(std::all_of(said.constBegin(), said.constEnd(), [&](const QString &text) { return read.contains(text); }));
+}
+
+// Whatever members and the server say, no request goes on without an end or a pause
+static void Paced(const QString &server, const QString &www, const QTemporaryDir &dir)
+{
+	Unsteady bobs(server, www, QStringLiteral("paced-b")), carols(server, www, QStringLiteral("paced-c"));
+	const QString card_get = QStringLiteral("card_get"), group_get = QStringLiteral("group_get"), inbox_get = QStringLiteral("inbox_get");
+	auto folder = [&dir](const char *name) { return dir.filePath(QStringLiteral("paced-") + QLatin1String(name)); };
+	Player alice(QStringLiteral("Alice"), folder("a"), server);
+	auto bob = std::make_unique<Player>(QStringLiteral("Bob"), folder("b"), bobs.url), carol = std::make_unique<Player>(QStringLiteral("Carol"), folder("c"), carols.url);
+	FriendsClient &a = alice.client;
+	for(FriendsClient *x : { &a, &bob->client, &carol->client })
+		x->enable();
+	Settle({ &a, &bob->client, &carol->client });
+	// Each asks the server by its own address
+	auto at = [&](const QString &url) { return a.Link().section(QLatin1Char('?'), 0, 0) + QStringLiteral("?at=") + QString::fromLatin1(QUrl::toPercentEncoding(url)); };
+	Befriend(bob->client, a, at(bobs.url));
+	Befriend(carol->client, a, at(carols.url));
+	const QString fa = a.Fingerprint(), fb = bob->client.Fingerprint(), fc = carol->client.Fingerprint();
+	const QString gid = a.createGroup(QStringLiteral("Friday racing"), { fb, fc });
+	Settle({ &a });
+	for(int round = 0; round < 3; round++)
+		Refresh({ &bob->client, &carol->client, &a });
+	auto again = [&](std::unique_ptr<Player> &player, const std::function<void(QJsonObject &state, QJsonObject &group)> &change) {
+		const QString name = player->name, folder = player->folder, url = player->client.ServerAddress();
+		player.reset();
+		ChangeState(folder, [&](QJsonObject &state) {
+			QJsonObject groups = state.value(QStringLiteral("groups")).toObject(), g = groups.value(gid).toObject();
+			change(state, g);
+			groups[gid] = g;
+			state[QStringLiteral("groups")] = groups;
+		});
+		player = std::make_unique<Player>(name, folder, url);
+	};
+	auto mine = [](QJsonObject &group, const QString &key, const QJsonValue &value) {
+		QJsonObject m = group.value(QStringLiteral("mine")).toObject();
+		m[key] = value;
+		group[QStringLiteral("mine")] = m;
+	};
+	const double now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
+	const double weeks_old = now - 8.0 * 24 * 3600 * 1000;
+
+	// A sender key that has not come is asked for only once the box was read to its end: Bob's comes behind
+	// more messages than one answer holds
+	again(bob, [&](QJsonObject &, QJsonObject &g) { mine(g, QStringLiteral("made"), weeks_old); });
+	Settle({ &bob->client });
+	bobs.Instead(card_get, QByteArray("503\nService Unavailable"));
+	bob->client.send(gid, QStringLiteral("without the key"));
+	Settle({ &bob->client });
+	bobs.Instead(card_get, QByteArray());
+	Refresh({ &carol->client });
+	QStringList said;
+	for(int i = 0; i < 230; i++)
+	{
+		said << QStringLiteral("message %1").arg(i);
+		a.send(gid, said.last());
+	}
+	Settle({ &a });
+	said << QStringLiteral("with the key");
+	bob->client.send(gid, said.last());
+	Settle({ &bob->client });
+	again(carol, [&](QJsonObject &, QJsonObject &g) {
+		QJsonArray waiting = g.value(QStringLiteral("waiting")).toArray();
+		CHECK(waiting.size() == 1);
+		QJsonObject w = waiting.at(0).toObject();
+		w[QStringLiteral("since")] = now - 3600000;
+		g[QStringLiteral("waiting")] = QJsonArray{ w };
+		carols.Forget();
+	});
+	const auto read_all = [&]() {
+		const QStringList read = Written(carol->client, gid);
+		return std::all_of(said.constBegin(), said.constEnd(), [&](const QString &text) { return read.contains(text); });
+	};
+	CHECK(WaitFor(read_all, 60000));
+	Settle({ &carol->client });
+	CHECK(carols.Asked(group_get) >= 2 && carols.Asked(QStringLiteral("group_put")) == 0 && carols.Asked(QStringLiteral("inbox_put")) == 0);
+
+	// More is waiting, says the server, and gives nothing: asked for again at the next poll
+	const QString second = a.createGroup(QStringLiteral("Saturday racing"), { fb, fc });
+	Settle({ &a });
+	for(int round = 0; round < 2; round++)
+		Refresh({ &bob->client, &carol->client, &a });
+	CHECK(carol->client.isGroup(second));
+	for(const QString &op : { group_get, inbox_get })
+		carols.Instead(op, QByteArray("200\n{\"ok\":true,\"poll\":30000,\"notes\":[],\"more\":true}"));
+	carols.Forget();
+	carol->client.refresh();
+	Spin(5000);
+	// Its own poll may fall into that time
+	CHECK(carols.Asked(group_get) <= 4 && carols.Asked(inbox_get) <= 4);
+	for(const QString &op : { group_get, inbox_get })
+		carols.Instead(op, QByteArray());
+	Settle({ &carol->client });
 }
 
 static int Peer(const QString &server, const QString &folder, const QString &name, int seconds, bool device)
@@ -2120,6 +2228,7 @@ int main(int argc, char **argv)
 		CardWithoutAnswer(server, www, dir);
 		LateDevices(server, www, dir);
 		TakenOff(server, www, dir);
+		Paced(server, www, dir);
 	}
 
 	std::printf("%d checks, %d failed\n", checks, failures);

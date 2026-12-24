@@ -382,8 +382,9 @@ class FriendsClient : public QObject
 		void WithCard(const QString &fp, std::function<void(bool ok, const coplay::friends::Card &card)> done);
 		void SendToDevice(const QString &fp, const coplay::friends::Card &card, const coplay::friends::CardDevice &device,
 			const QJsonObject &opk, const QByteArray &plain, Route route, const QString &target, const QString &token, std::function<void(bool)> done);
-		/** Notes from an inbox or the request box: unknown senders' cards first, then each one, then the ack. */
-		void TakeNotes(const QJsonArray &notes, bool from_request_box, const QString &ack_field, const QString &ack_value);
+		/** Notes from an inbox or the request box: unknown senders' cards first, then each one, then the ack; `taken`: the server took some away. */
+		void TakeNotes(const QJsonArray &notes, bool from_request_box, const QString &ack_field, const QString &ack_value,
+			std::function<void()> taken = nullptr);
 		/** False if it has to wait (the sender's card is missing); true once it is done with, opened or not. */
 		bool HandleEnvelope(const QByteArray &note, bool from_request_box, const QString &group = QString());
 		void HandlePayload(const QString &from_fp, const QJsonObject &payload, bool own_device, const QString &from_device = QString(),
@@ -454,7 +455,8 @@ class FriendsClient : public QObject
 		void PublishGroup(const QString &gid, const QStringList &also_to = QStringList());
 		bool ApplyGroup(const QString &from, const QJsonObject &payload);
 		void PollGroups();
-		void TakeGroupNotes(const QString &gid, const QJsonArray &notes);
+		/** What came through a group's box: envelopes for this device, and group messages; `then`: once they are read and stored. */
+		void TakeGroupNotes(const QString &gid, const QJsonArray &notes, std::function<void()> then = nullptr);
 		/** False if the writer's sender key has not come yet. */
 		bool HandleGroupMessage(const QString &gid, const QByteArray &note);
 		/** Sends to a chat, whichever it is: a friend's devices, or a group. */
@@ -503,6 +505,9 @@ class FriendsClient : public QObject
 		QNetworkAccessManager *network = nullptr;
 		QString looks_url;
 		QTimer poll_timer;
+		/** The boxes and the groups' boxes once more a moment later, when more waits than one answer held: once, however many answers say so. */
+		QTimer more_timer;
+		QTimer more_groups_timer;
 		QTimer status_timer;
 		QString folder;
 		QString secret_name;
