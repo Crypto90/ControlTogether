@@ -225,7 +225,7 @@ class Client
 		void SetInput(const PadState &state);
 		/**
 		 * Asks the host for a key frame: for a decoder that starts anew (a phone app back from the
-		 * background), which cannot use the frames before the next one.
+		 * background), which cannot use the frames before the next one. Asked again until one is here.
 		 */
 		void RequestKeyframe();
 		/**
@@ -336,6 +336,13 @@ class Client
 	private:
 		void ThreadMain();
 		void HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms);
+		/**
+		 * What the session state says the host's parameter sets are: others than ours for a while, and
+		 * theirs got lost. They come with the next key frame.
+		 */
+		void NoteConfigId(uint16_t id, uint64_t now_ms);
+		/** Whether to ask (again) for a key frame that the assembler does not wait for (RequestKeyframe(), NoteConfigId()). */
+		bool KeyframeDue(uint64_t now_ms) const;
 		/** Hands the frames the assembler has ready to on_video_frame. */
 		void HandOutFrames();
 		void Tick(uint64_t now_ms);
@@ -385,6 +392,10 @@ class Client
 
 		std::atomic<uint8_t> want{kWantAll};
 		std::atomic<bool> ping_now{false};
+		/** A key frame is wanted until one is here; when it was asked for last, and how often. */
+		std::atomic<bool> keyframe_wanted{false};
+		std::atomic<uint64_t> keyframe_asked_ms{0};
+		std::atomic<uint32_t> keyframe_asks{0};
 		std::atomic<uint8_t> controller{0};
 		std::atomic<uint8_t> battery{kBatteryUnknown};
 		std::atomic<uint8_t> media{0};
@@ -411,6 +422,9 @@ class Client
 		uint8_t applied_want = 0;
 		bool have_video_config = false;
 		uint16_t video_config_id = 0;
+		/** Another VideoConfig than ours that the session states name, and since when (NoteConfigId()). */
+		uint16_t missing_config_id = 0;
+		uint64_t missing_config_since_ms = 0;
 		bool have_state = false;
 		uint32_t last_state_seq = 0;
 		bool have_audio = false;

@@ -267,6 +267,7 @@ void FrameAssembler::Reset()
 	lost_since_delivery = 0;
 	recovered_pending = false;
 	loss_have_newest = false; // frame numbers may start anew
+	other_step_since_ms = 0;
 }
 
 void FrameAssembler::ResetForKeyOnItsWay(uint64_t now_ms)
@@ -305,7 +306,14 @@ bool FrameAssembler::OnFragment(const VideoFragmentHeader &h, const uint8_t *dat
 	if(size != expected)
 		return false;
 	if(only_step >= 0 && static_cast<int>(FrameStep(h.frame_seq)) != only_step)
-		return true; // of the step it had before: of no use any more
+	{
+		// Of the step it had before: of no use any more. Or of the next one, whose parameter sets are not here (Poll)
+		if(!other_step_since_ms || now_ms - other_step_last_ms >= config.other_step_ms)
+			other_step_since_ms = now_ms;
+		other_step_last_ms = now_ms;
+		return true;
+	}
+	other_step_since_ms = 0;
 
 	stats.fragments++;
 
@@ -634,6 +642,8 @@ void FrameAssembler::Poll(uint64_t now_ms, std::vector<NackEntry> &nacks, bool &
 		}
 	}
 
+	if(!waiting_for_key && other_step_since_ms && other_step_last_ms - other_step_since_ms >= config.other_step_ms)
+		StartWaitingForKey();
 	if(!waiting_for_key && !pending.empty())
 	{
 		// The head frame blocks delivery. Is it still worth waiting for?

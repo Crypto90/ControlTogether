@@ -32,6 +32,15 @@ static const int kInputBurst = 3;
 static const uint32_t kInputBurstSpacingMs = 4;
 /** How often a guest tells the host how the picture arrives and plays here (StatsUp). */
 static const uint32_t kStatsIntervalMs = 1000;
+/**
+ * A key frame the decoder waits for is asked for again after this long (or two round trips), and only now and then
+ * after a few tries: each one is made for everybody on that picture.
+ */
+static const uint32_t kKeyframeAgainMs = 500;
+static const uint32_t kKeyframeAgainLaterMs = 2000;
+static const uint32_t kKeyframeQuickAsks = 6;
+/** The session states name other parameter sets than ours for this long: theirs got lost (on the way they are sooner). */
+static const uint32_t kConfigMissingMs = 300;
 
 Client::Client(const ClientConfig &config) : config(config), assembler(config.assembler), picture_request(config.picture)
 {
@@ -450,8 +459,39 @@ void Client::SendKeyMouse(uint64_t now_ms)
 
 void Client::RequestKeyframe()
 {
-	if(connected)
-		Send(PacketType::KeyframeRequest, std::vector<uint8_t>());
+	const uint64_t now_ms = NowMs();
+	if(!connected || (keyframe_wanted && ElapsedMs(now_ms, keyframe_asked_ms) < kKeyframeAgainMs))
+		return;
+	keyframe_asks = 1;
+	keyframe_asked_ms = now_ms;
+	keyframe_wanted = true;
+	Send(PacketType::KeyframeRequest, std::vector<uint8_t>());
+}
+
+void Client::NoteConfigId(uint16_t id, uint64_t now_ms)
+{
+	if(!id || !(want & kWantVideo) || (have_video_config && id == video_config_id))
+	{
+		missing_config_id = 0;
+		return;
+	}
+	if(id != missing_config_id)
+	{
+		missing_config_id = id;
+		missing_config_since_ms = now_ms;
+		return;
+	}
+	if(ElapsedMs(now_ms, missing_config_since_ms) >= kConfigMissingMs)
+		keyframe_wanted = true;
+}
+
+bool Client::KeyframeDue(uint64_t now_ms) const
+{
+	if(!keyframe_wanted)
+		return false;
+	const uint32_t asks = keyframe_asks;
+	const uint32_t wait = asks < kKeyframeQuickAsks ? std::max(kKeyframeAgainMs, rtt_ms * 2) : kKeyframeAgainLaterMs;
+	return asks == 0 || ElapsedMs(now_ms, keyframe_asked_ms) >= wait;
 }
 
 void Client::RequestWake()
@@ -1090,6 +1130,12 @@ void Client::HandOutFrames()
 			assembler.Reset();
 			break;
 		}
+		if(frame.key)
+		{
+			keyframe_wanted = false;
+			if(!missing_config_id)
+				keyframe_asks = 0;
+		}
 		NoteFrameArrived(frame, NowUs());
 		if(callbacks.on_video_frame)
 			callbacks.on_video_frame(frame);
@@ -1255,7 +1301,11 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			SessionState s;
 			if(!ReadSessionState(r, s))
 				break;
-			if(have_state && static_cast<int32_t>(s.state_seq - last_state_seq) <= 0)
+			const int32_t newer = have_state ? static_cast<int32_t>(s.state_seq - last_state_seq) : 1;
+			// A switch to the other picture is no new state, but the state names its parameter sets
+			if(newer >= 0)
+				NoteConfigId(s.video_config_id, now_ms);
+			if(newer <= 0)
 				break;
 			have_state = true;
 			last_state_seq = s.state_seq;
@@ -1483,6 +1533,7 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			const bool other_step = have_video_config && ConfigStep(id) != ConfigStep(video_config_id);
 			have_video_config = true;
 			video_config_id = id;
+			missing_config_id = 0;
 			{
 				std::lock_guard<std::mutex> lock(picture_mutex);
 				// Frames encoded against the old parameter sets are of no use any more. Switched to
@@ -1866,8 +1917,15 @@ void Client::Tick(uint64_t now_ms)
 			first += written;
 			Send(PacketType::Nack, payload);
 		}
+		// The assembler asks as long as it waits for one itself
+		if(!need_keyframe && !assembler.WaitingForKey())
+			need_keyframe = KeyframeDue(now_ms);
 		if(need_keyframe)
+		{
+			keyframe_asks++;
+			keyframe_asked_ms = now_ms;
 			Send(PacketType::KeyframeRequest, std::vector<uint8_t>());
+		}
 		{
 			std::lock_guard<std::mutex> lock(stats_mutex);
 			stats.video = assembler.GetStats();

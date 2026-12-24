@@ -253,6 +253,10 @@ keep up, the host notices that packets pile up in front of it, holds the
 picture back for that guest only, and starts it again with a fresh key frame
 once the pile is gone. Sound, chat and the others are not affected.
 
+A guest whose decoder needs a key frame asks until one is here, every half
+second at first and every two seconds later, since each one is made for
+everybody on that picture (`Session` in the page, `coplay::Client` in the apps).
+
 ### The page
 
 `web/` is plain HTML, CSS and JavaScript modules: no framework, no build step,
@@ -352,7 +356,10 @@ parameter sets too (the top bit of the VideoConfig id): a relay's cache keeps
 them apart, and a guest drops what still comes of the picture it left. A switch
 waits for a key frame of the new picture, which comes with its parameter sets;
 the guest's decoder follows their codec (the app's FFmpeg decoder and the page's
-WebCodecs alike). Key frames are per picture: a guest on the smaller one that
+WebCodecs alike). Where they got lost on the way (nothing but the other picture
+comes for 300 ms, or the session state names other parameter sets than the
+guest has), the guest asks for a key frame, and they come with it. Key frames
+are per picture: a guest on the smaller one that
 falls behind asks the host's encoder, not the console, so it no longer makes
 the picture start over for everybody. With a relay each picture that is in use
 goes up once. Hosts and guests from before 0.8.0 ignore the new messages: such

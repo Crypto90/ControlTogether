@@ -18436,6 +18436,60 @@ TEST(assembler_takes_only_its_step)
 	CHECK(n == 2);
 }
 
+TEST(assembler_asks_when_only_the_other_step_comes)
+{
+	FrameAssembler a;
+	a.SetStep(static_cast<int>(PictureStep::Original));
+	std::vector<NackEntry> nacks;
+	bool need_key = false;
+	auto feed = [&](uint32_t seq, bool key, uint64_t now) {
+		auto frame = key ? H264Key(100, seq) : H264Delta(100, seq);
+		VideoFragmentHeader h;
+		h.frame_seq = seq;
+		h.frag_count = 1;
+		h.total_size = static_cast<uint32_t>(frame.size());
+		h.flags = key ? kVideoKey : 0;
+		h.capture_ms = static_cast<uint32_t>(now);
+		a.OnFragment(h, frame.data(), frame.size(), now);
+		a.Poll(now, nacks, need_key);
+	};
+	const uint32_t smaller = 1u << kFrameStepShift;
+	uint64_t now = 1000;
+	uint32_t seq = 10;
+	feed(seq++, true, now);
+	// Late ones of the step before between ours: nothing to ask for
+	for(int i = 0; i < 40; i++)
+	{
+		feed(seq++, false, now += 16);
+		CHECK(!need_key);
+		feed(smaller | (100 + i), false, now += 1);
+		CHECK(!need_key);
+	}
+	// Nothing at all for a while (a still picture), then one late one: neither
+	feed(smaller | 200, false, now += 2000);
+	CHECK(!need_key);
+	a.Poll(now += 2000, nacks, need_key);
+	CHECK(!need_key);
+	feed(seq++, false, now);
+	// Only the other step from here on: its parameter sets got lost, asked for until they are here
+	int asked = 0;
+	uint64_t first_ms = 0;
+	const uint64_t switched = now;
+	for(int i = 0; i < 125; i++)
+	{
+		feed(smaller | (300 + i), i == 0, now += 16);
+		if(need_key && !asked++)
+			first_ms = now - switched;
+	}
+	CHECK(first_ms >= 300 && first_ms <= 340);
+	CHECK(asked == 4); // half a second apart
+	// They are here: the key frame behind them starts the picture
+	a.ResetForKeyOnItsWay(now);
+	a.SetStep(static_cast<int>(PictureStep::Smaller));
+	feed(smaller | 500, true, now += 5);
+	CHECK(!need_key && !a.WaitingForKey());
+}
+
 TEST(assembler_waits_for_the_key_frame_of_a_switch)
 {
 	// Switched to another picture: its key frame comes right behind its parameter sets
@@ -18789,6 +18843,107 @@ TEST(net_picture_each_guest_gets_the_step_it_chose)
 		SleepMs(8);
 	}
 	CHECK(LastPicture(a).step == PictureStep::Original && h.smaller_wanted == 0);
+}
+
+TEST(net_picture_lost_parameter_sets_are_asked_for)
+{
+	TestHost h(4, {}, [](HostConfig &c) { c.offer_smaller = true; });
+	FakeConsole console(h);
+	console.PushConfig();
+	TestGuest g(h.MakeInvite(), "Friend", kWantAll, 3000, {}, 0, 1500, Choosing(PictureChoice::Original));
+	CHECK(g.Connect());
+	const auto stream = [&](const std::function<bool()> &done, int ms) { return KeepStreamingUntil({ &console }, done, ms); };
+	CHECK(stream([&] { return g.FrameCount() >= 20; }, 5000));
+	const auto configs = [&] {
+		std::lock_guard<std::mutex> lock(g.mutex);
+		return g.configs.size();
+	};
+
+	// The console's parameter sets change (another resolution), and neither they nor the key frame arrive. The key
+	// frame is sent again, but the parameter sets come only with a new one
+	const size_t before = configs();
+	auto other = H264Config();
+	other[5] ^= 0x01;
+	h.host->SetSimulatedLoss(1.0);
+	h.host->PushVideo(other.data(), other.size(), 0, false);
+	console.PushFrame(true);
+	h.host->SetSimulatedLoss(0.0);
+	CHECK(stream([&] { return configs() > before; }, 4000));
+	{
+		std::lock_guard<std::mutex> lock(g.mutex);
+		CHECK(g.configs.back() == other);
+	}
+
+	// Then nothing more is asked for
+	SleepMs(300);
+	stream([] { return false; }, 600);
+	const int settled = h.keyframe_requests;
+	stream([] { return false; }, 1500);
+	CHECK(h.keyframe_requests == settled);
+}
+
+TEST(net_picture_a_switch_whose_parameter_sets_got_lost)
+{
+	TestHost h(4, {}, [](HostConfig &c) { c.offer_smaller = true; });
+	FakeConsole console(h);
+	FakeSmaller smaller(h);
+	console.PushConfig();
+	TestGuest g(h.MakeInvite(), "Friend", kWantAll, 3000, {}, 0, 1500, Choosing(PictureChoice::Original));
+	CHECK(g.Connect());
+	CHECK(KeepStreamingUntil({ &console }, [&] { return g.FrameCount() >= 20; }, 5000));
+
+	// The host switches at the smaller picture's key frame, and that moment nothing arrives
+	g.client->SetPicture(PictureRequest{ PictureChoice::Smaller, 0 });
+	CHECK(KeepStreamingUntil({ &console }, [&] { return h.smaller_wanted == 1 && h.smaller_keyframe_requests > 0; }, 3000));
+	h.host->SetSimulatedLoss(1.0);
+	smaller.PushFrame();
+	h.host->SetSimulatedLoss(0.0);
+	const int asked = h.smaller_keyframe_requests;
+	const auto shows_smaller = [&] { return FrameSources(g, console, smaller).find('s') != std::string::npos; };
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while(!shows_smaller() && std::chrono::steady_clock::now() < deadline)
+	{
+		console.PushFrame();
+		smaller.PushFrame();
+		SleepMs(16);
+	}
+	CHECK(shows_smaller());
+	CHECK(h.smaller_keyframe_requests > asked);
+	CHECK(h.smaller_keyframe_requests <= asked + 3);
+}
+
+TEST(net_a_key_frame_is_asked_for_until_it_is_here)
+{
+	TestHost h;
+	FakeConsole console(h);
+	console.PushConfig();
+	TestGuest g(h.MakeInvite(), "Phone");
+	CHECK(g.Connect());
+	CHECK(KeepStreamingUntil({ &console }, [&] { return g.FrameCount() >= 20; }, 5000));
+	const auto pictures = [&](int ms) {
+		// The console goes on without a key frame, whatever is asked
+		const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+		while(std::chrono::steady_clock::now() < end)
+		{
+			console.handled_keyframe_requests = h.keyframe_requests;
+			console.PushFrame();
+			SleepMs(16);
+		}
+	};
+	// The decoder starts anew: its one request gets lost on the way
+	pictures(1100);
+	const int before = h.keyframe_requests;
+	g.client->SetSimulatedLoss(1.0);
+	g.client->RequestKeyframe();
+	g.client->SetSimulatedLoss(0.0);
+	pictures(1000);
+	CHECK(h.keyframe_requests > before);
+	// It is here: nobody asks any more
+	console.PushFrame(true);
+	SleepMs(100);
+	const int after = h.keyframe_requests;
+	pictures(1500);
+	CHECK(h.keyframe_requests == after);
 }
 
 TEST(net_picture_browser_key_frames_come_from_its_own_step)

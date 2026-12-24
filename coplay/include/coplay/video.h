@@ -183,6 +183,8 @@ class FrameAssembler
 			uint32_t max_wait_ms = 150;
 			/** While waiting for a key frame, ask for one at most this often. */
 			uint32_t keyframe_interval_ms = 500;
+			/** With SetStep: only the other step has come for this long, one after the other, so its parameter sets got lost. */
+			uint32_t other_step_ms = 300;
 			/**
 			 * A safety bound only: giving up on a frame is max_wait_ms's job (it follows the round
 			 * trip). 64 was about a second at 60 frames a second, as long as the wait for a repair
@@ -247,6 +249,8 @@ class FrameAssembler
 		/**
 		 * Takes only frames of this step (PictureStep, by their frame_seq); -1: all. What still comes
 		 * of a step that was left (late, or sent again) would otherwise look like frames far ahead.
+		 * Where nothing but the other step comes (Config::other_step_ms), the host has switched and the
+		 * parameter sets that say so got lost: a key frame is asked for, they come with it.
 		 */
 		void SetStep(int step) { only_step = step; }
 
@@ -296,6 +300,9 @@ class FrameAssembler
 		bool keyframe_request_due = true;
 		uint32_t rtt_ms = 0;
 		int only_step = -1;
+		/** The other step's fragments since the last one of ours: when the first and the last came (0: none). */
+		uint64_t other_step_since_ms = 0;
+		uint64_t other_step_last_ms = 0;
 		/** When a whole-frame Nack was last sent for a frame of which nothing has arrived. */
 		std::map<uint32_t, uint64_t> missing_nack_ms;
 		// LossPermille(): fragments the host sent the first time, and those that arrived, in a window

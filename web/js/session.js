@@ -27,6 +27,15 @@ function newReport() {
 /** Which picture this guest wants: sent this often until the host says it has it, then this often. */
 const PICTURE_UP_INTERVAL_MS = 300;
 const PICTURE_UP_REFRESH_MS = 5000;
+/**
+ * A key frame the decoder waits for is asked for again after this long (or two round trips), and only now and then
+ * after a few tries: each one is made for everybody on that picture (coplay Client).
+ */
+const KEYFRAME_AGAIN_MS = 500;
+const KEYFRAME_AGAIN_LATER_MS = 2000;
+const KEYFRAME_QUICK_ASKS = 6;
+/** The session states name other parameter sets than ours for this long: theirs got lost. */
+const CONFIG_MISSING_MS = 300;
 /** Refresh of an unchanged controller state; must stay well below the host's stale time. */
 const INPUT_REFRESH_MS = 40;
 /** A changed state is sent this many times in quick succession to survive packet loss. */
@@ -149,6 +158,13 @@ export class Session {
     this.assembler.nackDelayMs = 20;
     this.videoConfigId = 0;
     this.haveVideoConfig = false;
+    // Another VideoConfig than ours that the session states name, and since when (noteConfigId)
+    this.missingConfigId = 0;
+    this.missingConfigSinceMs = 0;
+    // A key frame is wanted until one is here; when it was asked for last, and how often
+    this.keyframeWanted = false;
+    this.keyframeAskedMs = -Infinity;
+    this.keyframeAsks = 0;
     // Which picture this guest wants (setPicture), told until the host has it; what it gets
     this.pictureChoice = options.picture !== undefined ? options.picture : P.PICTURE_AUTO;
     this.pictureFlags = 0;
@@ -680,8 +696,39 @@ export class Session {
     }
   }
 
+  /** Asks the host for a key frame, and again until one is here: the request or the key frame may get lost. */
   requestKeyframe() {
+    const now = nowMs();
+    if (this.keyframeWanted && now - this.keyframeAskedMs < KEYFRAME_AGAIN_MS) return;
+    this.keyframeWanted = true;
+    this.keyframeAsks = 0;
+    this.askKeyframe(now);
+  }
+
+  askKeyframe(now) {
+    this.keyframeAsks++;
+    this.keyframeAskedMs = now;
     this.send(new Uint8Array([P.PT.KeyframeRequest]));
+  }
+
+  /** Whether to ask (again) for a key frame that the assembler does not wait for (requestKeyframe, noteConfigId). */
+  keyframeDue(now) {
+    if (!this.keyframeWanted) return false;
+    const wait = this.keyframeAsks < KEYFRAME_QUICK_ASKS ? Math.max(KEYFRAME_AGAIN_MS, this.rttMs * 2) : KEYFRAME_AGAIN_LATER_MS;
+    return !this.keyframeAsks || now - this.keyframeAskedMs >= wait;
+  }
+
+  /**
+   * What the session state says the host's parameter sets are: others than ours for a while, and theirs
+   * got lost. They come with the next key frame.
+   */
+  noteConfigId(id, now) {
+    if (!id || !(this.want & P.WANT_VIDEO) || (this.haveVideoConfig && id === this.videoConfigId)) {
+      this.missingConfigId = 0;
+    } else if (id !== this.missingConfigId) {
+      this.missingConfigId = id;
+      this.missingConfigSinceMs = now;
+    } else if (now - this.missingConfigSinceMs >= CONFIG_MISSING_MS) this.keyframeWanted = true;
   }
 
   /**
@@ -726,7 +773,10 @@ export class Session {
       case P.PT.State: {
         const s = P.readState(payload);
         if (!s) break;
-        if (this.haveState && ((s.seq - this.state.seq) | 0) <= 0) break;
+        const newer = this.haveState ? (s.seq - this.state.seq) | 0 : 1;
+        // A switch to the other picture is no new state, but the state names its parameter sets
+        if (newer >= 0) this.noteConfigId(s.videoConfigId, now);
+        if (newer <= 0) break;
         this.haveState = true;
         // When it came, so that a turn's clock can be counted down from it
         s.receivedMs = nowMs();
@@ -749,6 +799,7 @@ export class Session {
         const otherStep = this.haveVideoConfig && P.configStep(id) !== P.configStep(this.videoConfigId);
         this.haveVideoConfig = true;
         this.videoConfigId = id;
+        this.missingConfigId = 0;
         // Frames encoded against the old parameter sets are of no use any more. Switched to another
         // picture: its key frame comes right behind, nobody needs to ask for one.
         if (this.picture && otherStep) this.assembler.resetForKeyOnItsWay(now);
@@ -777,6 +828,10 @@ export class Session {
             // Cannot decode without parameter sets; they come with the next key frame
             this.assembler.reset();
             break;
+          }
+          if (frame.key) {
+            this.keyframeWanted = false;
+            if (!this.missingConfigId) this.keyframeAsks = 0;
           }
           this.noteFrameArrived(frame);
           if (this.h.onVideoFrame) this.h.onVideoFrame(frame);
@@ -1087,7 +1142,8 @@ export class Session {
     if (this.want & P.WANT_VIDEO) {
       const { nacks, needKeyframe } = this.assembler.poll(now);
       for (const packet of P.nackFrames(nacks)) this.send(packet);
-      if (needKeyframe) this.requestKeyframe();
+      // The assembler asks as long as it waits for one itself
+      if (needKeyframe || (!this.assembler.waitingForKey && this.keyframeDue(now))) this.askKeyframe(now);
     }
     if (this.h.onTick) this.h.onTick(now);
   }

@@ -37,6 +37,14 @@ export class FrameAssembler {
      * comes of a picture that was left (late, or sent again) would otherwise look like frames far ahead.
      */
     this.step = -1;
+    /**
+     * Where nothing but the other picture comes for otherStepMs, the host has switched and the parameter
+     * sets that say so got lost: a key frame is asked for, they come with it. The other one's fragments
+     * since the last one of ours: when the first and the last came (0: none).
+     */
+    this.otherStepMs = 300;
+    this.otherStepSinceMs = 0;
+    this.otherStepLastMs = 0;
     // restarts: how often the picture had to start over with a key frame after it had been running
     this.stats = { fragments: 0, duplicates: 0, delivered: 0, dropped: 0, nackFragments: 0, keyframeRequests: 0, restarts: 0 };
   }
@@ -50,6 +58,7 @@ export class FrameAssembler {
     this.keyframeRequestDue = true;
     this.lostSinceDelivery = 0;
     this.recoveredPending = false;
+    this.otherStepSinceMs = 0;
   }
 
   /**
@@ -82,7 +91,13 @@ export class FrameAssembler {
     const expected = h.fragIndex + 1 < h.fragCount ? VIDEO_FRAGMENT_SIZE
       : h.totalSize - (h.fragCount - 1) * VIDEO_FRAGMENT_SIZE;
     if (h.data.length !== expected) return false;
-    if (this.step >= 0 && frameStep(h.frameSeq) !== this.step) return true; // of the picture it had before
+    if (this.step >= 0 && frameStep(h.frameSeq) !== this.step) {
+      // Of the picture it had before, or of the next one, whose parameter sets are not here (poll)
+      if (!this.otherStepSinceMs || nowMs - this.otherStepLastMs >= this.otherStepMs) this.otherStepSinceMs = nowMs;
+      this.otherStepLastMs = nowMs;
+      return true;
+    }
+    this.otherStepSinceMs = 0;
     this.stats.fragments++;
 
     if (!this.waitingForKey && h.frameSeq < this.nextSeq) {
@@ -248,6 +263,10 @@ export class FrameAssembler {
     let needKeyframe = false;
     let seqs = this.sortedSeqs();
 
+    if (!this.waitingForKey && this.otherStepSinceMs && this.otherStepLastMs - this.otherStepSinceMs >= this.otherStepMs) {
+      this.startWaitingForKey();
+      seqs = this.sortedSeqs();
+    }
     if (!this.waitingForKey && seqs.length) {
       // The head frame blocks delivery. Is it still worth waiting for?
       const head = this.pending.get(this.nextSeq);
