@@ -46,3 +46,20 @@ test('joined from outside, the microphone and the webcam wait for the player', (
   assert.match(android('MainActivity.kt'), /val camToo = keep\.camOnStart && hasCamera && !quiet\s*if \(keep\.voiceOn && !quiet\)/);
   assert.match(ios('App.swift'), /p == \.playing, !quiet else \{ return \}\s*self\.startVoiceAndCam\(s\)/);
 });
+
+test('a link to the line one is in already keeps the place in it', () => {
+  const part = (source, from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  const main = android('MainActivity.kt');
+  const app = ios('App.swift');
+  // Nothing is asked: the link leads to where one is
+  assert.match(part(main, 'private fun joinFromOutside(', '\n    }\n'), /outside\?\.leadsTo\(q\.queue, queueLinkName\) == true\) outside = null/);
+  assert.match(part(app, 'func open(_ text: String)', '\n    }\n'), /outside\?\.leads\(to: q\.queue, by: RoomLinks\.nameIn\(q\.link\)\) == true \{ outside = nil \}/);
+  // Asked all the same (a console plays here, a room link not seen before): only an invite into a room leaves the line at once
+  assert.match(part(main, 'private fun joinOutside(', '\n    }\n'), /else if \(!invite\.queue && invite\.room\.isEmpty\(\)\) leaveQueue\(\)/);
+  assert.match(part(app, 'func joinOutside(', '\n    }\n'), /else if queueWait != nil, !invite\.queue, invite\.room\.isEmpty \{ leaveQueue\(\) \}/);
+  // ... a room link once it turns out to lead into a room, and the same queue again never does
+  assert.match(main, /if \(QueueWait\.inLink\(it\)\.isEmpty\(\)\) leaveQueue\(\)\s*join\(it, /);
+  assert.match(app, /case \.invite\(let resolved\):\s*if queueWait != nil \{ leaveQueue\(\) \}[^\n]*\s*join\(resolved, /);
+  assert.match(main, /q\.queue == queue && !q\.state\.value\.over\) joinedQuiet = quiet\s*else openQueue\(/);
+  assert.match(app, /if let q = queueWait, q\.queue == id, !q\.now\.over \{ return \}/);
+});

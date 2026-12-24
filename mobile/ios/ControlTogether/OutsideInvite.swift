@@ -28,6 +28,11 @@ struct OutsideInvite: Equatable {
 
     var join: String { queue ? "Get in line" : "Join" }
 
+    /// Whether it is a link to the viewer queue `id`, which we came to by the room link with the name `by` ("" for a "#q=" link).
+    func leads(to id: String, by: String) -> Bool {
+        queue ? ViewerQueues.idIn(text) == id : !room.isEmpty && room == by
+    }
+
     /// The other way in: with what Settings switch on at the start of a session ("" where that is nothing).
     func joinWith(microphone: Bool, webcam: Bool) -> String {
         if microphone && webcam { return "\(join) with microphone and webcam" }

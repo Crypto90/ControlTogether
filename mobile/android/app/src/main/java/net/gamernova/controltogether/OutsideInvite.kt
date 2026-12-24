@@ -28,6 +28,10 @@ data class OutsideInvite(
 
     val join: String get() = if (queue) "Get in line" else "Join"
 
+    /** Whether it is a link to the viewer queue `id`, which we came to by the room link with the name `by` ("" for a "#q=" link). */
+    fun leadsTo(id: String, by: String): Boolean =
+        if (queue) QueueWait.inLink(text) == id else room.isNotEmpty() && room == by
+
     /** The other way in: with what Settings switch on at the start of a session ("" where that is nothing). */
     fun joinWith(microphone: Boolean, webcam: Boolean): String = when {
         microphone && webcam -> "$join with microphone and webcam"

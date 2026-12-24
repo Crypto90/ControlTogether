@@ -1520,15 +1520,19 @@ final class AppModel: ObservableObject {
         } else if Rooms.isInvite(text) {
             outside = OutsideInvite.of(Rooms.shown(text), recent: recent)
         }
+        // Back to the line we are in, or to our turn from it: nothing to ask, the place stays
+        if let q = queueWait, !q.now.over, consoleSession == nil, session == nil || queueFrom != nil,
+           outside?.leads(to: q.queue, by: RoomLinks.nameIn(q.link)) == true { outside = nil }
     }
 
     /// The answer to an invite from outside: in, with what is played here over first.
     func joinOutside(quiet: Bool) {
-        guard let invite = outside?.text else { return }
+        guard let invite = outside else { return }
         outside = nil
-        if session != nil { leave() } else if queueWait != nil { leaveQueue() }
+        // A link that may lead to the line we are in: join() keeps the place then, and leaves the line where it does not
+        if session != nil { leave() } else if queueWait != nil, !invite.queue, invite.room.isEmpty { leaveQueue() }
         if consoleSession != nil { leaveConsole() }
-        join(invite, quiet: quiet)
+        join(invite.text, quiet: quiet)
     }
 
     /// `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
@@ -1551,7 +1555,9 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 do {
                     switch try await RoomLinks.lookup(name: roomLink) {
-                    case .invite(let resolved): join(resolved, remembered: text, fromPage: fromPage, quiet: quiet)
+                    case .invite(let resolved):
+                        if queueWait != nil { leaveQueue() } // into the room, out of any line
+                        join(resolved, remembered: text, fromPage: fromPage, quiet: quiet)
                     case .queue(let id): openQueue(id, link: text, quiet: quiet)
                     }
                 } catch {

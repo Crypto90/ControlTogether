@@ -2238,22 +2238,27 @@ class MainActivity : ComponentActivity() {
             if (session == null) join(invite)
             return
         }
-        AppLog.i("An invite from outside the app: asked first")
         val room = if (Native.readInvite(invite) == null) RoomLinks.nameIn(invite) else ""
         outside = when {
             QueueWait.inLink(invite).isNotEmpty() -> OutsideInvite(invite, queue = true)
             room.isNotEmpty() -> OutsideInvite(invite, room = room)
             else -> OutsideInvite.of(invite, net.gamernova.controltogether.ui.inviteHost(invite), recent)
         }
+        // Back to the line we are in, or to our turn from it: nothing to ask, the place stays
+        val q = queueWait
+        if (q != null && !q.state.value.over && consoleSession == null && (session == null || queueTicket.isNotEmpty()) &&
+            outside?.leadsTo(q.queue, queueLinkName) == true) outside = null
+        else AppLog.i("An invite from outside the app: asked first")
     }
 
     /** The answer: in, with what is played here over first. */
     private fun joinOutside(quiet: Boolean) {
-        val invite = outside?.text ?: return
+        val invite = outside ?: return
         outside = null
-        if (session != null) leave() else leaveQueue()
+        // A link that may lead to the line we are in: join() keeps the place then, and leaves the line where it does not
+        if (session != null) leave() else if (!invite.queue && invite.room.isEmpty()) leaveQueue()
         if (consoleSession != null) leaveConsole()
-        join(invite, quiet = quiet)
+        join(invite.text, quiet = quiet)
     }
 
     @androidx.compose.runtime.Composable
@@ -2336,7 +2341,10 @@ class MainActivity : ComponentActivity() {
         val queue = QueueWait.inLink(invite)
         if (queue.isNotEmpty()) {
             link = ""
-            openQueue(queue, RoomLinks.nameIn(remembered), quiet)
+            // In its line already: the place stays
+            val q = queueWait
+            if (session == null && q != null && q.queue == queue && !q.state.value.over) joinedQuiet = quiet
+            else openQueue(queue, RoomLinks.nameIn(remembered), quiet)
             return
         }
         // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
@@ -2344,8 +2352,11 @@ class MainActivity : ComponentActivity() {
         if (roomLink.isNotEmpty() && Native.readInvite(invite) == null) {
             lifecycleScope.launch {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
-                    // Its streamer's viewer queue is on: "#q=<id>", in line by the line above
-                    .onSuccess { join(it, remembered = invite.trim(), fromPage = fromPage, again = again, quiet = quiet) }
+                    // Its streamer's viewer queue is on: "#q=<id>", in line by the line above. Else into the room, out of any line
+                    .onSuccess {
+                        if (QueueWait.inLink(it).isEmpty()) leaveQueue()
+                        join(it, remembered = invite.trim(), fromPage = fromPage, again = again, quiet = quiet)
+                    }
                     .onFailure {
                         if (again) supportGuestOver()
                         android.widget.Toast.makeText(this@MainActivity, it.message ?: "The room link could not be looked up.", android.widget.Toast.LENGTH_LONG).show()

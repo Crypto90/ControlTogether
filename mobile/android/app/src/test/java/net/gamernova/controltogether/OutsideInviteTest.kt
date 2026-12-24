@@ -28,6 +28,20 @@ class OutsideInviteTest {
     }
 
     @Test
+    fun aLinkToTheLineOneIsInAlready() {
+        val here = "0123456789abcdef"
+        val queue = OutsideInvite("https://play.controltogether.com/#q=$here", queue = true)
+        assertTrue(queue.leadsTo(here, ""))
+        assertTrue(queue.leadsTo(here, "nova")) // in line by the room link, back by the queue's own
+        assertFalse(queue.leadsTo("fedcba9876543210", ""))
+        val room = OutsideInvite("https://play.controltogether.com/r/nova", room = "nova")
+        assertTrue(room.leadsTo(here, "nova"))
+        assertFalse(room.leadsTo(here, "luna"))
+        assertFalse(room.leadsTo(here, "")) // where it leads is not known before it is looked up
+        assertFalse(OutsideInvite(link).leadsTo(here, ""))
+    }
+
+    @Test
     fun theMicrophoneOnlyWithTheAnswerThatSaysSo() {
         val i = OutsideInvite(link)
         assertTrue(i.words(false, false, false).contains("Your microphone stays off until you switch it on."))
