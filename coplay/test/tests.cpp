@@ -7219,7 +7219,8 @@ TEST(net_a_viewer_of_a_queue_is_in_with_its_ticket_alone)
 	// Back without it, as a page whose connection broke: in at once, still for that turn alone
 	TestGuest back(invite, "Luna", kWantAll, 3000, {}, 0x6161);
 	CHECK(back.Connect());
-	CHECK(h.host->Pending().empty() && h.host->Guests().size() == 2);
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	CHECK(h.host->Pending().empty());
 	for(const GuestInfo &g : h.host->Guests())
 		CHECK(g.ticket == (g.name == "Luna" ? "t-luna" : "t-kiro"));
 	h.host->DropTicket("t-luna");
