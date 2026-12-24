@@ -1,8 +1,8 @@
 // The Twitch elements on the OBS overlay page: the same elements, places and looks as in the
 // app (qml/scenes/TwitchLayer.qml), on a 1920 x 1080 stage scaled to the browser source. The
-// data comes from the app (TwitchElements) as the "twitch" event of /events, which overlay.js
-// hands over through window.psrptTwitch. Names and messages are viewers' text: they only
-// ever go in as text, never as markup.
+// data comes from the app (TwitchElements) over feed.js as "twitch", which overlay.js hands
+// over through window.psrptTwitch. Names and messages are viewers' text: they only ever go in
+// as text, never as markup.
 (function () {
   'use strict';
 

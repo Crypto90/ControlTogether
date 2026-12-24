@@ -216,7 +216,7 @@ What a release carries for phones, tablets and TVs:
 | File | For | Made by |
 | --- | --- | --- |
 | `ControlTogether-<version>-android.apk` and its `.sha256` | Android 7 or newer: phones, tablets, Android TV, Fire TV, the AYN Thor | `mobile.yml`'s Android job, signed with the project's key |
-| `ControlTogether-<version>-ios-unsigned.ipa` and its `.sha256` | iPhone and iPad, iOS 16 or newer | `mobile.yml`'s iOS job, unsigned |
+| `ControlTogether-<version>-ios-unsigned.ipa` and its `.sha256` | iPhone and iPad, iOS 16 or newer | `mobile.yml`'s iOS job, signed ad hoc only |
 
 For a tag, `build.yml`'s "Android APK and iOS IPA" job calls `.github/workflows/mobile.yml` with
 `release: true`: of that workflow only the Android and the iOS jobs run (not the core's test, the

@@ -577,7 +577,8 @@ only, it does not matter: every connected controller plays player 1 in most of t
 ## On the network
 
 - The game computer listens on **UDP 9413** (`controltogether-host set port PORT` for another). The
-  app finds it by asking the network's broadcast address, the way it finds a PS5.
+  app finds it by asking the network's broadcast address, the way it finds a PS5. On an iPhone or iPad it asks
+  the addresses around its own one by one, about 250 of them: in a larger network, add the game computer by its address.
 - On another network (a second router, a VPN, a friend's house): **Add console** on the
   start page, its address, and **A game computer**. It shows up as soon as it answers there.
   Over the internet, use a VPN between the two, or forward UDP 9413 on its router to it.
