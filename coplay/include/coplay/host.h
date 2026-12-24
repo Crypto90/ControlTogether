@@ -1043,8 +1043,6 @@ class Host
 		size_t knocks_unlogged = 0;
 		std::string knock_line;
 		uint64_t knocks_logged_ms = 0;
-		/** Whether one more from this network may wait at the door; somebody else may have to go for it. */
-		bool RoomAtTheDoor(const std::string &network, uint64_t now_ms);
 		/** Players the host let in (or who were in) and refused or blocked, for this session. */
 		std::set<uint64_t> admitted_players;
 		std::set<uint64_t> refused_players;

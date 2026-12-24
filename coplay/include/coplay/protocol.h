@@ -1361,6 +1361,17 @@ VideoCodec CodecOfConfig(const uint8_t *data, size_t size, VideoCodec fallback);
 constexpr size_t kMaxKnocks = 32;
 constexpr size_t kMaxKnocksPerNetwork = 4;
 constexpr uint32_t kKnockQuietMs = 3000;
+/** One who waits there: where they come from, and when they last knocked. */
+struct AtTheDoor
+{
+	std::string network;
+	uint64_t last_ms = 0;
+};
+/**
+ * Whether one more from this network may wait with those who do, the same for a host and its relay.
+ * goes: who of them makes room for it; waiting.size() where there is a free place.
+ */
+bool RoomAtTheDoor(const std::vector<AtTheDoor> &waiting, const std::string &network, uint64_t now_ms, size_t &goes);
 
 /** One entry of a Nack packet. An empty list of fragments asks for the whole frame. */
 struct NackEntry

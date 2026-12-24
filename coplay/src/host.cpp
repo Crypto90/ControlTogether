@@ -3995,36 +3995,6 @@ static uint64_t KnockKey(const HelloPayload &hello)
 	return key | 1;
 }
 
-bool Host::RoomAtTheDoor(const std::string &network, uint64_t now_ms)
-{
-	std::map<std::string, size_t> waiting;
-	size_t most = 0;
-	for(const Knock &k : knocks)
-		most = std::max(most, ++waiting[k.network]);
-	const size_t own = waiting[network];
-	const bool own_full = own >= kMaxKnocksPerNetwork;
-	if(!own_full && knocks.size() < kMaxKnocks)
-		return true;
-	// One goes for it: of those from where most come, if that is clearly more than from here, else one
-	// that has stopped knocking. Of these, the one not heard of for the longest. Whoever goes on
-	// knocking keeps the place otherwise, so that the host can answer; the newcomer asks again soon.
-	const bool from_most = !own_full && most >= own + 2;
-	auto goes = knocks.end();
-	for(auto it = knocks.begin(); it != knocks.end(); ++it)
-	{
-		if(own_full ? it->network != network : from_most && waiting[it->network] != most)
-			continue;
-		if(!from_most && ElapsedMs(now_ms, it->last_ms) < kKnockQuietMs)
-			continue;
-		if(goes == knocks.end() || it->last_ms < goes->last_ms)
-			goes = it;
-	}
-	if(goes == knocks.end())
-		return false;
-	knocks.erase(goes);
-	return true;
-}
-
 Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, const std::string &network, uint64_t now_ms,
 		Deferred &d)
 {
@@ -4063,8 +4033,14 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 			return Admission::Wait;
 		}
 	}
-	if(!RoomAtTheDoor(network, now_ms))
+	std::vector<AtTheDoor> waiting;
+	for(const Knock &k : knocks)
+		waiting.push_back({ k.network, k.last_ms });
+	size_t goes = 0;
+	if(!RoomAtTheDoor(waiting, network, now_ms, goes))
 		return Admission::Wait;
+	if(goes < knocks.size())
+		knocks.erase(knocks.begin() + static_cast<std::ptrdiff_t>(goes));
 	Knock k;
 	k.id = next_knock_id++;
 	k.player = player;

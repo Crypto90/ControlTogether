@@ -14876,6 +14876,353 @@ TEST(net_relay_guests_on_their_way_in_leave_room_for_others)
 	}, 5000));
 }
 
+/**
+ * A host at a relay, spoken by hand: it answers each Hello as `lets_in` says, at once or after `answer_ms`,
+ * and keeps who came. It has no limit of its own at its door.
+ */
+struct HostByHand
+{
+	struct Answer
+	{
+		uint32_t peer = 0;
+		bool in = false;
+		uint64_t due_ms = 0;
+	};
+	Invite invite;
+	std::function<bool(const HelloPayload &)> lets_in;
+	std::atomic<int> answer_ms{0};
+	std::mutex mutex;
+	std::map<uint64_t, int> came; // Hellos by player id
+	std::atomic<bool> up{false};
+
+	HostByHand(TestRelay &r, std::function<bool(const HelloPayload &)> lets_in) : lets_in(std::move(lets_in))
+	{
+		invite.host = "127.0.0.1";
+		invite.port = r.relay->Port();
+		invite.secret = GenerateSecret();
+		std::vector<Address> addrs;
+		CHECK(Resolve("127.0.0.1", invite.port, addrs, nullptr) && s.OpenFor(addrs[0], nullptr));
+		to = addrs[0];
+		Key ephemeral{}, ephemeral_public{}, shared{};
+		CHECK(MakeRelayKeyPair(ephemeral, ephemeral_public) && RelayAgree(ephemeral, r.relay->Identity(), shared));
+		std::vector<uint8_t> body, packet;
+		ByteWriter w(body);
+		HandshakeNonce nonce{};
+		RandomBytes(nonce.data(), nonce.size());
+		w.Bytes(nonce.data(), nonce.size());
+		w.U8(kRelayVersion);
+		w.U8(kProtocolVersion);
+		w.U64(7);
+		w.Str8("");
+		CHECK(SealRelayHello(DeriveRelayHelloKey(shared, ephemeral_public, r.relay->Identity()), ephemeral_public, body, packet));
+		s.SendTo(packet.data(), packet.size(), to);
+		uint8_t buf[2048];
+		Address from;
+		const int n = s.RecvFrom(buf, sizeof(buf), from, 2000);
+		std::vector<uint8_t> welcome;
+		CHECK(n > 0 && OpenPacket(DeriveRelayWelcomeKey(shared, ephemeral_public, r.relay->Identity()), buf, static_cast<size_t>(n), welcome));
+		ByteReader wr(welcome.data(), welcome.size());
+		HandshakeNonce relay_nonce{};
+		wr.Bytes(nonce.data(), nonce.size());
+		wr.Bytes(relay_nonce.data(), relay_nonce.size());
+		id = wr.U32();
+		keys = DeriveRelaySessionKeys(shared, nonce, relay_nonce);
+		thread = std::thread([this] { Run(); });
+		CHECK(WaitFor([&] { return up.load(); }, 2000));
+	}
+	~HostByHand()
+	{
+		stop = true;
+		thread.join();
+	}
+	/** Stops sharing. */
+	void End() { Send({ static_cast<uint8_t>(TrunkMessage::End) }); }
+	/** Browsers with these ids may connect to the relay for this session. */
+	void ExpectBrowsers(TestRelay &r, uint64_t first, uint64_t count)
+	{
+		for(uint64_t peer = first; peer < first + count; peer++)
+		{
+			WebOffer offer = SampleOffer();
+			offer.peer_id = peer;
+			std::string text;
+			CHECK(SealWebOffer(invite.secret, offer, text));
+			std::vector<uint8_t> m;
+			ByteWriter w(m);
+			w.U8(static_cast<uint8_t>(TrunkMessage::WebOffer));
+			w.Str16(text);
+			Send(m);
+			if(peer % 16 == 15)
+				SleepMs(5);
+		}
+		CHECK(WaitFor([&] {
+			std::lock_guard<std::mutex> lock(r.web->mutex);
+			return !r.web->offers.empty() && r.web->offers.back().peer_id == first + count - 1;
+		}, 3000));
+	}
+	int Came(uint64_t player)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		const auto it = came.find(player);
+		return it == came.end() ? 0 : it->second;
+	}
+	size_t Players()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return came.size();
+	}
+
+private:
+	UdpSocket s;
+	Address to;
+	RelaySessionKeys keys;
+	uint32_t id = 0;
+	std::mutex send_mutex;
+	uint64_t counter = 0;
+	std::atomic<bool> stop{false};
+	std::thread thread;
+
+	void Send(const std::vector<uint8_t> &m)
+	{
+		std::lock_guard<std::mutex> lock(send_mutex);
+		std::vector<uint8_t> packet;
+		if(SealPacket(keys.host_to_relay, kRelayData, id, ++counter, m.data(), m.size(), packet, kTrunkMaxPayload))
+			s.SendTo(packet.data(), packet.size(), to);
+	}
+	void Run()
+	{
+		uint64_t keepalive_ms = 0;
+		std::deque<Answer> answers;
+		uint8_t buf[2048];
+		while(!stop)
+		{
+			const uint64_t now = NowMs();
+			if(!keepalive_ms || now - keepalive_ms >= 500)
+			{
+				keepalive_ms = now;
+				std::vector<uint8_t> m;
+				ByteWriter w(m);
+				w.U8(static_cast<uint8_t>(TrunkMessage::Keepalive));
+				w.U32(1);
+				w.Bytes(invite.secret.data(), invite.secret.size());
+				Send(m);
+			}
+			while(!answers.empty() && now >= answers.front().due_ms)
+			{
+				Say(answers.front());
+				answers.pop_front();
+			}
+			Address from;
+			const int n = s.RecvFrom(buf, sizeof(buf), from, 2);
+			std::vector<uint8_t> m;
+			if(n <= 0 || !OpenPacket(keys.relay_to_host, buf, static_cast<size_t>(n), m, kTrunkMaxDatagram) || m.empty())
+				continue;
+			up = true;
+			ByteReader r(m.data() + 1, m.size() - 1);
+			if(m[0] != static_cast<uint8_t>(TrunkMessage::Hello))
+				continue;
+			Answer answer;
+			answer.peer = r.U32();
+			r.U8();
+			r.Str8();
+			r.U8();
+			HelloPayload hello;
+			if(!ReadHello(r, hello))
+				continue;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				came[hello.player_id]++;
+			}
+			answer.in = lets_in(hello);
+			answer.due_ms = NowMs() + static_cast<uint64_t>(answer_ms.load());
+			answers.push_back(answer);
+		}
+	}
+	void Say(const Answer &a)
+	{
+		std::vector<uint8_t> m;
+		ByteWriter w(m);
+		w.U8(static_cast<uint8_t>(a.in ? TrunkMessage::Welcome : TrunkMessage::Frame));
+		w.U32(a.peer);
+		w.U8(a.in ? 1 : static_cast<uint8_t>(PacketType::Waiting));
+		if(a.in)
+		{
+			WelcomePayload welcome;
+			welcome.slot = 1;
+			welcome.host_name = "ByHand";
+			WriteWelcome(w, welcome);
+		}
+		else
+		{
+			const uint8_t nonce[kHandshakeNonceSize] = { 0 };
+			w.Bytes(nonce, sizeof(nonce));
+		}
+		Send(m);
+	}
+};
+
+/** Browsers that knock at a relay, each from an address of its own unless told otherwise; the test sends their Hellos. */
+struct BrowsersKnocking
+{
+	TestRelay &r;
+	std::map<uint64_t, std::vector<uint8_t>> hello; // by connection
+
+	explicit BrowsersKnocking(TestRelay &r) : r(r) {}
+	void Knock(uint64_t peer, uint64_t player, const std::string &address, const std::string &ticket = std::string())
+	{
+		std::vector<uint8_t> &frame = hello[peer];
+		if(frame.empty())
+		{
+			{
+				std::lock_guard<std::mutex> lock(r.web->mutex);
+				r.web->addresses[peer] = address;
+			}
+			HelloPayload h;
+			RandomBytes(h.guest_nonce.data(), h.guest_nonce.size());
+			h.name = "P" + std::to_string(player);
+			h.player_id = player;
+			h.ticket = ticket;
+			frame = { static_cast<uint8_t>(PacketType::Hello), kProtocolVersion };
+			ByteWriter w(frame);
+			WriteHello(w, h);
+		}
+		r.FromBrowser(peer, frame);
+	}
+	bool In(uint64_t peer) { return !r.Sent(peer, PacketType::Welcome).empty(); }
+	bool Waits(uint64_t peer) { return !r.Sent(peer, PacketType::Waiting).empty(); }
+};
+
+TEST(net_relay_a_full_door_keeps_out_nobody_the_host_lets_in)
+{
+	// Four of one network wait to be let in; from there too come a viewer the queue called, and a
+	// player who was in before
+	TestRelay r;
+	auto h = HostWithRelay(r, 6, [](HostConfig &c) { c.join_policy = JoinPolicy::Ask; });
+	const Invite invite = r.InviteFor(*h);
+	h->host->SetQueueDoor(true);
+	h->host->AddTicket("t-luna", TicketRights{}, 60000);
+	{
+		Knocker ann(invite, "Ann", 5);
+		CHECK(WaitFor([&] { return h->host->Pending().size() == 1; }, 3000));
+		for(const PendingGuest &p : h->host->Pending())
+			h->host->Admit(p.id, true);
+		CHECK(WaitFor([&] { return ann.done == 1; }, 3000));
+	}
+	std::vector<std::unique_ptr<Knocker>> waiting;
+	for(uint64_t i = 0; i < kMaxKnocksPerNetwork; i++)
+		waiting.push_back(std::make_unique<Knocker>(invite, "K" + std::to_string(i), 100 + i));
+	CHECK(WaitFor([&] { return h->host->Pending().size() == kMaxKnocksPerNetwork; }, 3000));
+	auto quick = [](ClientConfig &c) { c.admission_timeout_ms = 3000; };
+	TestGuest luna(invite, "Luna", kWantAll, 3000, {}, 0x6161, 1500, [&](ClientConfig &c) { quick(c); c.ticket = "t-luna"; });
+	CHECK(luna.Connect());
+	TestGuest ann(invite, "Ann", kWantAll, 3000, {}, 5, 1500, quick);
+	CHECK(ann.Connect());
+	// The four wait as before, and one of them is let in
+	CHECK(h->host->Pending().size() == kMaxKnocksPerNetwork);
+	h->host->Admit(h->host->Pending()[0].id, true);
+	CHECK(WaitFor([&] {
+		return std::count_if(waiting.begin(), waiting.end(), [](const std::unique_ptr<Knocker> &k) { return k->done == 1; }) == 1;
+	}, 3000));
+}
+
+TEST(net_relay_asks_its_host_about_everybody_once)
+{
+	// It lets in whom it knows. More knock than may wait
+	TestRelay r(true);
+	const std::set<uint64_t> known = { 5, 6 };
+	HostByHand h(r, [&](const HelloPayload &hello) { return known.count(hello.player_id) > 0 || hello.ticket == "t-luna"; });
+	h.ExpectBrowsers(r, 1, 200);
+	BrowsersKnocking web(r);
+	const uint64_t many = kMaxKnocks + 20;
+	auto all_knock = [&] {
+		for(uint64_t i = 0; i < many; i++)
+			web.Knock(1 + i, 1000 + i, "192.0.2." + std::to_string(i) + ":1");
+	};
+	for(int round = 0; round < 30 || (h.Players() < many && round < 100); round++)
+	{
+		all_knock();
+		SleepMs(100);
+	}
+	// It heard of each of them; from then on only those with a place knock there, the others here
+	CHECK(h.Players() == many);
+	size_t often = 0, once = 0;
+	for(uint64_t i = 0; i < many; i++)
+	{
+		const int came = h.Came(1000 + i);
+		often += came > 10;
+		once += came == 1;
+		CHECK(web.Waits(1 + i));
+	}
+	std::printf("    %zu knock at the host, %zu came once\n", often, once);
+	CHECK(often == kMaxKnocks && once == many - kMaxKnocks);
+	// None of them lost its connection over that
+	auto closed = [&] {
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		const std::set<uint64_t> peers(r.web->closed.begin(), r.web->closed.end());
+		return static_cast<uint64_t>(std::count_if(peers.begin(), peers.end(), [&](uint64_t peer) { return peer <= many; }));
+	};
+	CHECK(closed() == 0);
+
+	// Who the relay has not seen before but the host knows is in after a moment
+	for(int tries = 0; tries < 10 && !web.In(100); tries++)
+	{
+		all_knock();
+		web.Knock(100, 5, "198.51.100.1:1");
+		SleepMs(100);
+	}
+	CHECK(web.In(100));
+
+	// Then somebody knocks with a new Hello each time, from everywhere and all the time: the host hears of
+	// few of those, and whom it lets in is in all the same
+	h.answer_ms = 50;
+	const size_t before = h.Players();
+	std::atomic<bool> stop{false};
+	std::thread flood([&] {
+		std::vector<Address> to;
+		UdpSocket s;
+		CHECK(Resolve("127.0.0.1", h.invite.port, to, nullptr) && s.OpenFor(to[0], nullptr));
+		BrowsersKnocking more(r);
+		for(uint64_t i = 0; !stop; i++)
+		{
+			HelloPayload hello;
+			RandomBytes(hello.guest_nonce.data(), hello.guest_nonce.size());
+			hello.player_id = 100000 + i;
+			std::vector<uint8_t> body, packet;
+			ByteWriter w(body);
+			WriteHello(w, hello);
+			if(SealHandshakePacket(DeriveHelloKey(h.invite.secret), PacketType::Hello, body.data(), body.size(), packet))
+				s.SendTo(packet.data(), packet.size(), to[0]);
+			// Under one connection another player each time
+			more.hello.clear();
+			more.Knock(120 + i % 60, 500000 + i, "203.0.113." + std::to_string(i % 60) + ":1");
+			SleepMs(1);
+		}
+	});
+	SleepMs(1000);
+	web.Knock(101, 6, "203.0.113.1:1", "t-luna");
+	for(int tries = 0; tries < 8 && !web.In(101); tries++)
+	{
+		SleepMs(250);
+		web.Knock(101, 6, "203.0.113.1:1", "t-luna");
+	}
+	CHECK(web.In(101));
+	// Let in before, over a new connection
+	for(int tries = 0; tries < 8 && !web.In(102); tries++)
+	{
+		web.Knock(102, 5, "203.0.113.2:1");
+		SleepMs(250);
+	}
+	CHECK(web.In(102));
+	SleepMs(1000);
+	stop = true;
+	flood.join();
+	std::printf("    %zu of the flood came to the host\n", h.Players() - before);
+	CHECK(h.Players() - before < 150);
+
+	// Its host stops: everybody who knocked hears that, whether they had a place or not
+	h.End();
+	CHECK(WaitFor([&] { return closed() == many; }, 3000));
+}
+
 TEST(net_every_packet_of_a_burst_is_handled)
 {
 	// More packets wait than one round takes in (64 at the host and the relay, 256 at a guest):

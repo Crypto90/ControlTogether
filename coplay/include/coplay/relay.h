@@ -64,11 +64,12 @@
  * (kTrunkMaxDatagram): a message carries a guest's packet with a few bytes in front.
  *
  * The relay understands as little of the guests' packets as it can: their header
- * and seal, the handshake (Hello, Welcome, Reject, Waiting), video fragments and
- * Nack (to answer the guests' requests for lost fragments itself), and the numbers
- * of webcam pictures (to pass on no more of them than the host takes). Whatever else
- * the host and its guests say to each other passes through as it is, so that new
- * packets and new fields need no new relay. A change to the parts it does
+ * and seal, the handshake (Hello, Welcome, Reject, Waiting; of a Hello the player's id
+ * and whether it has a viewer queue's ticket, to know who goes first while many come),
+ * video fragments and Nack (to answer the guests' requests for lost fragments itself),
+ * and the numbers of webcam pictures (to pass on no more of them than the host takes).
+ * Whatever else the host and its guests say to each other passes through as it is, so
+ * that new packets and new fields need no new relay. A change to the parts it does
  * understand needs a new kRelayVersion.
  */
 
@@ -426,6 +427,18 @@ class Relay
 	private:
 		struct Session;
 
+		/** What a Hello says for the host letting its guest in at once: more goes before less where there is no room for all. */
+		enum class Claim : uint8_t
+		{
+			/** The relay cannot read it. */
+			None,
+			Newcomer,
+			/** It has a viewer queue's ticket. */
+			Ticket,
+			/** The host let this player in before. */
+			LetInBefore
+		};
+
 		struct Peer
 		{
 			uint32_t id = 0;
@@ -438,6 +451,11 @@ class Relay
 			std::string network; // Address::Network(), when it came
 			HandshakeNonce guest_nonce{};
 			HandshakeNonce host_nonce{};
+			/** As its Hello says (0: none), and what that is worth. */
+			uint64_t player_id = 0;
+			Claim claim = Claim::None;
+			/** The host has told it to wait: it has a place at the door here (MayWait()). */
+			bool waits = false;
 			/** The host has let it in: welcome_packet is what it gets for every further Hello. */
 			bool welcomed = false;
 			/** A guest in the app has sent a sealed packet: it has the Welcome, and Hellos are no longer answered. */
@@ -508,6 +526,14 @@ class Relay
 			size_t video_bytes = 0;
 			std::map<uint64_t, Asked> asked; // frame << 16 | fragment
 			uint64_t asked_cleaned_ms = 0;
+			/** Players the host let in, the latest last. */
+			std::deque<uint64_t> let_in;
+			/** Newcomers the host told to wait while the door here was full, by their nonces, and when. */
+			std::deque<std::pair<HandshakeNonce, uint64_t>> turned_away;
+			/** When the last newcomer was passed on to the host although the door is full. */
+			uint64_t past_door_ms = 0;
+			/** The host looks at tickets; one from before viewer queues tells a guest with one to wait. */
+			bool knows_tickets = true;
 			ResendBudgets budgets_left; // of guests that left
 			// Browsers whose notes came through this session's host
 			std::deque<uint64_t> web_seen;
@@ -571,8 +597,22 @@ class Relay
 		Session *FindSession(uint32_t trunk_id);
 		Peer *FindByNonce(const Session &s, const HandshakeNonce &nonce);
 		Peer *FindByWebPeer(uint64_t web_peer);
-		/** A guest on its way in, or null while there is no room for it: it asks again soon. */
-		Peer *NewPeer(Session &s, const std::string &where, uint64_t now_ms);
+		/** A guest on its way in with this Hello, or null while there is no room for it: it asks again soon. */
+		Peer *NewPeer(Session &s, const std::string &where, const uint8_t *hello, size_t hello_size, uint64_t now_ms);
+		/** Whether a further Hello of a guest on its way in still names the same player. */
+		static bool SamePlayer(const Peer &p, const uint8_t *hello, size_t hello_size);
+		/**
+		 * Whether one more from this network has a place among those the host told to wait, as at the host's
+		 * own door. goes: who makes room for it, if anybody has to.
+		 */
+		bool DoorOpen(const Session &s, const std::string &network, uint64_t now_ms, Peer *&goes);
+		/** The host told it to wait: it gets a place at the door, or `p` is gone after this. */
+		void MayWait(Peer &p, uint64_t now_ms);
+		/**
+		 * Somebody else takes the place of a guest that is not in. It may ask again with the same Hello, and a
+		 * browser that still does keeps its connection.
+		 */
+		void MakeRoom(const Peer &p, uint64_t now_ms);
 		void SetSecret(Session &s, const Secret &secret);
 		/**
 		 * Whether a host's access key lets a new session in now, and why not. account: whose use

@@ -1881,4 +1881,32 @@ VideoCodec CodecOfConfig(const uint8_t *data, size_t size, VideoCodec fallback)
 	return fallback;
 }
 
+bool RoomAtTheDoor(const std::vector<AtTheDoor> &waiting, const std::string &network, uint64_t now_ms, size_t &goes)
+{
+	goes = waiting.size();
+	std::map<std::string, size_t> from;
+	size_t most = 0;
+	for(const AtTheDoor &w : waiting)
+		most = std::max(most, ++from[w.network]);
+	const size_t own = from[network];
+	const bool own_full = own >= kMaxKnocksPerNetwork;
+	if(!own_full && waiting.size() < kMaxKnocks)
+		return true;
+	// One goes for it: of those from where most come, if that is clearly more than from here, else one
+	// that has stopped knocking. Of these, the one not heard of for the longest. Whoever goes on
+	// knocking keeps the place otherwise, so that the host can answer; the newcomer asks again soon.
+	const bool from_most = !own_full && most >= own + 2;
+	for(size_t i = 0; i < waiting.size(); i++)
+	{
+		const AtTheDoor &w = waiting[i];
+		if(own_full ? w.network != network : from_most && from[w.network] != most)
+			continue;
+		if(!from_most && now_ms < w.last_ms + kKnockQuietMs)
+			continue;
+		if(goes == waiting.size() || w.last_ms < waiting[goes].last_ms)
+			goes = i;
+	}
+	return goes < waiting.size();
+}
+
 } // namespace coplay
