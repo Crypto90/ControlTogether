@@ -143,6 +143,15 @@ size_t Address::Bytes(uint8_t out[16]) const
 	return 0;
 }
 
+std::string Address::Network() const
+{
+	uint8_t bytes[16] = { 0 };
+	const size_t size = Bytes(bytes);
+	if(size == 16)
+		std::memset(bytes + 7, 0, 9);
+	return size ? AddressBytesToString(bytes, size) : std::string();
+}
+
 bool Address::SameEndpoint(const Address &o) const
 {
 	uint8_t a[16], b[16];
@@ -189,6 +198,15 @@ bool ParseAddress(const std::string &literal, uint16_t port, Address &out)
 		return true;
 	}
 	return false;
+}
+
+std::string NetworkOf(const std::string &address_and_port)
+{
+	std::string address = address_and_port.substr(0, address_and_port.rfind(':'));
+	if(address.size() > 2 && address.front() == '[' && address.back() == ']')
+		address = address.substr(1, address.size() - 2);
+	Address a;
+	return ParseAddress(address, 0, a) ? a.Network() : address;
 }
 
 bool Resolve(const std::string &host, uint16_t port, std::vector<Address> &out, std::string *error)

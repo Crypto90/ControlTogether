@@ -92,8 +92,10 @@ Item {
         // Before anybody is let in: somebody who asks to join, somebody who gets in line
         function test_strangers() {
             Chiaki.session = Chiaki.demoSession;
-            Chiaki.session.coplayKnock(root.name);
-            check(hud, 1);
+            Chiaki.session.coplayKnock(root.name, 0);
+            Chiaki.session.coplayKnock(root.name, 3);
+            check(hud, 2);
+            verify(texts(hud, []).some((t) => String(t.text).startsWith(root.name + " and 3 more want to join")));
             Chiaki.session.coplayQueue = { on: true, line: [{ id: "a", name: root.name }], playing: [{ id: "b", name: root.name }] };
             check(queue.contentItem, 2);
         }

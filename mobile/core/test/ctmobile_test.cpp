@@ -1954,6 +1954,7 @@ static void RoomControls()
 				in = d ? ct_session_connect(d, w, sizeof(w)) : 0;
 			});
 			CHECK(WaitFor([&] { return ks.Heard("\"event\":\"knock\"") && ks.Heard("\"name\":\"Dee\""); }, 5000));
+			CHECK(ks.Heard("\"more\":0"));
 			std::string id;
 			{
 				std::lock_guard<std::mutex> lock(ks.mutex);

@@ -19,6 +19,13 @@ static const uint32_t kFirstNoteWaitMs = 600;
 /** How often the addresses in the note are checked: a laptop changes networks. */
 static const uint32_t kOwnAddressCheckMs = 10000;
 static const uint32_t kPunchIntervalMs = 200;
+/** The app hears of changes at the door at most this often, and the log of newcomers. */
+static const uint32_t kKnocksTellMs = 250;
+static const uint32_t kKnocksLogMs = 1000;
+/** The notice of newcomers comes at most this often, less and less while they keep coming, and as at first after a pause. */
+static const uint32_t kKnockNoticeMs = 3000;
+static const uint32_t kKnockNoticeMostMs = 30000;
+static const uint32_t kKnockNoticePauseMs = 60000;
 static const size_t kMaxPunches = 64;
 static const size_t kMaxPunchedGuests = 128;
 static const uint32_t kReachCheckMs = 500;
@@ -422,6 +429,8 @@ void Host::Fire(Deferred &d)
 	}
 	if(d.pending_changed && callbacks.on_pending_changed)
 		callbacks.on_pending_changed();
+	if(d.knock && callbacks.on_knock)
+		callbacks.on_knock(d.knock_first, d.knock_more);
 	if(callbacks.on_friend_proven)
 	{
 		for(const auto &proven : d.friends_proven)
@@ -716,7 +725,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	if(std::find(seen_nonces.begin(), seen_nonces.end(), hello.guest_nonce) != seen_nonces.end())
 		return;
 
-	switch(CheckAdmission(hello, false, now_ms, d))
+	switch(CheckAdmission(hello, false, from.Network(), now_ms, d))
 	{
 		case Admission::In:
 			break;
@@ -3947,7 +3956,38 @@ static uint64_t KnockKey(const HelloPayload &hello)
 	return key | 1;
 }
 
-Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, uint64_t now_ms, Deferred &d)
+bool Host::RoomAtTheDoor(const std::string &network, uint64_t now_ms)
+{
+	std::map<std::string, size_t> waiting;
+	size_t most = 0;
+	for(const Knock &k : knocks)
+		most = std::max(most, ++waiting[k.network]);
+	const size_t own = waiting[network];
+	const bool own_full = own >= kMaxKnocksPerNetwork;
+	if(!own_full && knocks.size() < kMaxKnocks)
+		return true;
+	// One goes for it: of those from where most come, if that is clearly more than from here, else one
+	// that has stopped knocking. Of these, the one not heard of for the longest. Whoever goes on
+	// knocking keeps the place otherwise, so that the host can answer; the newcomer asks again soon.
+	const bool from_most = !own_full && most >= own + 2;
+	auto goes = knocks.end();
+	for(auto it = knocks.begin(); it != knocks.end(); ++it)
+	{
+		if(own_full ? it->network != network : from_most && waiting[it->network] != most)
+			continue;
+		if(!from_most && ElapsedMs(now_ms, it->last_ms) < kKnockQuietMs)
+			continue;
+		if(goes == knocks.end() || it->last_ms < goes->last_ms)
+			goes = it;
+	}
+	if(goes == knocks.end())
+		return false;
+	knocks.erase(goes);
+	return true;
+}
+
+Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, const std::string &network, uint64_t now_ms,
+		Deferred &d)
 {
 	const uint64_t player = KnockKey(hello);
 	if(refused_players.count(player))
@@ -3984,15 +4024,19 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 			return Admission::Wait;
 		}
 	}
+	if(!RoomAtTheDoor(network, now_ms))
+		return Admission::Wait;
 	Knock k;
 	k.id = next_knock_id++;
 	k.player = player;
 	k.name = hello.name.empty() ? std::string("Somebody") : CleanName(hello.name, 1);
 	k.web = web_guest;
+	k.network = network;
 	k.last_ms = now_ms;
-	d.logs.push_back(k.name + (web_guest ? " asks to join from a web browser" : " asks to join"));
+	if(!knocks_unlogged++)
+		knock_line = k.name + (web_guest ? " asks to join from a web browser" : " asks to join");
 	knocks.push_back(k);
-	d.pending_changed = true;
+	knocks_changed = true; // TickPending() tells
 	return Admission::Wait;
 }
 
@@ -4014,8 +4058,44 @@ void Host::TickPending(uint64_t now_ms, Deferred &d)
 	knocks.erase(std::remove_if(knocks.begin(), knocks.end(), [&](const Knock &k) {
 		return now_ms - k.last_ms > config.pending_timeout_ms;
 	}), knocks.end());
-	if(knocks.size() != before)
+	knocks_changed = knocks_changed || knocks.size() != before;
+	// One word to the app and one line in the log for many
+	if(knocks_changed && ElapsedMs(now_ms, knocks_told_ms) >= kKnocksTellMs)
+	{
+		knocks_changed = false;
+		knocks_told_ms = now_ms;
 		d.pending_changed = true;
+	}
+	if(knocks_unlogged && ElapsedMs(now_ms, knocks_logged_ms) >= kKnocksLogMs)
+	{
+		d.logs.push_back(knock_line + (knocks_unlogged > 1 ? ", and " + std::to_string(knocks_unlogged - 1) + " more" : std::string()));
+		knocks_unlogged = 0;
+		knocks_logged_ms = now_ms;
+	}
+	if(ElapsedMs(now_ms, knock_notice_ms) >= knock_notice_wait_ms)
+	{
+		for(Knock &k : knocks)
+		{
+			if(k.noticed)
+				continue;
+			k.noticed = true;
+			if(d.knock)
+				d.knock_more++;
+			else
+			{
+				d.knock = true;
+				d.knock_first.id = k.id;
+				d.knock_first.name = k.name;
+				d.knock_first.web = k.web;
+			}
+		}
+		if(d.knock)
+		{
+			const bool pause = !knock_notice_wait_ms || ElapsedMs(now_ms, knock_notice_ms) >= kKnockNoticePauseMs;
+			knock_notice_wait_ms = pause ? kKnockNoticeMs : std::min(knock_notice_wait_ms * 2, kKnockNoticeMostMs);
+			knock_notice_ms = now_ms;
+		}
+	}
 	// A ticket nobody came with in time is gone (the queue calls the next one)
 	for(auto it = tickets.begin(); it != tickets.end();)
 	{
@@ -4450,7 +4530,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 		return;
 	}
 
-	switch(CheckAdmission(hello, gate.browser, now_ms, d))
+	switch(CheckAdmission(hello, gate.browser, NetworkOf(gate.address), now_ms, d))
 	{
 		case Admission::In:
 			break;

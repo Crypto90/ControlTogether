@@ -433,6 +433,7 @@ class Relay
 			uint64_t web_peer = 0;
 			Address addr;
 			std::string where;
+			std::string network; // Address::Network(), when it came
 			HandshakeNonce guest_nonce{};
 			HandshakeNonce host_nonce{};
 			/** The host has let it in: welcome_packet is what it gets for every further Hello. */
@@ -566,7 +567,8 @@ class Relay
 		Session *FindSession(uint32_t trunk_id);
 		Peer *FindByNonce(const Session &s, const HandshakeNonce &nonce);
 		Peer *FindByWebPeer(uint64_t web_peer);
-		Peer *NewPeer(Session &s, uint64_t now_ms);
+		/** A guest on its way in, or null while there is no room for it: it asks again soon. */
+		Peer *NewPeer(Session &s, const std::string &where, uint64_t now_ms);
 		void SetSecret(Session &s, const Secret &secret);
 		/**
 		 * Whether a host's access key lets a new session in now, and why not. account: whose use

@@ -798,16 +798,49 @@ Relay::Peer *Relay::FindByWebPeer(uint64_t web_peer)
 	return nullptr;
 }
 
-Relay::Peer *Relay::NewPeer(Session &s, uint64_t now_ms)
+Relay::Peer *Relay::NewPeer(Session &s, const std::string &where, uint64_t now_ms)
 {
-	if(peers.size() >= config.max_peers)
-		return nullptr;
+	// Those the host has not let in yet: as many as wait at its door, and no more of them from one
+	// network. One that has stopped asking makes room, the one not heard of for the longest.
+	const std::string network = NetworkOf(where);
+	size_t waiting = 0, own = 0;
+	for(const auto &entry : peers)
+	{
+		const Peer &p = *entry.second;
+		if(p.session != &s || p.welcomed)
+			continue;
+		waiting++;
+		own += p.network == network;
+	}
+	const bool own_full = own >= kMaxKnocksPerNetwork;
+	const bool session_full = waiting >= kMaxKnocks;
+	if(own_full || session_full || peers.size() >= config.max_peers)
+	{
+		const Peer *goes = nullptr;
+		for(const auto &entry : peers)
+		{
+			const Peer &p = *entry.second;
+			if(p.welcomed || ElapsedMs(now_ms, p.last_rx_ms) < kKnockQuietMs)
+				continue;
+			if((own_full || session_full) && (p.session != &s || (own_full && p.network != network)))
+				continue;
+			if(!goes || p.last_rx_ms < goes->last_rx_ms)
+				goes = &p;
+		}
+		if(!goes)
+			return nullptr;
+		// Not seen for good: it may only have been cut off for a moment, and asks again with the same
+		seen_nonces.erase(std::remove(seen_nonces.begin(), seen_nonces.end(), goes->guest_nonce), seen_nonces.end());
+		RemovePeer(goes->id);
+	}
 	auto p = std::make_unique<Peer>();
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&p->id), sizeof(p->id));
 	} while(p->id == 0 || peers.count(p->id));
 	p->session = &s;
+	p->where = where;
+	p->network = network;
 	p->created_ms = now_ms;
 	p->last_rx_ms = now_ms;
 	Peer *raw = p.get();
@@ -1385,9 +1418,16 @@ void Relay::HandleGuestHello(const uint8_t *data, size_t size, const PacketHeade
 		// A Hello of a guest that is gone is a late duplicate or a replay
 		if(std::find(seen_nonces.begin(), seen_nonces.end(), nonce) != seen_nonces.end())
 			return;
-		p = NewPeer(*s, now_ms);
+		p = NewPeer(*s, from.ToString(), now_ms);
 		if(!p)
+		{
+			// As the host tells one it has no place at the door for: it goes on asking
+			std::vector<uint8_t> packet;
+			if(peers.size() < config.max_peers
+				&& SealHandshakePacket(s->welcome_key, PacketType::Waiting, nonce.data(), kHandshakeNonceSize, packet))
+				socket.SendTo(packet.data(), packet.size(), from);
 			return;
+		}
 		p->guest_nonce = nonce;
 		seen_nonces.push_back(nonce);
 		if(seen_nonces.size() > kMaxSeenNonces)
@@ -1788,11 +1828,15 @@ void Relay::OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size)
 			auto session = web_sessions.find(web_peer);
 			if(session == web_sessions.end() || !session->second->up || !session->second->have_secret)
 				return;
-			p = NewPeer(*session->second, now);
+			p = NewPeer(*session->second, web->PeerAddress(web_peer), now);
 			if(!p)
+			{
+				uint8_t frame[1 + kHandshakeNonceSize] = { static_cast<uint8_t>(PacketType::Waiting) };
+				if(peers.size() < config.max_peers)
+					web->Send(web_peer, frame, sizeof(frame));
 				return;
+			}
 			p->web_peer = web_peer;
-			p->where = web->PeerAddress(web_peer);
 		}
 		p->last_rx_ms = now;
 		std::vector<uint8_t> m;

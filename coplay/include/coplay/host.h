@@ -409,8 +409,13 @@ struct HostCallbacks
 	std::function<void(const MusicNow &now)> on_dj_now;
 	/** One Opus frame of a guest's music, for the host to hear it too. */
 	std::function<void(const uint8_t *data, size_t size)> on_dj_music;
-	/** Somebody knocked, or stopped waiting; see Host::Pending(). */
+	/** Somebody knocked, or stopped waiting; see Host::Pending(). A few times a second at most. */
 	std::function<void()> on_pending_changed;
+	/**
+	 * For a notice: somebody new waits to be let in, and `more` others came since the last call. The
+	 * first one at once, then at most every few seconds, and less often the longer they keep coming.
+	 */
+	std::function<void(const PendingGuest &who, size_t more)> on_knock;
 	/**
 	 * A guest proved who it is on the friends list (Host::SetFriendCheck): its fingerprint, checked
 	 * to be signed for this host and this connection. Whether it is a friend is for the host's list.
@@ -952,6 +957,10 @@ class Host
 			/** A guest asked for the console to be put to sleep: its slot and name. */
 			bool sleep_requested = false;
 			bool pending_changed = false;
+			/** Somebody new waits: the first of them, and how many more (on_knock). */
+			bool knock = false;
+			PendingGuest knock_first;
+			size_t knock_more = 0;
 			/** A guest asked to wake the console: its slot and name. */
 			bool wake_requested = false;
 			uint8_t wake_slot = 0;
@@ -999,8 +1008,9 @@ class Host
 		/**
 		 * What the join policy, the lock and the host's answers say about this Hello. A
 		 * player is told apart by its player id, or by its nonce if it sends none.
+		 * @param network where it comes from (Address::Network())
 		 */
-		Admission CheckAdmission(const HelloPayload &hello, bool web, uint64_t now_ms, Deferred &d);
+		Admission CheckAdmission(const HelloPayload &hello, bool web, const std::string &network, uint64_t now_ms, Deferred &d);
 		/** Whether a newcomer starts out with control, by the host's earlier choice or the policy. */
 		bool StartsInControl(uint64_t player_id) const;
 		/** Whether this guest's mouse and keyboard go to the game now (SetKeyMouseOn, SetGuestKeyMouse, may play). */
@@ -1014,10 +1024,25 @@ class Host
 			uint64_t player = 0; // player id, or a value made from the nonce
 			std::string name;
 			bool web = false;
+			std::string network; // where it comes from (Address::Network())
 			uint64_t last_ms = 0;
+			bool noticed = false; // on_knock told of it
 		};
+		/** Who waits at the door, in the order they came; kMaxKnocks at most. */
 		std::vector<Knock> knocks;
 		uint64_t next_knock_id = 1;
+		/** Who waits has changed and the app has not heard of it yet; when it last did. */
+		bool knocks_changed = false;
+		uint64_t knocks_told_ms = 0;
+		/** When on_knock was last called, and how long the next call waits after that. */
+		uint64_t knock_notice_ms = 0;
+		uint32_t knock_notice_wait_ms = 0;
+		/** Newcomers the log has not named yet, the first one's line, and when it last named any. */
+		size_t knocks_unlogged = 0;
+		std::string knock_line;
+		uint64_t knocks_logged_ms = 0;
+		/** Whether one more from this network may wait at the door; somebody else may have to go for it. */
+		bool RoomAtTheDoor(const std::string &network, uint64_t now_ms);
 		/** Players the host let in (or who were in) and refused or blocked, for this session. */
 		std::set<uint64_t> admitted_players;
 		std::set<uint64_t> refused_players;

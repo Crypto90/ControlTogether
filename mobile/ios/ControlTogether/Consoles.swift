@@ -1765,7 +1765,7 @@ struct KnockNote: View {
                     host.knocked = nil
                     open()
                 } label: {
-                    Text("\(k.name.isEmpty ? "?" : k.name) wants to join" + (k.web ? " · from a web browser" : ""))
+                    Text(k.words("?") + (k.web && k.more == 0 ? " · from a web browser" : ""))
                         .font(Ct.font(14, .semibold)).foregroundColor(.white).lineLimit(1)
                 }
                 .buttonStyle(.plain)

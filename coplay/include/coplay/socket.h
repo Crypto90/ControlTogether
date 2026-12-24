@@ -41,6 +41,11 @@ struct Address
 	 * @return the number of bytes, 0 if this is no address
 	 */
 	size_t Bytes(uint8_t out[16]) const;
+	/**
+	 * What one connection to the internet has of the address, as text: all of an IPv4 address, the
+	 * first 56 bits of an IPv6 one (its devices, and its networks, share those). Empty for no address.
+	 */
+	std::string Network() const;
 	/** The same machine and port, however the address is written. */
 	bool SameEndpoint(const Address &o) const;
 	/** From 4 or 16 bytes; anything else gives an invalid address. */
@@ -49,6 +54,9 @@ struct Address
 
 /** Reads "192.0.2.1" or "2001:db8::1" (no names: nothing is looked up). */
 bool ParseAddress(const std::string &literal, uint16_t port, Address &out);
+
+/** Address::Network() of an address with its port as text: "192.0.2.1:9410", "[2001:db8::1]:9410". */
+std::string NetworkOf(const std::string &address_and_port);
 
 /** Resolves a host name or literal address. IPv6 results come first. */
 bool Resolve(const std::string &host, uint16_t port, std::vector<Address> &out, std::string *error);

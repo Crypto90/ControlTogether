@@ -176,7 +176,8 @@ typedef struct ct_callbacks
 	void (*haptics)(void *user, const int16_t *pcm, size_t frames, int rate);
 	/*
 	 * Sharing (ct_host_*): something in the room the app tells about or acts on, as JSON with "event":
-	 * "knock" ({"id","name","web"}: somebody waits to be let in, ct_host_admit), "wake" ({"slot","name"}:
+	 * "knock" ({"id","name","web","more"}: somebody waits to be let in, ct_host_admit, and so many more
+	 * came with them; every few seconds at most), "wake" ({"slot","name"}:
 	 * a friend asks to wake the sleeping console, ct_host_set_guests_may_wake), "sleep" ({"slot","name"}:
 	 * the last friend out put the console or game computer to rest, ct_host_set_guests_may_sleep; done
 	 * already: the console's session ends by itself).

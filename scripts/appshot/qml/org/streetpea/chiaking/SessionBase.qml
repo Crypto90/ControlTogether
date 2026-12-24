@@ -186,7 +186,7 @@ QtObject {
     function coplayOwnPlayer() { return ({}); }
     function coplaySetWantInputs() { return undefined; }
     signal coplayChatMessage(var a0)
-    signal coplayKnock(var a0)
+    signal coplayKnock(var a0, var a1)
     signal coplayEmote(var a0)
     signal clipSavedBy(var a0, var a1)
     signal clipComboPressed()

@@ -1676,6 +1676,8 @@ struct TestHost
 	std::atomic<int> unreached{0};
 	std::atomic<int> sleep_requests{0};
 	std::atomic<int> pending_changes{0};
+	/** The notices of who knocks (on_knock): the name, and how many more. */
+	std::vector<std::pair<std::string, size_t>> knocks;
 	std::atomic<int> behind{0};
 	std::vector<std::string> logs;
 	/** The smaller picture: -1 never said, else whether it is wanted; and its key frames asked for. */
@@ -1729,6 +1731,10 @@ struct TestHost
 		cb.on_smaller_keyframe_needed = [this] { smaller_keyframe_requests++; };
 		cb.on_guests_changed = [this] { guest_changes++; };
 		cb.on_pending_changed = [this] { pending_changes++; };
+		cb.on_knock = [this](const PendingGuest &who, size_t more) {
+			std::lock_guard<std::mutex> lock(mutex);
+			knocks.emplace_back(who.name, more);
+		};
 		cb.on_guest_behind = [this](uint8_t, const std::string &name) {
 			{
 				std::lock_guard<std::mutex> lock(mutex);
@@ -10160,6 +10166,7 @@ struct FakeGateway : WebGateway
 		std::map<uint64_t, size_t> buffered;
 		std::vector<uint64_t> closed;
 		std::vector<uint64_t> connected;
+		std::map<uint64_t, std::string> addresses; // where a browser is, if not at 203.0.113.7
 		bool alive = true;
 		std::function<void()> stop; // a test's own thread that calls back ends here
 	};
@@ -10239,7 +10246,12 @@ struct FakeGateway : WebGateway
 		shared->closed.push_back(peer_id);
 	}
 
-	std::string PeerAddress(uint64_t) override { return "203.0.113.7:54321"; }
+	std::string PeerAddress(uint64_t peer_id) override
+	{
+		std::lock_guard<std::mutex> lock(shared->mutex);
+		const auto at = shared->addresses.find(peer_id);
+		return at == shared->addresses.end() ? "203.0.113.7:54321" : at->second;
+	}
 };
 
 /** A host that takes browser guests through a FakeGateway, with a stand-in meeting point. */
@@ -14292,6 +14304,148 @@ TEST(net_a_guest_gets_a_picture_no_faster_than_the_apps_ask_for_it)
 	TestGuest other(h.MakeInvite(), "Other");
 	CHECK(other.Connect());
 	CHECK(WaitFor([&] { return other.client->Avatar(MakeBlobRef(avatar).hash) != nullptr; }, 3000));
+}
+
+TEST(address_network)
+{
+	// Of an IPv4 address all of it, however it is written; of an IPv6 one what a connection gets
+	Address a;
+	CHECK(ParseAddress("203.0.113.7", 9410, a) && a.Network() == "203.0.113.7");
+	CHECK(ParseAddress("::ffff:203.0.113.7", 1, a) && a.Network() == "203.0.113.7");
+	CHECK(ParseAddress("2001:db8:1:2ab:3::4", 9410, a) && a.Network() == "2001:db8:1:200::");
+	CHECK(Address().Network().empty());
+	CHECK(NetworkOf("203.0.113.7:54321") == "203.0.113.7");
+	CHECK(NetworkOf("[2001:db8:1:2ab:3::4]:9410") == "2001:db8:1:200::");
+	CHECK(NetworkOf("2001:db8:1:2cd:3::4:9410") == "2001:db8:1:200::"); // as a browser's address is written
+	CHECK(NetworkOf("").empty());
+}
+
+TEST(net_waiting_at_the_door_has_a_limit)
+{
+	WebTestHost t(4, JoinPolicy::Ask);
+	TestHost &h = *t.h;
+	uint64_t next_peer = 1;
+	// Somebody in a browser at this address knocks once; `player` tells them apart
+	auto knock = [&](const std::string &address, uint64_t player) {
+		const uint64_t peer = next_peer++;
+		{
+			std::lock_guard<std::mutex> lock(t.web->mutex);
+			t.web->addresses[peer] = address;
+		}
+		t.Join(peer, "P" + std::to_string(player), player);
+	};
+	auto waiting = [&] {
+		std::set<std::string> names;
+		for(const PendingGuest &p : h.host->Pending())
+			names.insert(p.name);
+		return names;
+	};
+	auto notices = [&] {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		return h.knocks;
+	};
+
+	// One friend knocks, then hundreds from one address: four of those wait beside them
+	knock("198.51.100.1:1000", 1);
+	CHECK(WaitFor([&] { return notices().size() == 1; }, 1000));
+	CHECK(notices()[0] == std::make_pair(std::string("P1"), size_t(0)));
+	for(uint64_t i = 0; i < 300; i++)
+		knock("203.0.113.5:" + std::to_string(2000 + i), 1000 + i);
+	CHECK(h.host->Pending().size() == 1 + kMaxKnocksPerNetwork);
+	CHECK(waiting().count("P1") == 1 && waiting().count("P1000") == 1);
+	// The app hears of all of them in one word, and the notice names one for many
+	SleepMs(600);
+	CHECK(h.pending_changes <= 3);
+	CHECK(notices().size() == 1);
+	CHECK(h.Logged("asks to join") <= 2);
+	CHECK(WaitFor([&] { return notices().size() == 2; }, 4000));
+	CHECK(notices()[1] == std::make_pair(std::string("P1000"), kMaxKnocksPerNetwork - 1));
+
+	// The room is full of others, four from each network; one from elsewhere takes a place of those
+	h.host->SetSecret(h.config.secret = GenerateSecret()); // everybody at the door goes
+	CHECK(h.host->Pending().empty());
+	for(uint64_t i = 0; i < 100; i++)
+		knock("192.0.2." + std::to_string(i % 10) + ":1", 5000 + i);
+	CHECK(h.host->Pending().size() == kMaxKnocks);
+	knock("198.51.100.1:1000", 1);
+	CHECK(h.host->Pending().size() == kMaxKnocks);
+	CHECK(waiting().count("P1") == 1);
+
+	// As many as fit, each from elsewhere: who goes on knocking keeps the place, and one more waits
+	// outside until somebody has stopped
+	h.host->SetSecret(h.config.secret = GenerateSecret());
+	auto all_knock = [&](uint64_t from) {
+		for(uint64_t i = from; i < kMaxKnocks; i++)
+			knock("192.0.2." + std::to_string(i) + ":1", 7000 + i);
+	};
+	all_knock(0);
+	CHECK(h.host->Pending().size() == kMaxKnocks);
+	const uint64_t start = NowMs();
+	while(NowMs() - start < kKnockQuietMs / 2)
+	{
+		knock("198.51.100.9:1", 9999);
+		all_knock(0);
+		SleepMs(100);
+	}
+	CHECK(waiting().count("P9999") == 0 && h.host->Pending().size() == kMaxKnocks);
+	const uint64_t alone = NowMs(); // the first of them has given up
+	while(waiting().count("P9999") == 0 && NowMs() - alone < 6000)
+	{
+		knock("198.51.100.9:1", 9999);
+		all_knock(1);
+		SleepMs(100);
+	}
+	CHECK(waiting().count("P9999") == 1 && waiting().count("P7000") == 0);
+	CHECK(h.host->Pending().size() == kMaxKnocks);
+	// Let in all the same
+	for(const PendingGuest &p : h.host->Pending())
+	{
+		if(p.name == "P9999")
+			h.host->Admit(p.id, true);
+	}
+	knock("198.51.100.9:1", 9999);
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+}
+
+TEST(net_relay_guests_on_their_way_in_leave_room_for_others)
+{
+	// Many Hellos with the invite of one session, whose host asks first: the relay keeps a few of them,
+	// and the guests of another session find room
+	TestRelay r(false, [](RelayConfig &c) { c.max_peers = 8; });
+	auto asking = HostWithRelay(r, 4, [](HostConfig &c) { c.join_policy = JoinPolicy::Ask; });
+	auto open = HostWithRelay(r);
+	const Invite invite = r.InviteFor(*asking);
+	std::vector<Address> addrs;
+	UdpSocket s;
+	CHECK(Resolve("127.0.0.1", invite.port, addrs, nullptr) && s.OpenFor(addrs[0], nullptr));
+	for(uint32_t i = 0; i < 60; i++)
+	{
+		HelloPayload hello;
+		RandomBytes(hello.guest_nonce.data(), hello.guest_nonce.size());
+		hello.name = "Many";
+		hello.player_id = 100 + i;
+		std::vector<uint8_t> body, packet;
+		ByteWriter w(body);
+		WriteHello(w, hello);
+		CHECK(SealHandshakePacket(DeriveHelloKey(invite.secret), PacketType::Hello, body.data(), body.size(), packet));
+		s.SendTo(packet.data(), packet.size(), addrs[0]);
+		if(i % 20 == 19)
+			SleepMs(20);
+	}
+	CHECK(WaitFor([&] { return asking->host->Pending().size() == kMaxKnocksPerNetwork; }, 2000));
+	TestGuest a(r.InviteFor(*open), "Ann"), b(r.InviteFor(*open), "Ben");
+	CHECK(a.Connect() && b.Connect());
+	CHECK(asking->host->Pending().size() == kMaxKnocksPerNetwork);
+	// And one more at the first door, as soon as the others have stopped
+	Knocker late(invite, "Late", 7);
+	CHECK(WaitFor([&] {
+		for(const PendingGuest &p : asking->host->Pending())
+		{
+			if(p.name == "Late")
+				return true;
+		}
+		return false;
+	}, 5000));
 }
 
 TEST(net_every_packet_of_a_burst_is_handled)

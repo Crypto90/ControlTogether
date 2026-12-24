@@ -460,7 +460,7 @@ private fun KnockNote(k: net.gamernova.controltogether.Knock, onLetIn: () -> Uni
                 .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("${k.name.ifBlank { "?" }} wants to join" + if (k.web) " · from a web browser" else "", color = Color.White,
+            Text(k.words("?") + if (k.web && k.more == 0) " · from a web browser" else "", color = Color.White,
                 style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = onOpen))
             CtButton("Let in", onClick = onLetIn, padding = PaddingValues(horizontal = 14.dp, vertical = 7.dp))
             CtButton("No", primary = false, onClick = onNo, padding = PaddingValues(horizontal = 14.dp, vertical = 7.dp))

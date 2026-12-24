@@ -797,6 +797,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	callbacks.on_pending_changed = [this] {
 		QMetaObject::invokeMethod(this, [this] { CoPlayUpdatePending(); }, Qt::QueuedConnection);
 	};
+	callbacks.on_knock = [this](const coplay::PendingGuest &who, size_t more) {
+		const QString name = QString::fromStdString(who.name);
+		QMetaObject::invokeMethod(this, [this, name, more] { emit coplayKnock(name, static_cast<int>(more)); }, Qt::QueuedConnection);
+	};
 	// Friends may control this computer: a guest proved who it is; the friends list decides
 	callbacks.on_friend_proven = [this](uint8_t, const std::string &, const std::array<uint8_t, 16> &) {
 		QMetaObject::invokeMethod(this, [this] { CoPlayApplyFriendsDesktop(); }, Qt::QueuedConnection);
@@ -1377,9 +1381,6 @@ void StreamSession::CoPlayUpdatePending()
 {
 	if(!coplay || !coplay->host)
 		return;
-	QSet<QString> before;
-	for(const QVariant &v : std::as_const(coplay->pending))
-		before.insert(v.toMap().value("id").toString());
 	QVariantList now;
 	for(const coplay::PendingGuest &p : coplay->host->Pending())
 	{
@@ -1388,8 +1389,6 @@ void StreamSession::CoPlayUpdatePending()
 		m["name"] = QString::fromStdString(p.name);
 		m["web"] = p.web;
 		now.append(m);
-		if(!before.contains(m["id"].toString()))
-			emit coplayKnock(m["name"].toString());
 	}
 	coplay->pending = now;
 	emit CoPlayChanged();

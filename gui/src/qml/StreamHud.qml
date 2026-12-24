@@ -1184,10 +1184,11 @@ Item {
     // Somebody knocks on the public room: say so on the game picture, the answer is in the menu
     Connections {
         target: hud.session
-        function onCoplayKnock(name) {
+        function onCoplayKnock(name, more) {
             if (hud.broadcast)
                 return;
-            toasts.append({ text: qsTr("%1 wants to join · open the menu to answer").arg(name), joined: true });
+            toasts.append({ text: (more > 0 ? qsTr("%2 and %1 more want to join · open the menu to answer").arg(more).arg(name)
+                : qsTr("%1 wants to join · open the menu to answer").arg(name)), joined: true });
         }
         function onClipSavedBy(name, seconds) {
             if (hud.broadcast)

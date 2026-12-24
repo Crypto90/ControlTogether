@@ -1869,8 +1869,8 @@ class StreamSession : public QObject
 		void CoPlaySleepRequested(const QString &name);
 		/** Somebody in the room wants the sleeping console woken: a guest's name, or empty for the host. */
 		void CoPlayWakeRequested(const QString &name);
-		/** Host: somebody knocks on the public room (QML: onCoplayKnock). */
-		void coplayKnock(const QString &name);
+		/** Host: somebody knocks on the public room, and `more` others with them (QML: onCoplayKnock). */
+		void coplayKnock(const QString &name, int more);
 		/** Somebody's emote, ours too: {slot, id, pack, index, mine} (QML: onCoplayEmote). */
 		void coplayEmote(const QVariantMap &emote);
 		/** Somebody else in the session saved a clip of the last seconds. */

@@ -56,6 +56,14 @@ struct Knock: Identifiable, Equatable {
     let id: String
     let name: String
     var web = false
+    /// For a notice: how many more came with them.
+    var more = 0
+
+    /// "Ann wants to join", "Ann and 3 more want to join", as the desktop's note says it.
+    func words(_ nameless: String) -> String {
+        let who = name.isEmpty ? nameless : name
+        return more > 0 ? "\(who) and \(more) more want to join" : "\(who) wants to join"
+    }
 }
 
 /// A room shared from here: what the panel shows, and what it can do. The host is the core on this
@@ -736,7 +744,7 @@ final class HostShare: ObservableObject {
     func event(_ o: [String: Any]) {
         let name = o["name"] as? String ?? ""
         switch o["event"] as? String ?? "" {
-        case "knock": knocked = Knock(id: o["id"] as? String ?? "", name: name, web: o["web"] as? Bool ?? false)
+        case "knock": knocked = Knock(id: o["id"] as? String ?? "", name: name, web: o["web"] as? Bool ?? false, more: o["more"] as? Int ?? 0)
         case "wake": onWake?(name)
         case "sleep": onSlept?(name)
         default: break

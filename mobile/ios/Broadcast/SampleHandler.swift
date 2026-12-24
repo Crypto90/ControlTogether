@@ -188,7 +188,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         cb.host_event = { _, json in
             guard let json, let data = String(cString: json).data(using: .utf8),
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], o["event"] as? String == "knock" else { return }
-            SampleHandler.notifyKnock(o["name"] as? String ?? "", web: o["web"] as? Bool ?? false)
+            SampleHandler.notifyKnock(o["name"] as? String ?? "", web: o["web"] as? Bool ?? false, more: o["more"] as? Int ?? 0)
         }
         var error = [CChar](repeating: 0, count: 256)
         // Seven friends at most, fifteen with a relay; as many as the Host page chose
@@ -355,11 +355,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     private static let knockId = "net.gamernova.controltogether.share.knock"
 
-    /// "%1 wants to join", as the desktop's note on the game picture says it; the app's panel lets them in.
-    private static func notifyKnock(_ name: String, web: Bool) {
+    /// "Ann wants to join", "Ann and 3 more want to join", as the desktop's note on the game picture says it; the app's panel lets them in.
+    private static func notifyKnock(_ name: String, web: Bool, more: Int) {
         let content = UNMutableNotificationContent()
-        content.title = "\(name.isEmpty ? "Somebody" : name) wants to join"
-        content.body = (web ? "From a web browser. " : "") + "Open ControlTogether to let them in."
+        let who = name.isEmpty ? "Somebody" : name
+        content.title = more > 0 ? "\(who) and \(more) more want to join" : "\(who) wants to join"
+        content.body = (web && more == 0 ? "From a web browser. " : "") + "Open ControlTogether to let them in."
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: knockId, content: content, trigger: nil))
     }
