@@ -79,15 +79,19 @@ in the tray, and moderation: blocking people, and removing and banning them from
   the old device hands over, sealed: the identity's private keys, the friends, the groups and the
   settings, and if wanted the chat history. The new device makes its own prekeys, the card gets the
   new device, and friends' devices start conversations with it by themselves. The private keys of
-  the old device's conversations are never copied: a device's ratchets are its own.
+  the old device's conversations are never copied: a device's ratchets are its own. In groups the new
+  device reads on where the old one is, whoever writes.
 - **Removing a device** (lost, sold) from any other device of the player: it leaves the card, and
-  friends stop sealing anything for it. **New identity** is for when the identity's own keys may
-  have been stolen: friends then see "Mara's keys changed" and have to confirm, as in Signal.
+  friends stop sealing anything for it. In the groups the other members' apps hear of it at their next
+  look at the server, and their next messages come with new keys that it does not get.
+  **New identity** is for when the identity's own keys may have been stolen: friends then see "Mara's
+  keys changed" and have to confirm, as in Signal.
 - **Lost all devices, lost friends.** Without accounts there is nothing to recover from. So the app
   and the page offer a **backup**: a file with the identity's keys, the friends, the groups and,
   if wanted, the history, sealed with a passphrase the player chooses (PBKDF2, which both WebCrypto
   and OpenSSL have, with many rounds). Restoring it makes a new device of the same identity; the
-  conversations with friends start anew by themselves.
+  conversations with friends start anew by themselves, and in groups it reads what is written from
+  then on.
 
 ### 2. Becoming friends
 
@@ -198,8 +202,10 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
   once with the writer's next chain key, signed, and put into the group box once; every member can
   open it, nobody can open earlier ones from a later key. When somebody leaves, is removed or banned,
   and at the latest every week, every device makes a new sender key for the others: a removed member
-  cannot read on, and a stolen key stops working. A note stays in the group box until every member's
-  device has it, at most 30 days.
+  cannot read on, and a stolen key stops working. A member's device that comes later (linked, or from a
+  backup) gets every other device's key as it is by then, for what is written from then on; if one
+  never came, it asks for it. A note stays in the group box until every member's device has it, at
+  most 30 days.
 - **What a message can be:** text with emoji and links (with the preview the writer's app makes, as
   in sessions, sealed with the message so the others never open the link; a browser shows previews
   but makes none), a join card ("Mara invites you to Friday racing", with **Join**), a plan (below),

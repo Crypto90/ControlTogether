@@ -19,6 +19,7 @@
 #include <QVariantMap>
 
 #include <functional>
+#include <memory>
 
 class QNetworkAccessManager;
 
@@ -357,9 +358,17 @@ class FriendsClient : public QObject
 		bool Identity(coplay::friends::Identity &out) const;
 		/** Seals a payload for every device of a friend (and of the own identity), and sends it. */
 		void SendPayload(const QString &fp, QJsonObject payload, bool to_own_devices = true, std::function<void(bool)> done = nullptr);
-		/** A sealed payload for every device of one identity (but this one), the way the route says. */
+		/** Only some devices of an identity ("fp:device"): the ones it wants, told of each one that got it. */
+		struct Only
+		{
+			std::function<bool(const QString &device)> wants;
+			std::function<void(const QString &device)> got;
+		};
+		/** A sealed payload for every device of one identity (but this one), the way the route says; with `only`, for some of them. */
 		void SendSealed(const QString &fp, const QByteArray &plain, Route route, const QString &target, const QString &token,
-			std::function<void(bool)> done);
+			std::function<void(bool)> done, const Only &only = Only());
+		/** The newest card of an identity known here; the own one: the one this device put, or one fetched since. */
+		bool CardOf(const QString &fp, coplay::friends::Card &card) const;
 		/** A card, from the cache if it was fetched a short while ago, else from the server. */
 		void WithCard(const QString &fp, std::function<void(bool ok, const coplay::friends::Card &card)> done);
 		void SendToDevice(const QString &fp, const coplay::friends::Card &card, const coplay::friends::CardDevice &device,
@@ -370,14 +379,56 @@ class FriendsClient : public QObject
 		bool HandleEnvelope(const QByteArray &note, bool from_request_box, const QString &group = QString());
 		void HandlePayload(const QString &from_fp, const QJsonObject &payload, bool own_device, const QString &from_device = QString(),
 			const QString &group = QString());
+		/** A device wrote: if it is not on the card known here, that card is fetched again (WithCard). */
+		void MeetDevice(const QString &fp, const coplay::friends::DeviceId &device);
 
 		// ---- groups
-		/** A payload sealed for every device of one member, through the group's box (members need not be friends). */
-		void SendInGroup(const QString &gid, const QString &fp, const QJsonObject &payload);
+		/** A payload sealed for every device of one member (with `only`, for some), through the group's box (members need not be friends). */
+		void SendInGroup(const QString &gid, const QString &fp, const QJsonObject &payload, const Only &only = Only(),
+			std::function<void(bool)> done = nullptr);
 		/** A group message: sealed once with this device's sender key, into the group's box. */
 		void SendGroup(const QString &gid, QJsonObject payload, std::function<void(bool)> done = nullptr);
 		/** This device's sender key, new, to every member's devices. */
 		void NewSenderKey(const QString &gid);
+		/**
+		 * This device's sender key of a group (`key`, else as it is now: nothing written before opens with it) to
+		 * the devices of one member that do not have it: only those on their card when it goes out, and only while
+		 * they are in the group and the key is the newest.
+		 */
+		void HandOutKey(const QString &gid, const QString &fp, QJsonObject key = QJsonObject());
+		/** A member's card came: their devices without this device's sender key get it, in every group shared with them. */
+		void HandOutKeys(const QString &fp);
+		/**
+		 * Who has to get this device's sender key before the next message, by the cards known here: the members with
+		 * a device that does not have it. False when a new key is due: there is none yet, it is a week old, or a
+		 * device has it that is on no member's card any more.
+		 */
+		bool MembersWithoutKey(const QString &gid, QStringList &out) const;
+		/**
+		 * Asks for the sender keys that messages here have waited for a while (their writer's app did not send one, or
+		 * it was lost): the writer's device, and the own other devices, which may have it.
+		 */
+		void AskForKeys(const QString &gid);
+		/**
+		 * A member's device asks for sender keys (`of`: whose; without it, an own device for all of them): this
+		 * device's own, and to an own other device the others' as they are here. Only if it is on their card, looked
+		 * at now.
+		 */
+		void AnswerKeys(const QString &gid, const QString &from, const QString &from_device, const QJsonValue &of);
+		/**
+		 * Keeps the sender key of another device in a group, sent by itself or (`handed`) by an own other device,
+		 * which never takes the place of a newer one. True if it is new here.
+		 */
+		bool TakeKey(const QString &gid, const QString &device, const QJsonObject &key, bool handed = false);
+		/** After sender keys came: the messages that waited for them. */
+		void OpenWaiting(const QString &gid);
+		/**
+		 * The own card lists a device more or less. In every group: this device, new on it, gives the others its
+		 * sender key, by which they see it, and asks the own other devices for the sender keys they have (none came
+		 * with a backup). One taken off is told to the other members, whose next messages it is not to read: they
+		 * make new sender keys.
+		 */
+		void TellGroups(bool new_device, bool removed);
 		/** The group's newest version, signed by this player, to every member (and to whoever was removed). */
 		void PublishGroup(const QString &gid, const QStringList &also_to = QStringList());
 		bool ApplyGroup(const QString &from, const QJsonObject &payload);
@@ -393,10 +444,13 @@ class FriendsClient : public QObject
 		void SendOwnMessage(const QString &chat, const QJsonObject &payload);
 		/** The link preview of a message of one's own, once it is made. */
 		void SetOwnEmbed(const QString &chat, const QString &id, const QJsonObject &embed);
-		/** The identity from a backup or another device: this computer becomes one more device of it. */
-		bool RestoreFrom(QJsonObject restored);
-		/** What a backup or a linked device gets: everything but this device's own keys and conversations. */
-		QJsonObject Bundle() const;
+		/**
+		 * The identity from a backup or another device: this computer becomes one more device of it. `keys`: from
+		 * the other device itself, with the groups' sender keys as it has them.
+		 */
+		bool RestoreFrom(QJsonObject restored, bool keys = false);
+		/** What a backup or a linked device (`keys`) gets: everything but this device's own keys and conversations. */
+		QJsonObject Bundle(bool keys = false) const;
 		void PollLink();
 		/** The digits from the other side's key; false if it is no key. */
 		bool LinkKeyFrom(const coplay::friends::Bytes &data);
@@ -456,6 +510,8 @@ class FriendsClient : public QObject
 		QJsonObject state;
 		/** Friends' statuses, as last read (fp -> status object); not kept. */
 		QHash<QString, QJsonObject> statuses;
+		/** Cards CardOf read before (base64url -> the card, null for none that is valid); not kept. */
+		mutable QHash<QString, std::shared_ptr<coplay::friends::Card>> decoded;
 		/** When each card was last fetched (fp -> ms); not kept. */
 		QHash<QString, qint64> card_fetched;
 		// ---- linking, while it runs
@@ -476,6 +532,10 @@ class FriendsClient : public QObject
 		qint64 link_started_ms = 0;
 		/** Sender keys taken, counted: a batch of group notes tries again what waited if one came in it. */
 		int sender_keys_taken = 0;
+		/** The own sender keys on their way ("group|member"), each with the one that goes after it. */
+		QHash<QString, QJsonObject> handing_out;
+		/** When a device that asked for sender keys was last answered ("group|fp:device" -> ms). */
+		QHash<QString, qint64> keys_answered;
 		/** Counts up with every switch on or off: a late clean-up never touches a newer identity. */
 		int generation = 0;
 		/** Switched off, and the server is still being told: what is here goes once it knows. */

@@ -2132,12 +2132,303 @@ test('a group: Alice (two devices), Bob, and Carol, who is no friend of Bob', { 
   assert.deepEqual(early, []);
 });
 
+// ------------------------------------------------------------------ groups and devices that come later
+
+/** One more device of c's identity, linked from c (the six digits confirmed). */
+async function linkDevice(url, c, name, store = new RecordingStore(), over = undefined) {
+  const n = await makeClient(url, name, store, over);
+  await c.startLinking();
+  await n.joinLink(c.linkText);
+  await until('the six digits on both', () => c.linkState === 'code' && n.linkState === 'code');
+  await c.confirmLinking();
+  await until('linked', () => n.linkState === 'done');
+  await settle(c, n);
+  c.cancelLinking();
+  n.cancelLinking();
+  await settle(c, n);
+  return n;
+}
+
+/** A client made anew over what another one stored, after `change` was made to it. */
+async function reopened(url, c, name, change = () => {}, over = undefined) {
+  c.close();
+  await settle(c);
+  const state = await c.store.load();
+  change(state);
+  await c.store.save(state);
+  return makeClient(url, name, c.store, over);
+}
+
+/** Every envelope in a group's box on the server, as { id, from, to } (devices as "fp:device" and as hex). */
+async function envelopesIn(url, c, gid) {
+  const g = (await c.store.load()).groups[gid];
+  const answer = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ v: '1', op: 'group_get', box: g.box, token: g.token, after: '0' }).toString() })).json();
+  assert.ok(answer.ok && !answer.more);
+  return answer.notes.map((n) => ({ id: n.id, bytes: base64UrlDecode(n.note) })).filter((n) => n.bytes[1] === 1 || n.bytes[1] === 2)
+    .map((n) => ({ id: n.id, e: fc.decodeEnvelope(n.bytes) }))
+    .map(({ id, e }) => ({ id, from: `${b64(e.fromFp)}:${hex(e.fromDevice)}`, to: hex(e.toDevice) }));
+}
+
+const deviceOf = (c) => c.devices.find((d) => d.me).id;
+
+/** Alice, Bob and Carol in a group Alice made: Bob and Carol are friends of hers, not of each other. */
+async function threeInAGroup(url, over = {}) {
+  const a = await makeClient(url, 'Alice', new RecordingStore(), over.a);
+  const b = await makeClient(url, 'Bob', new RecordingStore(), over.b);
+  const c = await makeClient(url, 'Carol', new RecordingStore(), over.c);
+  for (const x of [a, b, c]) await x.enable();
+  await settle(a, b, c);
+  await befriend(a, b);
+  await befriend(c, a);
+  const gid = await a.createGroup('Friday racing', [b.fingerprint, c.fingerprint]);
+  await settle(a);
+  for (let round = 0; round < 3; round++) await refresh(b, c, a);
+  for (const [x, text] of [[a, 'Alice before'], [b, 'Bob before'], [c, 'Carol before']]) {
+    await x.send(gid, text);
+    await settle(x);
+  }
+  await refresh(a, b, c);
+  for (const x of [a, b, c]) assert.deepEqual(groupTexts(x, gid), ['Alice before', 'Bob before', 'Carol before']);
+  return { a, b, c, gid };
+}
+
+/** What a chat's members wrote, sorted (messages of the same moment have no order). */
+function groupTexts(c, gid) {
+  return c.messages(gid).filter((m) => !m.system).map((m) => m.text).sort();
+}
+
+/** Everybody writes once and everybody looks: what each of the others then has of it. */
+async function everybodyWrites(writers, readers, gid, what) {
+  for (const x of writers) await x.send(gid, `${what} from ${x.profileName}`);
+  await settle(...writers);
+  await refresh(...readers);
+  return writers.map((x) => `${what} from ${x.profileName}`).sort();
+}
+
+test('a device linked after the group was made reads on where the other one is, whoever writes', { timeout: 240000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const { a, b, c, gid } = await threeInAGroup(url);
+  const a2 = await linkDevice(url, a, 'Alice');
+  const before = ['Alice before', 'Bob before', 'Carol before'];
+  assert.deepEqual(groupTexts(a2, gid), before);
+  assert.equal(a2.group(gid).members.length, 3);
+  // The others' apps have not heard of it yet, nor has Alice's other device: what they write is read all the same
+  const first = await everybodyWrites([a, b, c], [a2], gid, 'at once');
+  assert.deepEqual(groupTexts(a2, gid), [...before, ...first].sort());
+  assert.ok(texts(a2, gid, true).includes('at once from Alice') && !texts(a2, gid, false).includes('at once from Alice'));
+  // It writes, and everybody reads that
+  await a2.send(gid, 'from the new device');
+  await settle(a2);
+  for (let round = 0; round < 2; round++) await refresh(a, b, c, a2);
+  for (const x of [a, b, c]) assert.ok(groupTexts(x, gid).includes('from the new device'), x.profileName);
+  // By now each of the others gave it their key themselves: noted with their own, and never a second time
+  const second = `${a.fingerprint}:${deviceOf(a2)}`;
+  for (const x of [a, b, c]) assert.ok((await x.store.load()).groups[gid].mine.has.includes(second), x.profileName);
+  const keys = async () => (await envelopesIn(url, a, gid)).filter((e) => e.to === deviceOf(a2)).length;
+  const given = await keys();
+  assert.ok(given >= 3);
+  const later = await everybodyWrites([a, b, c], [a, b, c, a2], gid, 'later');
+  for (const x of [a, a2, b, c]) assert.deepEqual(groupTexts(x, gid), [...before, ...first, 'from the new device', ...later].sort(), x.profileName);
+  assert.equal(await keys(), given);
+  for (const x of [a, a2, b, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
+test('a device from a backup gets everybody\'s sender keys for what is written from then on, one taken off nothing more',
+  { timeout: 240000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    const { a, b, c, gid } = await threeInAGroup(url);
+    const backup = await a.saveBackup('correct horse battery');
+    // A file keeps no sender key
+    const inside = JSON.parse(await fc.openBackup('correct horse battery', backup));
+    for (const key of ['mine', 'chains', 'waiting', 'asked']) assert.ok(!(key in inside.groups[gid]), key);
+    const between = await everybodyWrites([a, b, c], [a, b, c], gid, 'after the file');
+
+    const a2 = await makeClient(url, 'Alice');
+    assert.equal(await a2.restoreBackup(backup, 'correct horse battery'), true);
+    await settle(a2);
+    for (let round = 0; round < 3; round++) await refresh(a, b, c, a2);
+    const before = ['Alice before', 'Bob before', 'Carol before'];
+    // Its keys open nothing from before it was there
+    assert.deepEqual(groupTexts(a2, gid), before);
+    const then = await everybodyWrites([a, b, c], [a, b, c, a2], gid, 'now');
+    assert.deepEqual(groupTexts(a2, gid), [...before, ...then].sort());
+    for (const x of [a, b, c]) assert.deepEqual(groupTexts(x, gid), [...before, ...between, ...then].sort(), x.profileName);
+
+    // Taken off the card: every member, friend or not, makes a new key before the next message, and it goes to
+    // everybody but that device
+    const gone = deviceOf(a2);
+    const last = Math.max(...(await envelopesIn(url, a, gid)).map((e) => e.id));
+    await a.removeDevice(gone);
+    await settle(a);
+    await refresh(a, b, c);
+    const late = await everybodyWrites([a, b, c], [a, b, c], gid, 'without it');
+    for (const x of [a, b, c]) assert.deepEqual(groupTexts(x, gid), [...before, ...between, ...then, ...late].sort(), x.profileName);
+    for (let round = 0; round < 2; round++) await refresh(a2, a, b, c);
+    assert.deepEqual(groupTexts(a2, gid), [...before, ...then].sort());
+    assert.deepEqual((await envelopesIn(url, a, gid)).filter((e) => e.id > last && e.to === gone), []);
+    for (const x of [a, b, c]) {
+      assert.ok(!(await x.store.load()).groups[gid].mine.has.some((device) => device.endsWith(`:${gone}`)), x.profileName);
+    }
+    // Asking helps it nothing: nobody answers a device that is not on the card
+    const asking = await reopened(url, a2, 'Alice', (state) => {
+      assert.ok(state.groups[gid].waiting.length >= 3);
+      for (const w of state.groups[gid].waiting) w.since -= 3600000;
+    }, (f) => (address, init) => (new URLSearchParams(init.body).get('op') === 'card_put' ? Promise.reject(new TypeError('fetch failed')) : f(address, init)));
+    await refresh(asking);
+    assert.ok((await envelopesIn(url, a, gid)).some((e) => e.id > last && e.from.endsWith(`:${gone}`)));
+    for (let round = 0; round < 2; round++) await refresh(a, b, c, asking);
+    assert.deepEqual((await envelopesIn(url, a, gid)).filter((e) => e.id > last && e.to === gone), []);
+    assert.deepEqual(groupTexts(asking, gid), [...before, ...then].sort());
+    for (const x of [a, asking, b, c]) x.close();
+    assert.deepEqual(early, []);
+  });
+
+test('a new member of a group gets nothing written before, a member taken out nothing written after', { timeout: 240000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const { a, b, c, gid } = await threeInAGroup(url);
+  const d = await makeClient(url, 'Dana');
+  await d.enable();
+  await settle(d);
+  await befriend(d, a);
+  await a.addToGroup(gid, [d.fingerprint]);
+  await settle(a);
+  for (let round = 0; round < 3; round++) await refresh(d, b, c, a);
+  // Dana's second device comes later still
+  const d2 = await linkDevice(url, d, 'Dana');
+  for (let round = 0; round < 2; round++) await refresh(a, b, c, d, d2);
+  const then = await everybodyWrites([a, b, c, d], [a, b, c, d, d2], gid, 'with Dana');
+  for (const x of [d, d2]) assert.deepEqual(groupTexts(x, gid), then);
+  await a.removeFromGroup(gid, d.fingerprint, false);
+  await settle(a);
+  for (let round = 0; round < 2; round++) await refresh(b, c, a, d, d2);
+  await everybodyWrites([a, b, c], [a, b, c, d, d2], gid, 'without Dana');
+  for (const x of [d, d2]) assert.deepEqual(groupTexts(x, gid), then);
+  // Nor by asking, with what they still have of the group
+  assert.equal(d.group(gid).left, true);
+  for (const x of [b, c]) {
+    assert.ok(groupTexts(x, gid).includes('without Dana from Alice'));
+    assert.ok(!(await x.store.load()).groups[gid].mine.has.some((device) => device.startsWith(d.fingerprint)));
+  }
+  for (const x of [a, b, c, d, d2]) x.close();
+  assert.deepEqual(early, []);
+});
+
+test('a sender key that never came is asked for: from the own other devices, who may have it, and from the writer', { timeout: 240000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  // What Bob and Carol write to a device is lost on its way, as if their apps did not know of devices that come later
+  let lost = '';
+  const losing = (f) => (address, init) => {
+    const form = new URLSearchParams(init.body);
+    if (lost && form.get('op') === 'group_put') {
+      const e = fc.decodeEnvelope(base64UrlDecode(form.get('note')));
+      if (e && hex(e.toDevice) === lost) return Promise.resolve(new Response('{"ok":true,"poll":30000,"id":1}', { status: 200 }));
+    }
+    return f(address, init);
+  };
+  const { a: first, b, c, gid } = await threeInAGroup(url, { b: losing, c: losing });
+  // Alice's has keys of many devices more (of Bob's, that were there once): more than fit one note
+  const more = [];
+  for (let i = 0; i < 45; i++) more.push([`${b.fingerprint}:${hex(fc.randomBytes(8))}`, (await fc.generateKeyPair({ usage: 'ecdsa' })).pub]);
+  const a = await reopened(url, first, 'Alice', (state) => {
+    for (const [device, pub] of more) state.groups[gid].chains[device] = { chain: 1, iter: 4000000000, ck: hex(fc.randomBytes(32)), pub: b64(pub), skipped: {} };
+  });
+  const backup = await a.saveBackup('correct horse battery');
+  let a2 = await makeClient(url, 'Alice');
+  // Its id is known only once it is there, and so what is lost
+  await a2.restoreBackup(backup, 'correct horse battery');
+  lost = (await a2.store.load()).device.id;
+  await settle(a2);
+  // Alice's other device has Bob's and Carol's keys, and gives them when the new one asks (at once, as it has none)
+  await refresh(a, a2);
+  const chains = Object.keys((await a2.store.load()).groups[gid].chains);
+  assert.ok(more.every(([device]) => chains.includes(device)));
+  const others = chains.filter((device) => !more.some(([one]) => one === device));
+  assert.deepEqual(others.map((device) => device.split(':')[0]).sort(), [a.fingerprint, b.fingerprint, c.fingerprint].sort());
+  await refresh(b, c);
+  const said = await everybodyWrites([a, b, c], [a2], gid, 'handed on');
+  assert.deepEqual(groupTexts(a2, gid), ['Alice before', 'Bob before', 'Carol before', ...said].sort());
+
+  // Bob makes a new key while Alice's other device is away for good: his messages wait, and are asked for once they
+  // have waited a while (not at once: a key may be on its way)
+  a.close();
+  const b2 = await reopened(url, b, 'Bob', (state) => {
+    state.groups[gid].mine.made -= 8 * 24 * 3600 * 1000;
+  }, losing);
+  await b2.send(gid, 'nobody told you the key');
+  await settle(b2);
+  await refresh(a2, b2, a2);
+  const waiting = async () => (await a2.store.load()).groups[gid].waiting.length;
+  assert.equal(await waiting(), 1);
+  assert.equal((await a2.store.load()).groups[gid].asked, undefined);
+  lost = '';
+  const store = a2.store;
+  a2 = await reopened(url, a2, 'Alice', (state) => {
+    for (const w of state.groups[gid].waiting) w.since -= 3600000;
+  });
+  const device = deviceOf(b2);
+  await refresh(a2);
+  assert.deepEqual(Object.keys((await store.load()).groups[gid].asked), [`${b.fingerprint}:${device}`]);
+  // Asked once, however often it looks
+  const asks = async () => (await envelopesIn(url, a2, gid)).filter((e) => e.from.startsWith(a.fingerprint) && e.to === device).length;
+  const asked = await asks();
+  await refresh(a2, a2);
+  assert.equal(await asks(), asked);
+  await refresh(b2, a2);
+  // The key as it is now: that message is over for this device, the next ones are read
+  assert.equal(await waiting(), 0);
+  await b2.send(gid, 'here it is');
+  await settle(b2);
+  await refresh(a2);
+  assert.ok(groupTexts(a2, gid).includes('here it is') && !groupTexts(a2, gid).includes('nobody told you the key'));
+  assert.equal((await store.load()).groups[gid].asked, undefined);
+  for (const x of [a2, b2, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
+test('a group\'s sender key from before its devices were noted is made anew with the next message', { timeout: 240000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const { a, b, c, gid } = await threeInAGroup(url);
+  const old = (await b.store.load()).groups[gid].mine.chain;
+  const b2 = await reopened(url, b, 'Bob', (state) => {
+    delete state.groups[gid].mine.has;
+  });
+  const said = await everybodyWrites([b2, a], [a, b2, c], gid, 'once more');
+  for (const x of [a, b2, c]) assert.deepEqual(groupTexts(x, gid), ['Alice before', 'Bob before', 'Carol before', ...said].sort());
+  const mine = (await b2.store.load()).groups[gid].mine;
+  assert.equal(mine.chain, old + 1);
+  assert.deepEqual([...mine.has].sort(), [`${a.fingerprint}:${deviceOf(a)}`, `${c.fingerprint}:${deviceOf(c)}`].sort());
+  for (const x of [a, b2, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
 // ------------------------------------------------------------------ the page and the app
 
-/** The app's client as a peer: friends-client-test --peer. */
-function startPeer(url, name, seconds) {
+/** The app's client as a peer (friends-client-test --peer), or as a device that is to be linked (--device). */
+function startPeer(url, name, seconds, mode = '--peer') {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'psrpt-friends-peer-'));
-  const proc = spawn(PEER, [url, '--peer', folder, name, String(seconds)], { stdio: ['pipe', 'pipe', 'ignore'] });
+  const proc = spawn(PEER, [url, mode, folder, name, String(seconds)], { stdio: ['pipe', 'pipe', 'ignore'] });
   const lines = [];
   readline.createInterface({ input: proc.stdout }).on('line', (line) => lines.push(line));
   const stop = () => {
@@ -2349,5 +2640,135 @@ test('the page and the app in a group: the app checks the page\'s versions, send
     await peer.quit();
     a.close();
     c.close();
+    assert.deepEqual(early, []);
+  });
+
+test('the page and the app in a group, and a device that comes later: from a backup, the app linked to the page, the page to the app',
+  { timeout: 300000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    if (!HAVE_PEER) {
+      t.skip('no build/gui/friends-client-test: cmake --build build --target friends-client-test');
+      return;
+    }
+    const { url } = await friendsServer();
+    const noa = startPeer(url, 'Noa', 280);
+    const link = (await noa.line((l) => l.startsWith('LINK '))).slice(5);
+    const fn = (await noa.line((l) => l.startsWith('FP '))).slice(3);
+    const a = await makeClient(url, 'Bea');
+    const c = await makeClient(url, 'Cid');
+    await a.enable();
+    await c.enable();
+    await settle(a, c);
+    await a.sendRequest(link, '');
+    await settle(a);
+    await noa.line((l) => l === `ACCEPTED ${a.fingerprint}`);
+    await until('the app as a friend', async () => {
+      await refresh(a);
+      return entry(a.friends, 'fp', fn).name === 'Noa';
+    });
+    await befriend(a, c);
+    const gid = await a.createGroup('Page and app', [fn, c.fingerprint]);
+    await settle(a);
+    await noa.line((l) => l === `GOT ${gid} Bea added you to the group`, 60000);
+    const has = (x, text) => until(`"${text}"`, async () => {
+      await refresh(x);
+      return groupTexts(x, gid).includes(text);
+    }, 60000);
+    for (const x of [a, c]) await has(x, 'echo: Bea added you to the group');
+    // Everybody has the page's keys too, before any other device is there
+    await c.send(gid, 'Hello from Cid');
+    await settle(c);
+    await has(a, 'echo: Hello from Cid');
+
+    // ---- the app gives its key to a page from a backup, while the first page is not there
+    const backup = await a.saveBackup('correct horse battery');
+    const a2 = await makeClient(url, 'Bea');
+    assert.equal(await a2.restoreBackup(backup, 'correct horse battery'), true);
+    await settle(a2);
+    const second = `${a.fingerprint}:${deviceOf(a2)}`;
+    await until('the app\'s key for the page from the backup', async () => {
+      await refresh(a2);
+      return Object.keys((await a2.store.load()).groups[gid].chains || {}).some((device) => device.startsWith(fn));
+    }, 60000);
+    noa.say(`say ${gid} to the page from the backup`);
+    await has(a2, 'to the page from the backup');
+    // And the page its own to every later one
+    await refresh(a, c);
+    for (const x of [a, c]) assert.ok((await x.store.load()).groups[gid].mine.has.includes(second), x.profileName);
+    await a2.send(gid, 'Hello from the second page');
+    await settle(a2);
+    await noa.line((l) => l === `GOT ${gid} Hello from the second page`, 60000);
+
+    // ---- the app as one more device of the page's player
+    const app = startPeer(url, 'Bea', 280, '--device');
+    await a.startLinking();
+    app.say(`join ${a.linkText}`);
+    await until('the six digits on both', () => a.linkState === 'code', 30000);
+    await app.line((l) => l === `STATE code ${a.linkCode}`);
+    await a.confirmLinking();
+    await app.line((l) => l.startsWith('STATE done'));
+    a.cancelLinking();
+    // Written before anybody has heard of it, and read there: the page's own words as its own
+    await a.send(gid, 'Hello from the first page');
+    await c.send(gid, 'Hello again from Cid');
+    noa.say(`say ${gid} hello from the app`);
+    await settle(a, c);
+    await app.line((l) => l === `HAS ${gid} mine Hello from the first page`, 60000);
+    await app.line((l) => l === `HAS ${gid} theirs Hello again from Cid`, 60000);
+    await app.line((l) => l === `HAS ${gid} theirs hello from the app`, 60000);
+    app.say(`say ${gid} from Bea's computer`);
+    for (const x of [a, c, a2]) await has(x, 'from Bea\'s computer');
+    assert.equal(entry(a.messages(gid), 'text', 'from Bea\'s computer').mine, true);
+    await noa.line((l) => l === `GOT ${gid} from Bea's computer`, 60000);
+
+    // ---- the page as one more device of the app's player
+    const n2 = await makeClient(url, 'Noa');
+    noa.say('show');
+    const shown = (await noa.line((l) => l.startsWith('SHOWN '))).slice(6);
+    await n2.joinLink(shown);
+    await until('the six digits on both', () => n2.linkState === 'code', 30000);
+    await noa.line((l) => l === `STATE code ${n2.linkCode}`);
+    noa.say('confirm');
+    await until('linked', () => n2.linkState === 'done', 30000);
+    await settle(n2);
+    await c.send(gid, 'Hello to Noa\'s page');
+    noa.say(`say ${gid} from Noa's computer`);
+    await settle(c);
+    await has(n2, 'Hello to Noa\'s page');
+    await has(n2, 'from Noa\'s computer');
+    assert.equal(entry(n2.messages(gid), 'text', 'from Noa\'s computer').mine, true);
+    await n2.send(gid, 'from Noa\'s page');
+    await settle(n2);
+    for (const x of [a, c, a2]) await has(x, 'from Noa\'s page');
+    await app.line((l) => l === `HAS ${gid} theirs from Noa's page`, 60000);
+
+    // ---- a page taken off reads nothing more: the page's and the app's next messages come with new keys
+    await a.removeDevice(deviceOf(a2));
+    await settle(a);
+    await refresh(a, c);
+    const chain = (await c.store.load()).groups[gid].chains;
+    const of = (device) => Object.entries(device).filter(([k]) => k.startsWith(fn)).map(([, v]) => v.chain);
+    await until('the app\'s new key', async () => {
+      noa.say(`say ${gid} still there?`);
+      await sleep(1000);
+      await refresh(c);
+      return Math.max(...of((await c.store.load()).groups[gid].chains)) > Math.max(...of(chain));
+    }, 60000);
+    await c.send(gid, 'only for the others');
+    noa.say(`say ${gid} not for the old page`);
+    await settle(c);
+    for (const x of [a, c]) {
+      await has(x, 'only for the others');
+      await has(x, 'not for the old page');
+    }
+    await refresh(a2, a2);
+    assert.ok(!groupTexts(a2, gid).some((x) => x === 'only for the others' || x === 'not for the old page'));
+
+    await app.quit();
+    await noa.quit();
+    for (const x of [a, a2, c, n2]) x.close();
     assert.deepEqual(early, []);
   });
