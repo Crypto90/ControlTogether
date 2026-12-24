@@ -1462,13 +1462,14 @@ class MainActivity : ComponentActivity() {
         backupSaving = null
         if (uri == null) saving?.second?.invoke("cancelled")
         else thread(name = "ct-backup") {
-            // "wt": a file chosen again is written anew as a whole; not every place knows it
-            val done = saving != null && runCatching {
-                val out = runCatching { contentResolver.openOutputStream(uri, "wt") }.getOrNull() ?: contentResolver.openOutputStream(uri)
-                out!!.use { it.write(saving.first.toByteArray(Charsets.UTF_8)) }
-            }.isSuccess
-            // Nothing left that only looks like a backup (also where Android ended the app behind its window, and the text is gone)
-            if (!done) runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
+            val done = BackupFile.write(saving?.first,
+                // "wt": a file chosen again is written anew as a whole; not every place knows it
+                open = { runCatching { contentResolver.openOutputStream(uri, "wt") }.getOrNull() ?: contentResolver.openOutputStream(uri) },
+                size = {
+                    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)
+                        ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+                },
+                delete = { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) })
             runOnUiThread {
                 if (saving != null) saving.second(if (done) "saved" else "failed")
                 else android.widget.Toast.makeText(this, "The backup was not saved: please save it once more.", android.widget.Toast.LENGTH_LONG).show()
