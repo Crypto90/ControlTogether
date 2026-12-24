@@ -14036,6 +14036,82 @@ struct RawGuest
 	}
 };
 
+TEST(net_every_packet_of_a_burst_is_handled)
+{
+	// More packets wait than one round takes in (64 at the host and the relay, 256 at a guest):
+	// each is handled, none is read and dropped. Voice frames, which nobody sends again; the thread
+	// stands in a callback until all of them wait.
+	const int burst = 200, burst_guest = 300;
+	const uint8_t frame[40] = { 7 };
+	auto say = [&](RawGuest &g, uint32_t seq) {
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		w.U32(seq);
+		w.Bytes(frame, sizeof(frame));
+		g.Send(PacketType::VoiceUp, payload);
+	};
+	auto heard = [](TestHost &h) {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		return static_cast<int>(h.voice.size());
+	};
+
+	// The host
+	{
+		TestHost h;
+		RawGuest g;
+		CHECK(g.Join(h.MakeInvite()));
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+		{
+			std::lock_guard<std::mutex> lock(h.mutex);
+			say(g, 1); // its thread waits for the lock in on_voice
+			SleepMs(100);
+			for(int i = 0; i < burst; i++)
+				say(g, 2 + static_cast<uint32_t>(i));
+			SleepMs(50);
+		}
+		CHECK(WaitFor([&] { return heard(h) == burst + 1; }, 3000));
+		CHECK(heard(h) == burst + 1);
+	}
+	// The relay
+	{
+		TestRelay r;
+		auto h = HostWithRelay(r);
+		RawGuest g;
+		CHECK(g.Join(r.InviteFor(*h)));
+		CHECK(WaitFor([&] { return h->host->Guests().size() == 1; }, 2000));
+		std::unique_ptr<TestHost> other;
+		{
+			std::lock_guard<std::mutex> lock(r.mutex);
+			// Its thread waits for the lock in on_log, where it tells of a second host
+			other = std::make_unique<TestHost>(4, std::vector<uint8_t>(), [&](HostConfig &c) { c.relay = r.Link(); });
+			CHECK(WaitFor([&] { return r.relay->Status().sessions == 2; }, 3000));
+			SleepMs(50);
+			for(int i = 0; i < burst; i++)
+				say(g, 1 + static_cast<uint32_t>(i));
+			SleepMs(50);
+		}
+		CHECK(WaitFor([&] { return heard(*h) == burst; }, 3000));
+		CHECK(heard(*h) == burst);
+	}
+	// A guest
+	{
+		TestHost h;
+		TestGuest g(h.MakeInvite(), "Friend", kWantAll | kWantVoice);
+		CHECK(g.Connect());
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+		{
+			std::lock_guard<std::mutex> lock(g.mutex);
+			h.host->PushVoice(frame, sizeof(frame));
+			SleepMs(100);
+			for(int i = 0; i < burst_guest; i++)
+				h.host->PushVoice(frame, sizeof(frame));
+			SleepMs(50);
+		}
+		CHECK(WaitFor([&] { return g.VoiceCount() == static_cast<size_t>(burst_guest) + 1; }, 3000));
+		CHECK(g.VoiceCount() == static_cast<size_t>(burst_guest) + 1);
+	}
+}
+
 TEST(net_friend_proof_of_another_connection_counts_for_nothing)
 {
 	// Somebody with the invite (it can read every guest's packets, as all keys come from the invite)

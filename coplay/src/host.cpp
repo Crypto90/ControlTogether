@@ -359,10 +359,13 @@ void Host::ThreadMain()
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			uint64_t now = NowMs();
-			// Take what is already queued before doing the periodic work
-			for(int drained = 0; n > 0 && drained < 64; drained++)
+			// Take what is already queued before doing the periodic work. At the limit nothing more is
+			// read: whatever was read is handled, and the rest waits in the socket for the next round
+			for(int drained = 0; n > 0;)
 			{
 				HandlePacket(buf, static_cast<size_t>(n), from, now, d);
+				if(++drained >= 64)
+					break;
 				n = socket.RecvFrom(buf, sizeof(buf), from, 0);
 			}
 			Tick(now, d);

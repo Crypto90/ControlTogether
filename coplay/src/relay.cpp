@@ -646,9 +646,12 @@ void Relay::ThreadMain()
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			uint64_t now = NowMs();
-			for(int drained = 0; n > 0 && drained < 64; drained++)
+			// At the limit nothing more is read, as in Host: whatever was read is handled
+			for(int drained = 0; n > 0;)
 			{
 				HandlePacket(buf, static_cast<size_t>(n), from, now, d);
+				if(++drained >= 64)
+					break;
 				n = socket.RecvFrom(buf, sizeof(buf), from, 0);
 			}
 			Tick(now, d);

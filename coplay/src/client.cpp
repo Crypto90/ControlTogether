@@ -1063,9 +1063,12 @@ void Client::ThreadMain()
 		Address from;
 		int n = socket->RecvFrom(buf, sizeof(buf), from, 2);
 		uint64_t now = NowMs();
-		for(int drained = 0; n > 0 && drained < 256 && !lost; drained++)
+		// At the limit nothing more is read, as in Host: whatever was read is handled
+		for(int drained = 0; n > 0 && !lost;)
 		{
 			HandlePacket(buf, static_cast<size_t>(n), from, now);
+			if(++drained >= 256)
+				break;
 			n = socket->RecvFrom(buf, sizeof(buf), from, 0);
 		}
 		if(lost)
