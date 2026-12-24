@@ -53,6 +53,7 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Identity, friend code and link, devices sharing one identity | ✅ | ✅ | ✅ | |
 | Who is online, what they play, when they are free, Join | ✅ | ✅ | ✅ | Join goes straight into the session in the app |
 | Chats with each friend and in groups, plans | ✅ | ✅ | ✅ | |
+| Removing or blocking a friend: Also make a new private invite | ✅ | – | – | the desktop's private invite stays from session to session; the phones' is new for every one, and a browser does not host |
 | Notifications | ✅ (tray) | ✅ | 🟡 | a notice while the app is open; while it is closed or in the background, friends' messages, requests and friends who start hosting as the system's notifications: the page itself looks once without a window (friends.html?check). Android every 15 minutes at most (WorkManager; longer in Doze), iOS when iOS lets it (background app refresh: hours, or never after the app was swiped away). Instant news would need a push service: none without Google's or Apple's, or a UnifiedPush distributor (server change, not made) |
 
 Friends are the page's own (`web/friends.html` with `js/friendsapp.js`): its friends panel, which

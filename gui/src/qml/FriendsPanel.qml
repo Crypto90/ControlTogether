@@ -429,24 +429,48 @@ Popup {
             () => fr.setChecked(f.fp, true), { kind: "question", icon: "shield", kicker: qsTr("Friends"), yes: qsTr("Mark as checked"), no: qsTr("Not now") });
     }
 
+    /**
+     * The choice in both questions below: who goes may have the private invite, which stays from session to session.
+     * On for a friend; whoever only asked to be one has none from here.
+     */
+    function inviteChoice(fp, name) {
+        // Who in the room is this friend: asked now, for the answer
+        if (hosted)
+            hosted.coplayLookForFriends();
+        return {
+            text: qsTr("Also make a new private invite"),
+            note: hosted && !hosted.coplayPublic
+                  ? qsTr("%1 may have the one you use now. If they are in your session, they are removed; who else is in gets the new one.").arg(name)
+                  : qsTr("%1 may have the one you use now. Send the new one to friends who join with an invite.").arg(name),
+            on: !!friendFor(fp)
+        };
+    }
+
     function askUnfriend(f) {
         panel.confirm(qsTr("Remove %1 as a friend?").arg(f.name),
             qsTr("%1 no longer sees your status, and you no longer see theirs. Your chat stays on this computer. You can become friends again with a new request.").arg(f.name),
-            () => {
+            (newInvite) => {
                 if (chat === f.fp)
                     chat = "";
+                // First out of the friends, whose status carries the invite
                 fr.unfriend(f.fp);
-            }, { kind: "danger", icon: "remove-person", kicker: qsTr("Friends"), yes: qsTr("Remove"), no: qsTr("Cancel") });
+                if (newInvite)
+                    Chiaki.coplayNewInvite(f.fp, f.name);
+            }, { kind: "danger", icon: "remove-person", kicker: qsTr("Friends"), yes: qsTr("Remove"), no: qsTr("Cancel"),
+                 choice: inviteChoice(f.fp, f.name) });
     }
 
     function askBlock(fp, name) {
         panel.confirm(qsTr("Block %1?").arg(name || qsTr("this player")),
             qsTr("%1 can no longer send you messages or friend requests, and no longer sees your status. They are not told.").arg(name || qsTr("This player")),
-            () => {
+            (newInvite) => {
                 if (chat === fp)
                     chat = "";
                 fr.block(fp);
-            }, { kind: "danger", icon: "block", kicker: qsTr("Friends"), yes: qsTr("Block"), no: qsTr("Cancel") });
+                if (newInvite)
+                    Chiaki.coplayNewInvite(fp, name || "");
+            }, { kind: "danger", icon: "block", kicker: qsTr("Friends"), yes: qsTr("Block"), no: qsTr("Cancel"),
+                 choice: inviteChoice(fp, name || qsTr("This player")) });
     }
 
     function sendMessage(text) {

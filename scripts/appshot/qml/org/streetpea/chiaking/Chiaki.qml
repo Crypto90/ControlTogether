@@ -12,6 +12,9 @@ BackendBase {
     // How often the console was sent to its home screen (test/qml/tst_overgame.qml)
     property int wentHome: 0
     function sessionGoHome() { wentHome++; }
+    // The new private invites asked for, and whom without (test/qml/tst_newinvite.qml)
+    property var newInvites: []
+    function coplayNewInvite(fp, name) { newInvites = newInvites.concat([[fp || "", name || ""]]); }
     readonly property url people: Qt.resolvedUrl("../../../../data/people/")
     readonly property url rooms: Qt.resolvedUrl("../../../../data/rooms/")
     readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")
@@ -612,6 +615,10 @@ BackendBase {
         property var said: ({})
         property var sent: []
         property var removed: []
+        // whom it removed or blocked (test/qml/tst_newinvite.qml)
+        property var gone: []
+        function unfriend(fp) { gone = gone.concat([["removed", fp]]); }
+        function block(fp) { gone = gone.concat([["blocked", fp]]); }
         function removeFromGroup(chat, fp, ban) { removed = [chat, fp, ban]; }
         function messages(chat) { return said[chat] || []; }
         function send(chat, text, answers) { sent = sent.concat([[chat, text, answers]]); }

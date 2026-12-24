@@ -650,6 +650,38 @@ void StreamSession::CoPlayApplyFriendsDesktop()
 	}
 }
 
+void StreamSession::coplayLookForFriends()
+{
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	coplay::friends::Identity identity;
+	// (with Friends may control this computer they are asked all the time)
+	if(!host || desktop_for_friends || !friends_list || !friends_list->SessionIdentity(identity))
+		return;
+	host->SetFriendCheck(&identity);
+	QTimer::singleShot(30000, this, [this] {
+		if(IsCoPlayHosting() && !desktop_for_friends)
+			CoPlayHost()->SetFriendCheck(nullptr);
+	});
+}
+
+void StreamSession::CoPlayNewInviteWithout(const QString &fp, const QString &name)
+{
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	if(!host)
+		return;
+	const QString known_as = QString::fromStdString(coplay::PlainName(name.toStdString())).simplified();
+	for(const coplay::GuestInfo &g : host->Guests())
+	{
+		const QString proven = FriendFp(g);
+		if(proven.isEmpty() ? !known_as.isEmpty() && QString::fromStdString(g.name).simplified().compare(known_as, Qt::CaseInsensitive) == 0 : proven == fp)
+		{
+			CHIAKI_LOGI(GetChiakiLog(), "Play Together: %s, no friend any more, leaves the room", g.name.c_str());
+			coplayBlock(g.slot);
+		}
+	}
+	coplayNewInvite();
+}
+
 bool StreamSession::GetCoPlayDesktopPossible() const
 {
 	// A computer's picture (a game on this one, or a game computer that takes it) in a session only

@@ -340,6 +340,18 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     }));
 }
 
+void QmlBackend::coplayNewInvite(const QString &fp, const QString &name)
+{
+    const bool in_room = session && session->IsCoPlayHosting() && !session->GetCoPlayPublic();
+    if (in_room && !fp.isEmpty())
+        session->CoPlayNewInviteWithout(fp, name);
+    else if (in_room)
+        session->coplayNewInvite();
+    // The session's is the private one (CoPlayNewKey), but in a room that was public before
+    if (!in_room || session->CoPlayUsesPublicKey())
+        settings_qml->coplayNewKey();
+}
+
 void QmlBackend::coplayCancelJoin()
 {
     if (auto client = coplay_join_client.lock())

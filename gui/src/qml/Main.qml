@@ -231,7 +231,7 @@ Item {
 
     /**
      * A question over the window (ConfirmDialog.qml): its answers named by what they do.
-     * options: { kind, kicker, icon, yes, no, danger, size, xCancels } (ConfirmDialog.ask).
+     * options: { kind, kicker, icon, yes, no, danger, size, xCancels, choice } (ConfirmDialog.ask).
      */
     function showConfirmDialog(title, text, callback, rejectCallback = null, options = null) {
         confirmDialog.restoreFocusItem = Window.window.activeFocusItem;

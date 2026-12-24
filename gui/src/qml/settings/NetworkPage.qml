@@ -359,14 +359,7 @@ C.SettingsPage {
                         text: qsTr("New invites…")
                         onClicked: root.showConfirmDialog(qsTr("Make new invites?"),
                             qsTr("Invites you handed out before stop working."),
-                            () => {
-                                // A private session that runs takes the new key at once (the stream menu does the same)
-                                const s = Chiaki.session;
-                                if (s && s.coplayHosting && !s.coplayPublic)
-                                    s.coplayNewInvite();
-                                else
-                                    Chiaki.settings.coplayNewKey();
-                            }, null,
+                            () => Chiaki.coplayNewInvite(), null,
                             { kind: "danger", icon: "link", kicker: qsTr("Network & invites"), yes: qsTr("Make new invites"), no: qsTr("Cancel") })
                     }
                 }

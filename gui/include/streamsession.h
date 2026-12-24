@@ -1444,6 +1444,14 @@ class StreamSession : public QObject
 		 */
 		Q_INVOKABLE void coplayNewInvite();
 		/**
+		 * The host removed or blocked a friend: out of the room first, if they are in, then a new invite for who else is.
+		 * Who proved to be a friend (coplayLookForFriends()) is that one, whatever their name; of anybody else the
+		 * name says it. They stay out for the rest of the session.
+		 */
+		void CoPlayNewInviteWithout(const QString &fp, const QString &name);
+		/** Asks who in the room is on the friends list, for a while: only friends answer, with their own app (docs/remote-desktop.md). */
+		Q_INVOKABLE void coplayLookForFriends();
+		/**
 		 * Host: starts over with a new group while the game goes on: a new invite, everybody
 		 * leaves (they are told the session has ended), the chat starts empty.
 		 */

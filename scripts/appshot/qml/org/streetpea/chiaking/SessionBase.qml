@@ -121,6 +121,7 @@ QtObject {
     function setCoPlayBitrate() { return undefined; }
     function setCoPlayPcSound() { return undefined; }
     function coplayNewInvite() { return undefined; }
+    function coplayLookForFriends() { return undefined; }
     function coplayStartOver() { return undefined; }
     function coplaySendChat() { return undefined; }
     function coplayDeleteChat() { return undefined; }
