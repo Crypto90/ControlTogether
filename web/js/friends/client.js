@@ -2297,17 +2297,15 @@ export class FriendsClient extends EventTarget {
 
   /** Admins only; a ban keeps them from being added again by anybody but an admin. */
   removeFromGroup(chat, fp, ban) {
-    return this.#task(async () => {
+    // One after the other, each from the group as the one before left it: two members may go at the same time
+    return this.#task(() => this.#inLine(`gr:${chat}`, async () => {
       const g = this.#group(chat);
       const me = this.#state.fp;
-      if (!this.#enabled || !g || fp === me || !fpsOf(g.admins).includes(me) || !str(g.owner)) return;
-      const members = fpsOf(g.members).filter((x) => x !== fp);
-      const admins = fpsOf(g.admins).filter((x) => x !== fp);
-      const banned = fpsOf(g.banned);
-      if (ban && !banned.includes(fp)) banned.push(fp);
-      const wasAdmin = fpsOf(g.admins).includes(fp);
+      // Who is out by now needs nothing more, but to be kept out
+      if (!this.#enabled || !g || fp === me || !fpsOf(g.admins).includes(me) || !str(g.owner)
+        || (!ban && !fpsOf(g.members).includes(fp))) return;
       // An admin taken out also had the owner key: a new one first, which they do not get
-      if (wasAdmin && !(await this.#rotateOwner(chat))) return;
+      if (fpsOf(g.admins).includes(fp) && !(await this.#rotateOwner(chat))) return;
       // A new write token: they write nothing more into the box
       const now = this.#group(chat);
       const owner = now ? await pairFromHex(now.owner, 'ecdsa') : null;
@@ -2316,15 +2314,16 @@ export class FriendsClient extends EventTarget {
       const { ok } = await this.#callOwner('group_token', { box: str(now.box), hash: b64(await fc.sha256(token)) }, owner);
       const after = this.#group(chat);
       if (!ok || !after) return;
-      after.members = members;
-      after.admins = admins;
-      after.banned = banned;
+      after.members = fpsOf(after.members).filter((x) => x !== fp);
+      after.admins = fpsOf(after.admins).filter((x) => x !== fp);
+      const banned = fpsOf(after.banned);
+      after.banned = ban && !banned.includes(fp) ? [...banned, fp] : banned;
       after.token = b64(token);
       await this.#save();
       this.#changed();
       await this.#publishGroup(chat, [fp]);
       this.#spawn(this.#newSenderKey(chat));
-    });
+    }));
   }
 
   setGroupAdmin(chat, fp, admin) {

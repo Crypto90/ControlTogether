@@ -1230,6 +1230,53 @@ static void Paced(const QString &server, const QString &www, const QTemporaryDir
 	CHECK(Texts(a, fb, false).contains(QStringLiteral("a message")));
 }
 
+// Two members go before the admin's app looks again: both are out, with one new write token for each of them
+static void GoneTogether(const QString &server, const QString &www, const QTemporaryDir &dir)
+{
+	Unsteady alices(server, www, QStringLiteral("together"));
+	auto folder = [&dir](const char *name) { return dir.filePath(QStringLiteral("together-") + QLatin1String(name)); };
+	Player alice(QStringLiteral("Alice"), folder("a"), alices.url), bob(QStringLiteral("Bob"), folder("b"), server), carol(QStringLiteral("Carol"), folder("c"), server);
+	FriendsClient &a = alice.client, &b = bob.client, &c = carol.client;
+	for(FriendsClient *x : { &a, &b, &c })
+		x->enable();
+	Settle({ &a, &b, &c });
+	// Each asks the server by its own address
+	const QString link = a.Link().section(QLatin1Char('?'), 0, 0) + QStringLiteral("?at=") + QString::fromLatin1(QUrl::toPercentEncoding(server));
+	Befriend(b, a, link);
+	Befriend(c, a, link);
+	const QString fb = b.Fingerprint(), fc = c.Fingerprint(), group_token = QStringLiteral("group_token");
+	auto count = [](const FriendsClient &x, const QString &gid, const char *who) { return x.group(gid).value(QLatin1String(who)).toList().size(); };
+	for(const bool leave : { true, false })
+	{
+		const QString gid = a.createGroup(QStringLiteral("Friday racing"), { fb, fc });
+		Settle({ &a });
+		for(int round = 0; round < 2; round++)
+			Refresh({ &b, &c, &a });
+		CHECK(count(a, gid, "members") == 3 && !b.group(gid).value(QStringLiteral("left")).toBool() && !c.group(gid).value(QStringLiteral("left")).toBool());
+		alices.Forget();
+		if(leave)
+		{
+			b.leaveGroup(gid);
+			c.leaveGroup(gid);
+			Settle({ &b, &c });
+			Refresh({ &a });
+		}
+		else
+		{
+			// The admin takes both out, one asked for twice
+			a.removeFromGroup(gid, fb, false);
+			a.removeFromGroup(gid, fb, false);
+			a.removeFromGroup(gid, fc, true);
+			Settle({ &a });
+		}
+		for(int round = 0; round < 2; round++)
+			Refresh({ &b, &c, &a });
+		CHECK(count(a, gid, "members") == 1 && count(a, gid, "banned") == (leave ? 0 : 1));
+		CHECK(b.group(gid).value(QStringLiteral("left")).toBool() && c.group(gid).value(QStringLiteral("left")).toBool());
+		CHECK(alices.Asked(group_token) == 2);
+	}
+}
+
 static int Peer(const QString &server, const QString &folder, const QString &name, int seconds, bool device)
 {
 	FriendsClient peer;
@@ -2273,6 +2320,7 @@ int main(int argc, char **argv)
 		LateDevices(server, www, dir);
 		TakenOff(server, www, dir);
 		Paced(server, www, dir);
+		GoneTogether(server, www, dir);
 	}
 
 	std::printf("%d checks, %d failed\n", checks, failures);

@@ -431,9 +431,10 @@ and told by the friends panel of the same app).
   a new one (`group_owner`, signed with the one before) before anything else.
 - **Removing or banning**: the admin makes a new write token (`group_token`), then a new version
   without them (banned ones in `banned`), and every remaining device makes a new sender key. The one
-  taken out gets that version without the token. **Leaving**: an admin leaves with a new version of
-  their own (the last admin hands it on to the longest member); a member sends `leave` to everybody
-  and an admin takes them out.
+  taken out gets that version without the token. Several are taken out one after the other, each from
+  the group as the one before left it. **Leaving**: an admin leaves with a new version of their own
+  (the last admin hands it on to the longest member); a member sends `leave` to everybody and an admin
+  takes them out.
 
 ## Linking a device
 

@@ -2825,6 +2825,39 @@ test('a sender key that never came is asked for: from the own other devices, who
   assert.deepEqual(early, []);
 });
 
+test('two members go at the same time: both are out, with one new write token for each of them', { timeout: 120000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const alices = {};
+  const { a, b, c, gid } = await threeInAGroup(url, { a: counting(alices) });
+  const second = await a.createGroup('Saturday racing', [b.fingerprint, c.fingerprint]);
+  await settle(a);
+  for (let round = 0; round < 2; round++) await refresh(b, c, a);
+  alices.group_token = 0;
+  // They leave before Alice's app looks again
+  await b.leaveGroup(gid);
+  await c.leaveGroup(gid);
+  await settle(b, c);
+  await refresh(a);
+  assert.equal(alices.group_token, 2);
+  // Alice takes both out, one asked for twice
+  await Promise.all([a.removeFromGroup(second, b.fingerprint, false), a.removeFromGroup(second, b.fingerprint, false),
+    a.removeFromGroup(second, c.fingerprint, true)]);
+  await settle(a);
+  for (let round = 0; round < 2; round++) await refresh(b, c, a);
+  for (const [group, banned] of [[gid, []], [second, [c.fingerprint]]]) {
+    assert.deepEqual(a.group(group).members.map((m) => m.fp), [a.fingerprint]);
+    assert.deepEqual(a.group(group).banned.map((x) => x.fp), banned);
+    assert.deepEqual([b.group(group).left, c.group(group).left], [true, true]);
+  }
+  assert.equal(alices.group_token, 4);
+  for (const x of [a, b, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
 /** Waits for something, but only so long. */
 function atMost(ms, p) {
   let timer;

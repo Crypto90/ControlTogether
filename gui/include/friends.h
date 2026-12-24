@@ -502,6 +502,8 @@ class FriendsClient : public QObject
 		bool Muted(const QString &chat) const;
 		/** A message arrived: a notification, unless the chat is muted and it does not mention this player. */
 		void Notify(const QString &chat, const QString &name, const QString &text);
+		/** Takes the next of `removals` out of a group: a new write token, then the version without them. */
+		void RemoveNext(const QString &gid);
 		/** A new owner key for a group (when an admin goes): signed with the one before. */
 		void RotateOwner(const QString &gid, std::function<void(bool)> then);
 		/** Of this identity's devices, the one that acts where only one may (the lowest id). */
@@ -575,6 +577,8 @@ class FriendsClient : public QObject
 		int sender_keys_taken = 0;
 		/** The own sender keys on their way ("group|member"), each with the one that goes after it. */
 		QHash<QString, QJsonObject> handing_out;
+		/** Who is to be taken out of a group, and whether for good (gid -> them), one after the other. */
+		QHash<QString, QList<std::pair<QString, bool>>> removals;
 		/** When a device that asked for sender keys was last answered ("group|fp:device" -> ms). */
 		QHash<QString, qint64> keys_answered;
 		/** Counts up with every switch on or off: a late clean-up never touches a newer identity. */

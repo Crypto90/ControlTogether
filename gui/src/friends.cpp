@@ -5174,57 +5174,90 @@ void FriendsClient::CallOwner(const QString &op, QMap<QString, QString> fields, 
 
 void FriendsClient::removeFromGroup(const QString &chat, const QString &fp, bool ban)
 {
-	QJsonObject g = GroupOf(state, chat);
-	const QString me = OwnFp(state);
-	fc::KeyPair owner;
-	if(g.isEmpty() || fp == me || !Fps(g.value(QStringLiteral("admins"))).contains(me) || !PairFrom(g.value(QStringLiteral("owner")).toString(), owner))
+	// One after the other, each from the group as the one before left it: two members may go at the same time
+	QList<std::pair<QString, bool>> &line = removals[chat];
+	const std::pair<QString, bool> one(fp, ban);
+	if(line.contains(one))
 		return;
-	QStringList members = Fps(g.value(QStringLiteral("members")));
-	QStringList admins = Fps(g.value(QStringLiteral("admins")));
-	QStringList banned = Fps(g.value(QStringLiteral("banned")));
-	members.removeAll(fp);
-	admins.removeAll(fp);
-	if(ban && !banned.contains(fp))
-		banned.append(fp);
-	const bool was_admin = Fps(g.value(QStringLiteral("admins"))).contains(fp);
+	line.append(one);
+	if(line.size() == 1)
+		RemoveNext(chat);
+}
+
+void FriendsClient::RemoveNext(const QString &chat)
+{
+	const QJsonObject g = GroupOf(state, chat);
+	const QString me = OwnFp(state);
+	const QStringList members = Fps(g.value(QStringLiteral("members"))), admins = Fps(g.value(QStringLiteral("admins")));
+	fc::KeyPair owner;
+	const bool may = admins.contains(me) && PairFrom(g.value(QStringLiteral("owner")).toString(), owner);
+	QList<std::pair<QString, bool>> &line = removals[chat];
+	// Who is out by now needs nothing more, but to be kept out
+	while(!line.isEmpty() && (!may || line.first().first == me || (!line.first().second && !members.contains(line.first().first))))
+		line.removeFirst();
+	if(line.isEmpty())
+	{
+		removals.remove(chat);
+		return;
+	}
+	const QString fp = line.first().first;
+	const bool ban = line.first().second;
 	QPointer<FriendsClient> self(this);
+	auto next = [self, chat]() {
+		self->removals[chat].removeFirst();
+		self->RemoveNext(chat);
+	};
 	// A new write token: they write nothing more into the box. An admin taken out also had the
 	// owner key: a new one first, which they do not get
-	auto new_token_then_publish = [self, chat, fp, members, admins, banned]() {
-		if(!self)
-			return;
+	auto new_token_then_publish = [self, chat, fp, ban, next]() {
 		fc::KeyPair current;
 		const QJsonObject g = GroupOf(self->state, chat);
 		if(!PairFrom(g.value(QStringLiteral("owner")).toString(), current))
+		{
+			next();
 			return;
+		}
 		fc::Id16 token{};
 		coplay::RandomBytes(token.data(), token.size());
 		const QString new_token = B64(token);
 		self->CallOwner(QStringLiteral("group_token"), { { QStringLiteral("box"), g.value(QStringLiteral("box")).toString() },
 			{ QStringLiteral("hash"), B64(fc::Sha256(fc::B(token))) } }, current,
-			[self, chat, fp, members, admins, banned, new_token](bool ok, const QJsonObject &) {
-			if(!self || !ok)
+			[self, chat, fp, ban, new_token, next](bool ok, const QJsonObject &) {
+			if(!self)
 				return;
+			// The group as it is by now
 			QJsonObject g = GroupOf(self->state, chat);
-			g[QStringLiteral("members")] = ToArray(members);
-			g[QStringLiteral("admins")] = ToArray(admins);
-			g[QStringLiteral("banned")] = ToArray(banned);
-			g[QStringLiteral("token")] = new_token;
-			PutGroup(self->state, chat, g);
-			self->Save();
-			self->PublishGroup(chat, { fp });
-			self->NewSenderKey(chat);
-			emit self->changed();
+			if(ok && !g.isEmpty())
+			{
+				for(const QString &key : { QStringLiteral("members"), QStringLiteral("admins") })
+				{
+					QStringList list = Fps(g.value(key));
+					list.removeAll(fp);
+					g[key] = ToArray(list);
+				}
+				QStringList banned = Fps(g.value(QStringLiteral("banned")));
+				if(ban && !banned.contains(fp))
+					banned.append(fp);
+				g[QStringLiteral("banned")] = ToArray(banned);
+				g[QStringLiteral("token")] = new_token;
+				PutGroup(self->state, chat, g);
+				self->Save();
+				self->PublishGroup(chat, { fp });
+				self->NewSenderKey(chat);
+				emit self->changed();
+			}
+			next();
 		});
 	};
-	if(was_admin)
-		RotateOwner(chat, [new_token_then_publish](bool ok) {
+	if(admins.contains(fp))
+		RotateOwner(chat, [new_token_then_publish, next](bool ok) {
 			if(ok)
 				new_token_then_publish();
+			else
+				next();
 		});
 	else
 		new_token_then_publish();
-	Q_UNUSED(owner);
 }
 
 void FriendsClient::RotateOwner(const QString &gid, std::function<void(bool)> then)
