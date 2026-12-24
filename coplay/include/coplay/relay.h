@@ -87,6 +87,7 @@
 #include "protocol.h"
 #include "socket.h"
 #include "stun.h"
+#include "video.h"
 #include "web.h"
 
 namespace coplay {
@@ -185,6 +186,8 @@ enum class TrunkMessage : uint8_t
 	 * relays) or KeyOverShare (its share for the month is used up). Earlier apps read no further: revoked.
 	 */
 	Revoked = 0x87,
+	/** u32 peer: this guest keeps asking for more of the picture again than its budget (ResendBudget); for the host's log. */
+	KeepsAsking = 0x88,
 };
 
 /** What a host needs to use a relay: its link (the header of this file). */
@@ -453,11 +456,9 @@ class Relay
 			uint32_t starved_count = 0;
 			uint64_t starved_since_ms = 0;
 			bool behind_told = false;
-			/**
-			 * Fragments sent to it again out of the cache lately, and how often (key: frame << 16 |
-			 * fragment), with when: asked for a second time, a fragment goes out twice, as the host does.
-			 */
-			std::map<uint64_t, std::pair<uint8_t, uint64_t>> resent;
+			/** What it may be sent again of the picture (Nack), and when the host was last asked for a key frame instead. */
+			ResendBudget resend;
+			uint64_t key_instead_ms = 0;
 		};
 
 		/** The last few seconds of a session's picture, to send again what a guest lost. */
@@ -556,6 +557,8 @@ class Relay
 		bool VideoFor(Peer &p, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms);
 		void KeepFragment(Session &s, const uint8_t *payload, size_t size, uint32_t skip_peer, uint64_t now_ms);
 		void TellHostGone(Peer &p);
+		/** Asks the host for a key frame as this guest would. */
+		void AskForKeyframe(Peer &p);
 		void RemovePeer(uint32_t id);
 		void DropPeers(Session &s);
 		/** The session ends here: its guests go, and nothing more is taken from its host. */

@@ -27,10 +27,11 @@ static const size_t kMaxWebSeen = 256;
 /** The picture kept for answering requests for lost fragments: frames and bytes. */
 static const size_t kMaxCachedFrames = 240;
 static const size_t kMaxCachedBytes = 48 * 1024 * 1024;
-static const size_t kMaxRetransmitFragmentsPerNack = 256;
 /** A fragment asked of the host is not asked again for this long; the guests asking meanwhile wait for it. */
 static const uint32_t kAskAgainMs = 250;
 static const uint32_t kAskedForgetMs = 2000;
+/** A key frame instead of what is beyond a guest's budget is asked of the host at most this often for it. */
+static const uint32_t kKeyframeInsteadMs = 500;
 /** Fragments asked of the host that are kept in mind at once; beyond that, requests go up as they are. */
 static const size_t kMaxAsked = 16384;
 /** Hosts answered whose first packet under the new keys has not come yet. */
@@ -726,6 +727,13 @@ void Relay::SendToPeer(Peer &p, PacketType type, const uint8_t *payload, size_t 
 		return;
 	if((type == PacketType::Video || type == PacketType::VideoConfig) && !VideoFor(p, type, payload, size, now_ms))
 		return;
+	if(type == PacketType::Video)
+	{
+		ByteReader r(payload, size);
+		VideoFragmentHeader h;
+		if(ReadVideoFragmentHeader(r, h) && !(h.flags & kVideoRetransmit))
+			p.resend.OnSent(size, (h.flags & kVideoKey) != 0, h.total_size);
+	}
 	if(p.web_peer)
 	{
 		// A browser gets the packet without header and seal: its connection provides both
@@ -813,6 +821,16 @@ void Relay::TellHostGone(Peer &p)
 	ByteWriter w(m);
 	w.U8(static_cast<uint8_t>(TrunkMessage::Gone));
 	w.U32(p.id);
+	SendTrunk(*p.session, m);
+}
+
+void Relay::AskForKeyframe(Peer &p)
+{
+	std::vector<uint8_t> m;
+	ByteWriter w(m);
+	w.U8(static_cast<uint8_t>(TrunkMessage::Packet));
+	w.U32(p.id);
+	w.U8(static_cast<uint8_t>(PacketType::KeyframeRequest));
 	SendTrunk(*p.session, m);
 }
 
@@ -1211,7 +1229,14 @@ void Relay::HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uin
 				break;
 			}
 			if(type == PacketType::Video)
+			{
 				KeepFragment(s, r.cursor(), r.remaining(), p->id, now_ms);
+				// The host's answer to its Nack: within what the relay sends it again itself
+				ByteReader vr(r.cursor(), r.remaining());
+				VideoFragmentHeader h;
+				if(ReadVideoFragmentHeader(vr, h) && (h.flags & kVideoRetransmit))
+					p->resend.Charge(r.remaining());
+			}
 			SendToPeer(*p, type, r.cursor(), r.remaining(), now_ms);
 			break;
 		}
@@ -1443,8 +1468,10 @@ void Relay::KeepFragment(Session &s, const uint8_t *payload, size_t size, uint32
 		for(uint32_t id : waiting->second.peers)
 		{
 			auto peer = peers.find(id);
-			if(id != skip_peer && peer != peers.end() && peer->second->session == &s)
-				SendToPeer(*peer->second, PacketType::Video, frag->data(), frag->size(), now_ms);
+			if(id == skip_peer || peer == peers.end() || peer->second->session != &s || peer->second->resend.Empty())
+				continue;
+			peer->second->resend.Charge(frag->size());
+			SendToPeer(*peer->second, PacketType::Video, frag->data(), frag->size(), now_ms);
 		}
 		if(key != keys[1])
 			s.asked.erase(waiting);
@@ -1479,6 +1506,9 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 	auto need = [&](uint32_t frame, uint16_t fragment) {
 		// No more per request than the host would send again for one
 		if(++asks > kMaxRetransmitFragmentsPerNack)
+			return false;
+		// Its answer counts once it comes; asked for as often as what the relay has, and within the budget
+		if(!p.resend.Answer(frame, fragment, 0, false, now_ms))
 			return false;
 		const uint64_t key = (static_cast<uint64_t>(frame) << 16) | fragment;
 		if(s.asked.size() >= kMaxAsked && !s.asked.count(key))
@@ -1517,9 +1547,8 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 		else
 		{
 			const CachedFrame &f = it->second;
-			// Asked for again: that copy got lost too, and from far away there is time for about two
-			// rounds before the guest gives up on the frame. The second answer goes out twice, the
-			// second copies after all the first ones (a burst that takes one should not take both).
+			// As the host does: the second copies after all the first ones (a burst that takes one
+			// should not take both)
 			std::vector<uint16_t> again;
 			auto one = [&](uint16_t i) {
 				if(i >= f.count)
@@ -1531,14 +1560,13 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 				}
 				else if(budget)
 				{
-					budget--;
-					fragments_from_cache++;
+					const uint32_t copies = p.resend.Answer(e.frame_seq, i, f.fragments[i]->size(), false, now_ms);
+					if(!copies)
+						return;
+					budget -= std::min<size_t>(budget, copies);
+					fragments_from_cache += copies;
 					SendToPeer(p, PacketType::Video, f.fragments[i]->data(), f.fragments[i]->size(), now_ms);
-					auto &r = p.resent[(static_cast<uint64_t>(e.frame_seq) << 16) | i];
-					if(r.first < 255)
-						r.first++;
-					r.second = now_ms;
-					if(r.first >= 2)
+					if(copies == 2)
 						again.push_back(i);
 				}
 			};
@@ -1553,22 +1581,27 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 					one(i);
 			}
 			for(uint16_t i : again)
-			{
-				if(!budget)
-					break;
-				budget--;
-				fragments_from_cache++;
 				SendToPeer(p, PacketType::Video, f.fragments[i]->data(), f.fragments[i]->size(), now_ms);
-			}
 		}
 		if(!missing.fragments.empty())
 			up.push_back(missing);
 	}
-	// What was sent again a while ago is of no use to remember: its frame is shown or given up
-	if(p.resent.size() > 512)
+	if(p.resend.TakeRefused())
 	{
-		for(auto it = p.resent.begin(); it != p.resent.end();)
-			it = ElapsedMs(now_ms, it->second.second) > 5000 ? p.resent.erase(it) : std::next(it);
+		// More than can be sent again: a new start helps this guest sooner, asked of the host for it
+		if(!p.key_instead_ms || ElapsedMs(now_ms, p.key_instead_ms) >= kKeyframeInsteadMs)
+		{
+			p.key_instead_ms = now_ms;
+			AskForKeyframe(p);
+		}
+		if(p.resend.KeepsAsking(now_ms))
+		{
+			std::vector<uint8_t> m;
+			ByteWriter w(m);
+			w.U8(static_cast<uint8_t>(TrunkMessage::KeepsAsking));
+			w.U32(p.id);
+			SendTrunk(s, m);
+		}
 	}
 	// Asked of the host as this guest's own request: the host sends what it still has to it, and
 	// the relay keeps it and hands it to the others who wait for it
@@ -1696,20 +1729,16 @@ void Relay::Tick(uint64_t now_ms, Deferred &d)
 				p.starved_count = 0;
 			}
 			p.starved_count++;
-			std::vector<uint8_t> m;
-			ByteWriter w(m);
 			if(p.starved_count >= kWebBehindCount && !p.behind_told)
 			{
 				p.behind_told = true;
+				std::vector<uint8_t> m;
+				ByteWriter w(m);
 				w.U8(static_cast<uint8_t>(TrunkMessage::Behind));
 				w.U32(p.id);
 				SendTrunk(*p.session, m);
-				m.clear();
 			}
-			w.U8(static_cast<uint8_t>(TrunkMessage::Packet));
-			w.U32(p.id);
-			w.U8(static_cast<uint8_t>(PacketType::KeyframeRequest));
-			SendTrunk(*p.session, m);
+			AskForKeyframe(p);
 		}
 		for(auto it = web_closing.begin(); it != web_closing.end();)
 		{

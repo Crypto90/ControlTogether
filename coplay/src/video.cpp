@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/video.h>
+#include <coplay/socket.h>
 
 #include <algorithm>
 #include <cstring>
@@ -124,6 +125,69 @@ void FrameCache::Clear()
 {
 	entries.clear();
 	bytes = 0;
+}
+
+/** A fragment goes out again for this many requests at most. */
+static const uint8_t kMaxAnswersPerFragment = 3;
+/** How long a fragment's requests are remembered: its frame is shown or given up on long before. */
+static const uint64_t kAnswersMemoryMs = 5000;
+/** A guest whose requests go beyond its budget for this long, without a pause this long, keeps asking for too much. */
+static const uint64_t kKeepsAskingMs = 5000;
+static const uint64_t kKeepsAskingPauseMs = 2000;
+
+size_t ResendBudget::Limit() const
+{
+	return 2 * (key_bytes + kMaxRetransmitFragmentsPerNack * kVideoFragmentSize);
+}
+
+void ResendBudget::OnSent(size_t bytes, bool key, size_t frame_bytes)
+{
+	if(key)
+		key_bytes = std::min(frame_bytes, kMaxVideoFrameSize);
+	used -= std::min(used, bytes / 2);
+}
+
+uint32_t ResendBudget::Answer(uint32_t frame_seq, uint16_t fragment, size_t bytes, bool lossy, uint64_t now_ms)
+{
+	if(Empty())
+	{
+		refused = true;
+		return 0;
+	}
+	if(answered.size() > 512 && ElapsedMs(now_ms, forgotten_ms) >= 500)
+	{
+		forgotten_ms = now_ms;
+		for(auto it = answered.begin(); it != answered.end();)
+			it = ElapsedMs(now_ms, it->second.second) > kAnswersMemoryMs ? answered.erase(it) : std::next(it);
+	}
+	auto &a = answered[(static_cast<uint64_t>(frame_seq) << 16) | fragment];
+	if(a.first >= kMaxAnswersPerFragment)
+		return 0;
+	a.first++;
+	a.second = now_ms;
+	// Asked for again: that copy got lost too, and from far away there is time for about two rounds
+	// before the guest gives up on the frame and everybody gets a key frame
+	const uint32_t copies = (a.first >= 2 || lossy) && used + 2 * bytes <= Limit() / 4 * 3 ? 2 : 1;
+	used += copies * bytes;
+	return copies;
+}
+
+bool ResendBudget::TakeRefused()
+{
+	const bool was = refused;
+	refused = false;
+	return was;
+}
+
+bool ResendBudget::KeepsAsking(uint64_t now_ms)
+{
+	if(!over_since_ms || ElapsedMs(now_ms, over_last_ms) > kKeepsAskingPauseMs)
+		over_since_ms = now_ms;
+	over_last_ms = now_ms;
+	if(told || ElapsedMs(now_ms, over_since_ms) < kKeepsAskingMs)
+		return false;
+	told = true;
+	return true;
 }
 
 bool BuildVideoFragment(const FrameCache::Entry &entry, uint32_t frag_index, bool retransmit, std::vector<uint8_t> &payload)

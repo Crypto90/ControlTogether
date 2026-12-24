@@ -223,6 +223,9 @@ Running a relay for others, such as the project's relay for supporters, is in
   friend what got lost on the way from the relay itself; what got lost on the way
   from you to the relay it asks your app for once, for everybody who lacks it. A
   piece a friend asks for a second time goes out twice (a relay of 0.8.3 or newer).
+  The relay, and your app without one, sends each friend up to half of
+  their picture again; to a line that loses more it sends a new start of the picture
+  (a key frame) instead.
   The parity your app sends a friend far away (0.8.3) passes through the relay as
   it is, so it works with every relay.
 - **Room size.** A room's size counts you: with a relay it holds up to **16

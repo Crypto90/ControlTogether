@@ -58,6 +58,51 @@ class FrameCache
 		std::deque<Entry> entries;
 };
 
+/** The most fragments sent again for one Nack. */
+constexpr size_t kMaxRetransmitFragmentsPerNack = 256;
+
+/**
+ * What one guest may be sent again of its picture (Nack), on the host and on the relay: half of what
+ * it was sent the first time, and on top of that a whole key frame and one full Nack at once, each
+ * twice. A line that loses a fifth of everything gets all of it back within that, also from far away,
+ * where much is asked for in bursts; one that loses more than can be made good this way gets a new key
+ * frame instead. Each fragment goes out for three requests at most: a guest gives up on a frame after
+ * about as many rounds.
+ */
+class ResendBudget
+{
+	public:
+		/** The guest is sent `bytes` of a frame of `frame_bytes` for the first time. */
+		void OnSent(size_t bytes, bool key, size_t frame_bytes);
+		/**
+		 * The guest asks for a fragment. @return how many copies of it (`bytes` each) go out now, counted
+		 * as sent: 0, 1 or 2. Two for a second request (the first copy got lost too), or at once to a
+		 * guest that loses a lot, but only while a quarter of the budget is left.
+		 */
+		uint32_t Answer(uint32_t frame_seq, uint16_t fragment, size_t bytes, bool lossy, uint64_t now_ms);
+		/** Something was sent again that Answer() did not count: what a relay passes on from the host. */
+		void Charge(size_t bytes) { used += bytes; }
+		/** Nothing more goes out again until more of the picture has been sent. */
+		bool Empty() const { return used >= Limit(); }
+		/** Whether the last request got less than it asked for because the budget is used up; asking resets it. */
+		bool TakeRefused();
+		/** True once: when the guest has kept asking for more than its budget for several seconds. */
+		bool KeepsAsking(uint64_t now_ms);
+
+	private:
+		size_t Limit() const;
+
+		size_t used = 0;
+		size_t key_bytes = 0;
+		bool refused = false;
+		uint64_t over_since_ms = 0;
+		uint64_t over_last_ms = 0;
+		bool told = false;
+		/** Requests answered for a fragment lately, and when last (key: frame_seq << 16 | fragment). */
+		std::map<uint64_t, std::pair<uint8_t, uint64_t>> answered;
+		uint64_t forgotten_ms = 0;
+};
+
 /**
  * Builds the payload of one Video packet.
  * @return false if frag_index is out of range

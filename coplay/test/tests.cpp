@@ -1677,6 +1677,7 @@ struct TestHost
 	std::atomic<int> sleep_requests{0};
 	std::atomic<int> pending_changes{0};
 	std::atomic<int> behind{0};
+	std::vector<std::string> logs;
 	/** The smaller picture: -1 never said, else whether it is wanted; and its key frames asked for. */
 	std::atomic<int> smaller_wanted{-1};
 	std::atomic<int> smaller_keyframe_requests{0};
@@ -1716,6 +1717,10 @@ struct TestHost
 		if(tweak)
 			tweak(config);
 		HostCallbacks cb;
+		cb.on_log = [this](const std::string &line) {
+			std::lock_guard<std::mutex> lock(mutex);
+			logs.push_back(line);
+		};
 		cb.on_reach_changed = [this] { reach_changes++; };
 		cb.on_friend_unreached = [this] { unreached++; };
 		cb.on_input_changed = [this] { input_changes++; };
@@ -1823,6 +1828,13 @@ struct TestHost
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		return clips;
+	}
+	/** How many lines of the log hold this. */
+	int Logged(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return static_cast<int>(std::count_if(logs.begin(), logs.end(),
+			[&](const std::string &line) { return line.find(part) != std::string::npos; }));
 	}
 };
 
@@ -5402,9 +5414,18 @@ TEST(net_video_over_a_long_lossy_way)
 	CHECK(old.parity_recovered == 0);
 	CHECK(old.delivered > 0);
 
-	// The whole table (about two minutes): COPLAY_LONG_WAY=1 coplay-tests net_video_over_a_long
+	// The whole table (about five minutes): COPLAY_LONG_WAY=1 coplay-tests net_video_over_a_long
 	if(!std::getenv("COPLAY_LONG_WAY"))
 		return;
+	std::printf("    near and far, a line that loses a lot (0.8.3, then an older app):\n");
+	for(uint32_t one_way_ms : { 10u, 100u })
+	{
+		for(double loss : { 0.05, 0.10, 0.20 })
+		{
+			PrintLongWay(one_way_ms, loss, StreamLongWay(one_way_ms, loss, 8, 4242));
+			PrintLongWay(one_way_ms, loss, StreamLongWay(one_way_ms, loss, 8, 4242, kAbilityBigRooms));
+		}
+	}
 	const double losses[] = { 0.0, 0.02, 0.05, 0.10 };
 	std::printf("    a guest that makes lost fragments from parity (0.8.3):\n");
 	for(double loss : losses)
@@ -13971,6 +13992,7 @@ struct RawGuest
 	WelcomePayload welcome;
 	SessionKeys keys;
 	uint64_t counter = 0;
+	uint8_t want = 0;
 
 	bool Join(const Invite &invite)
 	{
@@ -13979,7 +14001,7 @@ struct RawGuest
 			return false;
 		host = addrs[0];
 		RandomBytes(hello.guest_nonce.data(), hello.guest_nonce.size());
-		hello.want = 0;
+		hello.want = want;
 		hello.name = "ByHand";
 		std::vector<uint8_t> body, packet;
 		ByteWriter w(body);
@@ -14002,7 +14024,7 @@ struct RawGuest
 		ByteWriter pw(ping);
 		pw.U32(1);
 		pw.U64(0);
-		pw.U8(0);
+		pw.U8(want);
 		pw.U16(0);
 		pw.U8(0);
 		pw.U8(0);
@@ -14035,6 +14057,242 @@ struct RawGuest
 		return false;
 	}
 };
+
+/** What came of the picture: bytes sent the first time, bytes sent again, the largest key frame and the newest frame. */
+struct PictureCount
+{
+	size_t first = 0, again = 0, key = 0;
+	uint32_t newest = 0;
+	std::map<uint64_t, int> copies; // of a fragment sent again
+
+	void Add(const uint8_t *payload, size_t size)
+	{
+		ByteReader r(payload, size);
+		VideoFragmentHeader h;
+		if(!ReadVideoFragmentHeader(r, h))
+			return;
+		if(h.flags & kVideoRetransmit)
+		{
+			again += size;
+			copies[(static_cast<uint64_t>(h.frame_seq) << 16) | h.frag_index]++;
+		}
+		else
+			first += size;
+		if(h.flags & kVideoKey)
+			key = std::max<size_t>(key, h.total_size);
+		newest = std::max(newest, h.frame_seq);
+	}
+	/** Half of what was sent, a key frame and one full Nack twice, and a little for what is on its way. */
+	size_t Budget() const { return first / 2 + 2 * (key + (kMaxRetransmitFragmentsPerNack + 16) * kVideoFragmentSize); }
+};
+
+/** A Nack for this frame and the nine before it, each whole. */
+static std::vector<uint8_t> WholeFramesNack(uint32_t newest)
+{
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	std::vector<NackEntry> entries(10);
+	for(size_t i = 0; i < entries.size(); i++)
+		entries[i].frame_seq = newest - static_cast<uint32_t>(i);
+	WriteNack(w, entries, 0, kMaxPayload);
+	return payload;
+}
+
+TEST(resend_budget)
+{
+	const size_t piece = kVideoFragmentSize;
+	const size_t nack = kMaxRetransmitFragmentsPerNack * piece;
+	// Each fragment for three requests, the second and third twice; a guest that loses a lot always twice
+	{
+		ResendBudget b;
+		b.OnSent(200 * piece, true, 200 * piece);
+		CHECK(b.Answer(1, 0, piece, false, 100) == 1);
+		CHECK(b.Answer(1, 0, piece, false, 150) == 2);
+		CHECK(b.Answer(1, 0, piece, false, 200) == 2);
+		CHECK(b.Answer(1, 0, piece, false, 250) == 0);
+		CHECK(!b.TakeRefused()); // asked often enough, but nothing is used up
+		CHECK(b.Answer(1, 1, piece, true, 100) == 2);
+		CHECK(b.Answer(2, 0, piece, false, 250) == 1); // another frame's
+	}
+	// A whole key frame lost at once comes back whole
+	{
+		ResendBudget b;
+		b.OnSent(700 * piece, true, 700 * piece);
+		uint32_t copies = 0;
+		for(uint16_t i = 0; i < 700; i++)
+			copies += b.Answer(1, i, piece, true, 100);
+		CHECK(copies == 1400 && !b.TakeRefused());
+	}
+	// Used up, it grows with half of what is sent and with nothing else
+	{
+		ResendBudget b;
+		b.OnSent(10 * piece, true, 10 * piece);
+		size_t used = 0;
+		for(uint32_t seq = 1; seq < 1000; seq++)
+			used += b.Answer(seq, 0, piece, false, 100) * piece;
+		CHECK(used == 2 * (nack + 10 * piece));
+		CHECK(b.Empty() && b.TakeRefused() && !b.TakeRefused());
+		CHECK(b.Answer(2000, 0, piece, false, 60000) == 0);
+		b.OnSent(20 * piece, false, 20 * piece);
+		used = 0;
+		for(uint32_t seq = 3000; seq < 3100; seq++)
+			used += b.Answer(seq, 0, piece, true, 60000) * piece;
+		CHECK(used == 10 * piece); // once each, while so much of it is used
+	}
+	// A fifth of a steady picture lost, asked for with every answer twice, fits for good
+	{
+		ResendBudget b;
+		b.OnSent(130 * piece, true, 130 * piece);
+		bool all_twice = true;
+		for(uint32_t seq = 1; seq < 5000; seq++)
+		{
+			b.OnSent(30 * piece, false, 30 * piece);
+			for(uint16_t i = 0; i < 6; i++)
+				all_twice = all_twice && b.Answer(seq, i, piece, true, seq * 16) == 2;
+		}
+		CHECK(all_twice);
+	}
+	// Who goes on asking for too much for five seconds is named once; now and then is nothing
+	{
+		ResendBudget b;
+		for(uint64_t t = 1000; t < 60000; t += 3000)
+			CHECK(!b.KeepsAsking(t));
+		int told = 0;
+		for(uint64_t t = 100000; t < 130000; t += 100)
+			told += b.KeepsAsking(t);
+		CHECK(told == 1);
+	}
+}
+
+TEST(net_a_guest_gets_no_more_again_than_its_budget)
+{
+	// A guest asks for the newest frames again a hundred times a second, whole: it gets its budget and
+	// a new key frame, the others see nothing of it, and the log names it once
+	auto stream = [](TestHost &h, const std::function<void()> &every, const std::function<void()> &read, int ms) {
+		std::mt19937 rng(77);
+		int handled = h.keyframe_requests;
+		uint32_t i = 0;
+		const uint64_t until = NowMs() + static_cast<uint64_t>(ms);
+		while(NowMs() < until)
+		{
+			if(i++ % 2 == 0)
+			{
+				const bool key = h.keyframe_requests > handled;
+				handled = h.keyframe_requests;
+				auto frame = key ? H264Key(100000, rng()) : H264Delta(8000, rng());
+				h.host->PushVideo(frame.data(), frame.size(), 0, false);
+			}
+			every();
+			const uint64_t next = NowMs() + 10;
+			do
+				read();
+			while(NowMs() < next);
+		}
+	};
+	auto start = [](TestHost &h) {
+		auto config = H264Config();
+		h.host->PushVideo(config.data(), config.size(), 0, false);
+		auto key = H264Key(200000, 5);
+		h.host->PushVideo(key.data(), key.size(), 0, false);
+	};
+	auto check = [](const char *what, const PictureCount &c, int keyframes) {
+		std::printf("    %s: %zu KB sent, %zu KB again, %d key frames asked for\n", what, c.first / 1000, c.again / 1000, keyframes);
+		CHECK(c.first > 0 && c.again > 0);
+		CHECK(c.again <= c.Budget());
+		int most = 0;
+		for(const auto &f : c.copies)
+			most = std::max(most, f.second);
+		CHECK(most <= 6); // three answers, two copies each at most
+		CHECK(keyframes > 0);
+	};
+	for(const bool relayed : { false, true })
+	{
+		std::unique_ptr<TestRelay> r = relayed ? std::make_unique<TestRelay>() : nullptr;
+		std::unique_ptr<TestHost> h = relayed ? HostWithRelay(*r) : std::make_unique<TestHost>();
+		const Invite invite = relayed ? r->InviteFor(*h) : h->MakeInvite();
+		RawGuest g;
+		g.want = kWantVideo;
+		CHECK(g.Join(invite));
+		TestGuest other(invite, "Other");
+		CHECK(other.Connect());
+		CHECK(WaitFor([&] { return h->host->Guests().size() == 2; }, 2000));
+		start(*h);
+		PictureCount c;
+		auto read = [&]() {
+			uint8_t buf[2048];
+			Address from;
+			const int n = g.s.RecvFrom(buf, sizeof(buf), from, 1);
+			PacketHeader header;
+			std::vector<uint8_t> payload;
+			if(n > 0 && ParseHeader(buf, static_cast<size_t>(n), header) && header.type == PacketType::Video
+				&& OpenPacket(g.keys.host_to_guest, buf, static_cast<size_t>(n), payload))
+				c.Add(payload.data(), payload.size());
+		};
+		const int before = h->keyframe_requests;
+		stream(*h, [&] { g.Send(PacketType::Nack, WholeFramesNack(c.newest)); }, read, 6500);
+		check(relayed ? "through the relay" : "straight to the host", c, h->keyframe_requests - before);
+		CHECK(h->Logged("ByHand keeps asking for more of the picture again") == 1);
+		CHECK(h->Logged("keeps asking") == 1);
+		CHECK(h->host->Guests().size() == 2);
+		CHECK(WaitFor([&] { return other.FrameCount() > 100; }, 1000));
+	}
+	// A browser asks over its data channel: the same
+	{
+		WebTestHost t;
+		t.Join(1, "Page");
+		CHECK(WaitFor([&] { return t.h->host->Guests().size() == 1; }, 2000));
+		start(*t.h);
+		uint32_t newest = 0;
+		const int before = t.h->keyframe_requests;
+		auto count = [&]() {
+			PictureCount c;
+			for(const auto &frame : t.Sent(1, PacketType::Video))
+				c.Add(frame.data() + 1, frame.size() - 1);
+			return c;
+		};
+		int round = 0;
+		stream(*t.h, [&] {
+			if(round++ % 10 == 0)
+				newest = count().newest;
+			std::vector<uint8_t> frame = WholeFramesNack(newest);
+			frame.insert(frame.begin(), static_cast<uint8_t>(PacketType::Nack));
+			t.FromBrowser(1, frame);
+		}, [] { SleepMs(2); }, 3500);
+		check("a browser", count(), t.h->keyframe_requests - before);
+	}
+}
+
+TEST(net_a_guest_gets_a_picture_no_faster_than_the_apps_ask_for_it)
+{
+	const std::vector<uint8_t> avatar = AsJpeg(FakeImage(40000, 9), 256, 256);
+	TestHost h(4, avatar);
+	RawGuest g;
+	CHECK(g.Join(h.MakeInvite()));
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	std::vector<uint8_t> ask;
+	ByteWriter w(ask);
+	WriteBlobRequest(w, MakeBlobRef(avatar).hash, 3);
+	int chunks = 0;
+	const uint64_t start = NowMs();
+	std::vector<uint8_t> payload;
+	for(int i = 0; i < 3000; i++)
+	{
+		g.Send(PacketType::BlobRequest, ask);
+		if(i % 50 == 49)
+		{
+			while(g.Receive(PacketType::BlobChunk, payload, 3))
+				chunks++;
+		}
+	}
+	while(g.Receive(PacketType::BlobChunk, payload, 100))
+		chunks++;
+	const int seconds = static_cast<int>((NowMs() - start) / 1000) + 2;
+	CHECK(chunks >= 400 && chunks <= 400 * seconds);
+	// And a guest as ever has it soon
+	TestGuest other(h.MakeInvite(), "Other");
+	CHECK(other.Connect());
+	CHECK(WaitFor([&] { return other.client->Avatar(MakeBlobRef(avatar).hash) != nullptr; }, 3000));
+}
 
 TEST(net_every_packet_of_a_burst_is_handled)
 {

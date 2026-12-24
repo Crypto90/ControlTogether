@@ -612,6 +612,12 @@ void Host::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms,
 			d.logs.push_back(g->name + "'s browser cannot keep up with the picture: it had to start over several times within seconds");
 			break;
 		}
+		case TrunkMessage::KeepsAsking: {
+			const uint32_t peer = r.U32();
+			if(Guest *g = r.ok() ? FindByRelayPeer(peer) : nullptr)
+				LogKeepsAsking(*g, d);
+			break;
+		}
 		case TrunkMessage::Revoked: {
 			// The relay's owner revoked the key, or it has sent its share for the month (later relays
 			// say which): the relay has let go of the guests already

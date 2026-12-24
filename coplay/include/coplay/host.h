@@ -919,17 +919,13 @@ class Host
 			bool picture_dirty = false;
 			/** Its picture started over and Auto has heard of it; again only after a key frame reached it. */
 			bool restart_counted = true;
-			/**
-			 * Pieces of the picture sent to it again lately, and how often (key: frame_seq << 16 |
-			 * fragment, 0xffff for a whole frame). Asked for a second time, a piece goes out twice:
-			 * from far away there is time for about two rounds of asking before it gives up.
-			 */
-			struct Resent
-			{
-				uint8_t count = 0;
-				uint64_t ms = 0;
-			};
-			std::map<uint64_t, Resent> resent;
+			/** What it may be sent again of its picture (Nack). */
+			ResendBudget resend;
+			/** The log has said that it keeps asking for more than that. */
+			bool keeps_asking_logged = false;
+			/** Pieces of pictures and looks it asked for (BlobRequest) in the current second. */
+			uint32_t blob_chunks = 0;
+			uint64_t blob_chunks_second = 0;
 			/** The share of the picture it loses on the way, per thousand, as its app measures it (Ping); 0xffff: never said. */
 			uint16_t loss_permille = 0xffff;
 			/** Its app recovers lost pieces from parity packets (kAbilityVideoParity). */
@@ -1087,7 +1083,11 @@ class Host
 		 * holds kRoomSizeDirect with the host (kRoomGuestsDirect guests) and no place above it.
 		 */
 		Room RoomFor(const HelloPayload &hello, uint8_t &highest);
-		void HandleNack(Guest &g, const uint8_t *payload, size_t size);
+		void HandleNack(Guest &g, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d);
+		/** The guest needs a new start of its picture: a key frame, and Auto counts it. */
+		void PictureBroke(Guest &g, uint64_t now_ms, Deferred &d);
+		/** Names a guest that keeps asking for more of the picture again than its budget in the log, once. */
+		void LogKeepsAsking(Guest &g, Deferred &d);
 		// Guests in a web browser. The three On... are called on the gateway's thread.
 		void OnWebMessage(uint64_t peer_id, const uint8_t *data, size_t size);
 		void OnWebClosed(uint64_t peer_id);

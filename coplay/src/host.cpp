@@ -25,11 +25,8 @@ static const uint32_t kReachCheckMs = 500;
 static const uint64_t kFastStateWindowMs = 100;
 static const uint32_t kFastStateIntervalMs = 30;
 static const size_t kMaxSeenNonces = 256;
-static const size_t kMaxRetransmitFragmentsPerNack = 256;
 /** A guest that loses this much of the picture on the way (per thousand) gets every repair twice. */
 static const uint16_t kLossyPermille = 30;
-/** How long the host remembers what it sent again, to know when it is asked for the same again. */
-static const uint64_t kResentMemoryMs = 5000;
 
 /** Live inputs go out at most this often, and at least every kInputsRefreshMs. */
 /** A guest's frame times kept for the host's statistics: about four seconds at 120 frames a second. */
@@ -50,6 +47,8 @@ static const size_t kChatLogSize = 100;
 /** Link preview pictures kept for the guests to fetch. */
 static const size_t kMaxChatImages = 24;
 static const size_t kChatUpSeenSize = 64;
+/** Pieces of pictures and looks a guest gets a second at most; the apps and the page ask for 240. */
+static const uint32_t kMaxBlobChunksPerSecond = 400;
 /** Packets for a guest in a browser that have been waiting this long mean its connection cannot keep up. */
 static const uint32_t kWebBacklogMs = 250;
 /** A browser whose picture had to start over this often within this long cannot carry the stream as it is. */
@@ -1286,7 +1285,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			break;
 		}
 		case PacketType::Nack:
-			HandleNack(g, payload, size);
+			HandleNack(g, payload, size, now_ms, d);
 			break;
 		case PacketType::ChatUp:
 			HandleChatUp(g, r, now_ms, d);
@@ -1354,15 +1353,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			break;
 		case PacketType::KeyframeRequest:
 			if(g.want & kWantVideo)
-			{
-				// Its picture broke: Auto hears of it once, until a key frame has reached it again
-				if(!g.restart_counted)
-				{
-					g.restart_counted = true;
-					g.auto_picture.OnRestart(now_ms);
-				}
-				RequestKeyframeFor(g, now_ms, d);
-			}
+				PictureBroke(g, now_ms, d);
 			break;
 		case PacketType::PictureUp: {
 			PictureRequest request;
@@ -1387,6 +1378,13 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			BlobHash hash;
 			uint16_t index;
 			if(!ReadBlobRequest(r, hash, index))
+				break;
+			if(now_ms / 1000 != g.blob_chunks_second)
+			{
+				g.blob_chunks_second = now_ms / 1000;
+				g.blob_chunks = 0;
+			}
+			if(++g.blob_chunks > kMaxBlobChunksPerSecond)
 				break;
 			BlobData data = blobs.Get(hash);
 			if(!data)
@@ -1558,7 +1556,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 	return true;
 }
 
-void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
+void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d)
 {
 	if(!(g.want & kWantVideo))
 		return;
@@ -1568,19 +1566,8 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 		return;
 	size_t budget = kMaxRetransmitFragmentsPerNack;
 	std::vector<uint8_t> fragment;
-	const uint64_t now_ms = NowMs();
-	// Asked for again: that copy got lost too, and from far away there is time for about two rounds
-	// before the guest gives up on the frame and everybody gets a key frame. The second answer goes
-	// out twice. To a guest that says it loses a lot, every answer goes out twice: it costs only
-	// what is lost, again.
+	// To a guest that says it loses a lot, every answer goes out twice: it costs only what is lost, again
 	const bool lossy = g.loss_permille != 0xffff && g.loss_permille >= kLossyPermille;
-	auto copies = [&](uint32_t frame_seq, uint32_t piece) {
-		Guest::Resent &r = g.resent[(static_cast<uint64_t>(frame_seq) << 16) | piece];
-		if(r.count < 255)
-			r.count++;
-		r.ms = now_ms;
-		return (r.count >= 2 || lossy) ? 2 : 1;
-	};
 	// What it lost, for Auto: a whole frame counts as its fragments where they are known
 	uint32_t asked = 0;
 	for(const NackEntry &e : entries)
@@ -1590,54 +1577,66 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 			: static_cast<uint32_t>(e.fragments.size());
 		if(!entry)
 			continue; // too old; the guest will ask for a key frame
-		uint32_t count = VideoFragmentCount(entry->data->size());
+		// The second copies after all the first ones: a burst that takes one should not take both
+		std::vector<uint16_t> again;
+		auto one = [&](uint32_t i) {
+			if(!budget || !BuildVideoFragment(*entry, i, true, fragment))
+				return;
+			const uint32_t copies = g.resend.Answer(e.frame_seq, static_cast<uint16_t>(i), fragment.size(), lossy, now_ms);
+			if(!copies)
+				return;
+			budget -= std::min<size_t>(budget, copies);
+			SendToGuest(g, PacketType::Video, fragment);
+			if(copies == 2)
+				again.push_back(static_cast<uint16_t>(i));
+		};
 		if(e.fragments.empty())
 		{
-			const int times = copies(e.frame_seq, 0xffff);
-			for(int t = 0; t < times; t++)
-			{
-				for(uint32_t i = 0; i < count && budget; i++, budget--)
-				{
-					if(BuildVideoFragment(*entry, i, true, fragment))
-						SendToGuest(g, PacketType::Video, fragment);
-				}
-			}
+			const uint32_t count = VideoFragmentCount(entry->data->size());
+			for(uint32_t i = 0; i < count && budget; i++)
+				one(i);
 		}
 		else
 		{
-			// The second copies after all the first ones: a burst that takes one should not take both
-			std::vector<uint16_t> again;
 			for(uint16_t i : e.fragments)
-			{
-				if(!budget)
-					break;
-				budget--;
-				if(BuildVideoFragment(*entry, i, true, fragment))
-				{
-					SendToGuest(g, PacketType::Video, fragment);
-					if(copies(e.frame_seq, i) == 2)
-						again.push_back(i);
-				}
-			}
-			for(uint16_t i : again)
-			{
-				if(!budget)
-					break;
-				budget--;
-				if(BuildVideoFragment(*entry, i, true, fragment))
-					SendToGuest(g, PacketType::Video, fragment);
-			}
+				one(i);
+		}
+		for(uint16_t i : again)
+		{
+			if(BuildVideoFragment(*entry, i, true, fragment))
+				SendToGuest(g, PacketType::Video, fragment);
 		}
 		if(!budget)
 			break;
 	}
 	g.auto_picture.OnNack(asked);
-	// What was sent again a while ago is of no use to remember: its frame is shown or given up
-	if(g.resent.size() > 512)
+	if(g.resend.TakeRefused())
 	{
-		for(auto it = g.resent.begin(); it != g.resent.end();)
-			it = now_ms - it->second.ms > kResentMemoryMs ? g.resent.erase(it) : std::next(it);
+		// More than can be sent again: a new start helps this guest sooner
+		PictureBroke(g, now_ms, d);
+		if(g.resend.KeepsAsking(now_ms))
+			LogKeepsAsking(g, d);
 	}
+}
+
+void Host::PictureBroke(Guest &g, uint64_t now_ms, Deferred &d)
+{
+	// Auto hears of it once, until a key frame has reached it again
+	if(!g.restart_counted)
+	{
+		g.restart_counted = true;
+		g.auto_picture.OnRestart(now_ms);
+	}
+	RequestKeyframeFor(g, now_ms, d);
+}
+
+void Host::LogKeepsAsking(Guest &g, Deferred &d)
+{
+	if(g.keeps_asking_logged)
+		return;
+	g.keeps_asking_logged = true;
+	d.logs.push_back(g.name + " keeps asking for more of the picture again than their line can explain:"
+		" they get a new key frame instead of the rest");
 }
 
 void Host::UpdateControl(uint64_t now_ms, Deferred &d)
@@ -2197,6 +2196,7 @@ void Host::PushStepVideo(PictureStep step, const uint8_t *data, size_t size, int
 		else if(g.awaiting_key)
 			continue; // of no use to this guest yet
 		g.auto_picture.OnSent(count);
+		g.resend.OnSent(size, kind == FrameKind::Key, size);
 		to.push_back(&g);
 	}
 	if(to.empty())
