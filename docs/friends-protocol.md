@@ -635,8 +635,10 @@ Details:
 - `inbox_put` and `request_put` refuse an envelope whose sender (bytes 2 to 18) is banned,
   `group_put` a group message whose writer (bytes 17 to 33) is banned. A write token is checked as
   `H(token)` over the token's bytes (not its base64url text).
-- `group_put` keeps the newest 2000; the oldest go. A note whose byte 1 is 1 or 2 is an envelope (its
-  writer at bytes 2 to 18), any other a group message (its writer at bytes 17 to 33).
+- `group_put` keeps the newest 2000 group messages and, apart from them, the newest 32 MB of envelopes
+  (each counts as at least 4 KB); the oldest go. A note whose byte 1 is 1 or 2 is an envelope (its
+  writer at bytes 2 to 18), any other a group message (its writer at bytes 17 to 33). A box's ids count
+  up by one, so a gap in them says that notes went.
 - `report`: `text` is JSON: `why`, `by` (the reporter's FP), `group` (a group chat or not), and
   `messages`, each `from`, `at`, `text`, as the reporter's app shows them. Only what the player chose.
 - Link boxes: `side` is 1 (the old device) or 2 (the new one), `part` a number from 0 to 999 (the
@@ -677,7 +679,7 @@ something is new.
 
 As in `docs/friends.md`: cards a year after the last use, one-time prekeys until used (100 per
 device), request boxes 50 notes for 14 days, inboxes 1000 notes of at most 8 KB for 30 days, status
-notes 3 minutes, group boxes 30 days and 2000 notes, link boxes 2 minutes and 4 MB, reports 90 days,
+notes 3 minutes, group boxes 30 days, 2000 messages and 32 MB of envelopes, link boxes 2 minutes and 4 MB, reports 90 days,
 friend code aliases 30 days after the last put (one per identity, 256 bytes).
 
 ## Test vectors

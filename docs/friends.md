@@ -359,7 +359,7 @@ behind a reverse proxy.
 | Friend code aliases | 30 days after the last put (the apps put theirs every few days) | 1 per identity, 256 bytes; 20 lookups an hour from one address |
 | Status notes | 3 minutes | 1 per identity, 2 KB |
 | Inboxes (one per device) | 30 days undelivered | 1000 notes, 8 KB each |
-| Group boxes | until all members' devices have them, at most 30 days | 2000 notes |
+| Group boxes | until all members' devices have them, at most 30 days | 2000 messages; apart from them 32 MB of what the members' apps send each other (sender keys) |
 | Push subscriptions (web only) | until the browser drops them | 1 per browser |
 | Ban list | kept | by the operator |
 

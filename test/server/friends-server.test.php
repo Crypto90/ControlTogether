@@ -105,6 +105,7 @@ $server_env = [
     'PSRPT_FRIENDS_MAX_REQUESTS' => '5',
     'PSRPT_FRIENDS_REQUESTS_PER_HOUR' => '8',
     'PSRPT_FRIENDS_MAX_GROUP' => '5',
+    'PSRPT_FRIENDS_MAX_GROUP_ENVELOPES' => '20480',
     'PSRPT_FRIENDS_GROUPS_PER_HOUR' => '4',
     'PSRPT_FRIENDS_LINKS_PER_HOUR' => '3',
     'PSRPT_FRIENDS_MAX_LINK' => '300000',
@@ -850,6 +851,18 @@ for ($i = 0; $i < 5; $i++) {
 }
 $answer = group('group_get', $group_box, $token2, ['after' => '0']);
 check('a group box keeps the newest five here (PSRPT_FRIENDS_MAX_GROUP)', array_column($answer['json']['notes'] ?? [], 'id') === [3, 4, 5, 6, 7], $answer['body']);
+$group_ids = static function () use ($group_box, $token2): array {
+    return array_column(group('group_get', $group_box, $token2, ['after' => '0'])['json']['notes'] ?? [], 'id');
+};
+for ($i = 0; $i < 7; $i++) {
+    group('group_put', $group_box, $token2, ['note' => b64($envelope . $i)]);
+}
+check('envelopes between members are counted apart from the messages: 20 KB of them here, each at least 4 KB (PSRPT_FRIENDS_MAX_GROUP_ENVELOPES)',
+    $group_ids() === [3, 4, 5, 6, 7, 10, 11, 12, 13, 14], $group_ids());
+expect('a large envelope', group('group_put', $group_box, $token2, ['note' => b64($envelope . random_bytes(8000 - strlen($envelope)))]));
+check('counts with its size', $group_ids() === [3, 4, 5, 6, 7, 12, 13, 14, 15], $group_ids());
+group('group_put', $group_box, $token2, ['note' => b64($group_message)]);
+check('and a message takes no envelope\'s place', $group_ids() === [4, 5, 6, 7, 12, 13, 14, 15, 16], $group_ids());
 expect('a group message larger than 8 KB is too big', group('group_put', $group_box, $token2, ['note' => b64(random_bytes(8193))]), 'too_big');
 for ($i = 0; $i < 3; $i++) {
     post(['op' => 'group_new', 'box' => b64(random_bytes(16)), 'owner' => b64($owner['pub']), 'hash' => b64(random_bytes(32))]);
