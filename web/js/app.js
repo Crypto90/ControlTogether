@@ -2357,12 +2357,17 @@ function makePlayer() {
       syncConnect();
     },
     onError: (text) => {
-      // It cannot play the console's own picture (H.265): Auto takes the smaller one the host makes
-      if (player && player.codec !== P.CODEC_H264 && session) {
+      // It cannot play the console's own picture (H.265, or its decoder keeps failing): Auto takes the smaller one the host makes
+      if (player && session && P.configStep(session.videoConfigId) === P.STEP_ORIGINAL) {
+        const codec = player.codec === P.CODEC_H264 ? 'H.264' : 'H.265';
         session.setPicture(prefs.picture, true);
-        if (session.picture && session.picture.offered && prefs.picture !== P.PICTURE_ORIGINAL) {
-          notice('This browser cannot play the host\'s original picture (H.265): you get the smaller one.');
-          return;
+        if (session.picture && session.picture.offered) {
+          if (prefs.picture !== P.PICTURE_ORIGINAL) {
+            notice(player.unsupported ? `This browser cannot play the host's original picture (${codec}): you get the smaller one.`
+              : 'This browser\'s video decoder keeps failing at the host\'s original picture: you get the smaller one.');
+            return;
+          }
+          text += ' The smaller one may play: choose Auto or Smaller in the menu.';
         }
       }
       notice(text);

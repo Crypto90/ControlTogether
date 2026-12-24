@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Pictures arrive and the page cannot show them: the parameter sets of a switch got lost, or the one
-// request for a key frame did. Session (web/js/session.js) asks the host until a key frame is here;
-// without a browser and with a clock the test turns.
+// Pictures arrive and the page cannot show them: the parameter sets of a switch got lost, the one
+// request for a key frame did, the decoder fell behind, fails, or gives nothing back without a word.
+// Session (web/js/session.js) asks the host until a key frame is here, VideoPlayer (web/js/video.js)
+// looks after its decoder; both without a browser and with a clock the test turns.
 // Run: node --test test/web
 
 import { test } from 'node:test';
@@ -12,12 +13,17 @@ import fs from 'node:fs';
 import * as P from '../../web/js/proto.js';
 import { Writer } from '../../web/js/bytes.js';
 import { Session } from '../../web/js/session.js';
+import { VideoPlayer } from '../../web/js/video.js';
 
 let clock = 1000;
 performance.now = () => clock;
+console.warn = () => {};
+globalThis.requestAnimationFrame = () => 1;
+globalThis.cancelAnimationFrame = () => {};
 
 const SMALLER = (1 << 30) >>> 0;
 const H264 = new Uint8Array([0, 0, 0, 1, 0x67, 0x64, 0, 0x20, 0, 0, 0, 1, 0x68, 0xee]);
+const H265 = new Uint8Array([0, 0, 0, 1, 0x40, 0x01, 0x0c, 0, 0, 0, 1, 0x42, 0x01, 0x01, 0x01, 0x60, 0, 0, 0x03, 0, 0x90, 0, 0, 0x03, 0, 0, 0x03, 0, 0x78, 0xa0]);
 
 // ------------------------------------------------------------------ the session
 
@@ -141,4 +147,237 @@ test('one request may get lost: asked again, after a few tries only now and then
   g.s.requestKeyframe();
   g.play(seq, 1300);
   assert.equal(g.asked(), asked + 1);
+});
+
+// ------------------------------------------------------------------ the decoder
+
+/** The browser's decoder: `works` says for a mode ('no-preference', 'prefer-software') what happens to its pictures. */
+class FakeDecoder {
+  static made = [];
+  static works = () => 'yes';
+  static supported = () => true;
+  static delay = null;
+  static async isConfigSupported(c) {
+    if (FakeDecoder.delay) await FakeDecoder.delay;
+    return { supported: FakeDecoder.supported(c) };
+  }
+  constructor(o) {
+    this.o = o;
+    this.state = 'unconfigured';
+    this.decodeQueueSize = 0;
+    this.types = [];
+  }
+  configure(c) {
+    this.mode = c.hardwareAcceleration;
+    this.codec = c.codec;
+    this.state = 'configured';
+    FakeDecoder.made.push(this);
+  }
+  decode(chunk) {
+    this.types.push(chunk.type);
+    const how = FakeDecoder.works(this.mode, chunk);
+    if (how === 'fails') this.o.error(new Error('no'));
+    else if (how === 'yes') this.o.output({ timestamp: chunk.timestamp, displayWidth: 1280, displayHeight: 720, close() {} });
+  }
+  close() {
+    this.state = 'closed';
+  }
+}
+globalThis.VideoDecoder = FakeDecoder;
+globalThis.EncodedVideoChunk = class {
+  constructor(o) {
+    Object.assign(this, o);
+  }
+};
+
+const settled = () => new Promise((r) => setImmediate(r));
+
+/** A player, and a host that answers each request with a key frame two pictures later. */
+function watching() {
+  FakeDecoder.made = [];
+  FakeDecoder.works = () => 'yes';
+  FakeDecoder.supported = () => true;
+  FakeDecoder.delay = null;
+  const w = { asked: [], errors: [], key: 0 };
+  w.p = new VideoPlayer({ width: 1280, height: 720 }, {
+    onNeedKeyframe: () => {
+      w.asked.push(clock);
+      w.key = 2;
+    },
+    onSize: () => {},
+    onError: (text) => w.errors.push(text),
+  });
+  w.push = (key = false) => w.p.push({ key, data: new Uint8Array(8), captureMs: 0 });
+  w.play = async (ms) => {
+    for (const end = clock + ms; clock < end;) {
+      clock += 16;
+      w.push(w.key > 0 && --w.key === 0);
+      await settled();
+    }
+  };
+  return w;
+}
+
+test('the key frame that comes while the browser is asked about the parameter sets is not lost', async () => {
+  const w = watching();
+  let say;
+  FakeDecoder.delay = new Promise((r) => (say = r));
+  const ready = w.p.setConfig(H264);
+  w.push(); // of the picture before
+  w.push(true);
+  w.push();
+  w.push();
+  say();
+  assert.equal(await ready, true);
+  assert.deepEqual(FakeDecoder.made[0].types, ['key', 'delta', 'delta']);
+  assert.deepEqual(w.asked, []);
+  // More than is kept: another key frame
+  FakeDecoder.delay = new Promise((r) => (say = r));
+  const again = w.p.setConfig(H264);
+  w.push(true);
+  for (let i = 0; i < 20; i++) w.push();
+  say();
+  await again;
+  assert.equal(FakeDecoder.made[1].types.length, 0);
+  assert.equal(w.asked.length, 1);
+  // Two at once: the later one counts, and only that one has a decoder
+  FakeDecoder.delay = new Promise((r) => (say = r));
+  const first = w.p.setConfig(H265);
+  const second = w.p.setConfig(H264);
+  say();
+  assert.deepEqual([await first, await second], [false, true]);
+  assert.equal(FakeDecoder.made.length, 3);
+  assert.match(FakeDecoder.made[2].codec, /^avc1/);
+  // Closed meanwhile: none
+  FakeDecoder.delay = new Promise((r) => (say = r));
+  const late = w.p.setConfig(H264);
+  w.p.close();
+  say();
+  assert.equal(await late, false);
+  assert.equal(FakeDecoder.made.length, 3);
+  assert.deepEqual(w.errors, []);
+});
+
+test('a decoder that keeps failing: three tries, then the software one, then the page says so', async () => {
+  const timeouts = [];
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (f, ms) => timeouts.push({ f, at: clock + ms });
+  try {
+    const w = watching();
+    const play = async (ms) => {
+      for (const end = clock + ms; clock < end;) {
+        await w.play(16);
+        for (const t of timeouts.splice(0)) (t.at <= clock ? t.f() : timeouts.push(t));
+        await settled();
+      }
+    };
+    FakeDecoder.works = () => 'fails';
+    await w.p.setConfig(H265);
+    w.key = 1;
+    const start = clock;
+    await play(10000);
+    assert.deepEqual(FakeDecoder.made.map((d) => d.mode), ['no-preference', 'no-preference', 'no-preference',
+      'prefer-software', 'prefer-software', 'prefer-software']);
+    assert.equal(w.asked.length, 5);
+    assert.ok(w.asked[4] - start < 3000, 'within a few seconds');
+    assert.equal(w.errors.length, 1);
+    assert.match(w.errors[0], /keeps failing/);
+    assert.equal(w.p.unsupported, '');
+
+    // The smaller picture, H.264: the browser's own choice again, and it plays
+    FakeDecoder.works = () => 'yes';
+    await w.p.setConfig(H264);
+    w.key = 1;
+    await play(1000);
+    assert.equal(FakeDecoder.made[6].mode, 'no-preference');
+    assert.ok(w.p.stats.decoded > 50);
+
+    // The software one plays what the other cannot: it stays
+    const s = watching();
+    FakeDecoder.works = (mode) => (mode === 'prefer-software' ? 'yes' : 'fails');
+    await s.p.setConfig(H265);
+    s.key = 1;
+    for (let i = 0; i < 200; i++) {
+      await s.play(16);
+      for (const t of timeouts.splice(0)) (t.at <= clock ? t.f() : timeouts.push(t));
+    }
+    assert.equal(FakeDecoder.made.length, 4);
+    assert.ok(s.p.stats.decoded > 50);
+    await s.p.setConfig(H265);
+    assert.equal(FakeDecoder.made[4].mode, 'prefer-software');
+    assert.deepEqual(s.errors, []);
+
+    // A failure now and then in a long session adds up to nothing
+    const l = watching();
+    let n = 0;
+    FakeDecoder.works = () => (++n % 400 ? 'yes' : 'fails');
+    await l.p.setConfig(H264);
+    l.key = 1;
+    for (let i = 0; i < 60; i++) {
+      await l.play(6600);
+      for (const t of timeouts.splice(0)) t.f();
+    }
+    assert.ok(l.p.stats.errors > 50);
+    assert.ok(FakeDecoder.made.every((d) => d.mode === 'no-preference'));
+    assert.deepEqual(l.errors, []);
+  } finally {
+    globalThis.setTimeout = realTimeout;
+  }
+});
+
+test('a decoder that fell behind catches up first, and asks less often each time', async () => {
+  const w = watching();
+  await w.p.setConfig(H264);
+  w.push(true);
+  const d = FakeDecoder.made[0];
+  d.decodeQueueSize = 9;
+  await w.play(300);
+  assert.deepEqual(w.asked, [], 'a key frame would only wait behind the others');
+  assert.equal(w.p.stats.skipped, 1);
+  d.decodeQueueSize = 1;
+  await w.play(100);
+  assert.equal(w.asked.length, 1);
+  assert.ok(d.types.length > 3 && w.p.needKey === false, 'and it goes on');
+  // A machine that is too slow: behind again as soon as it goes on
+  for (const end = clock + 12000; clock < end;) {
+    d.decodeQueueSize = 9;
+    await w.play(48);
+    d.decodeQueueSize = 0;
+    await w.play(48);
+  }
+  const gaps = w.asked.slice(1).map((at, i) => at - w.asked[i]);
+  assert.ok(gaps[0] >= 500 && gaps[1] >= 1000 && gaps.slice(2).every((g) => g >= 2000), gaps.join(' '));
+  assert.ok(w.asked.length >= 6);
+  // After a good while it is as at first
+  await w.play(20000);
+  const before = w.asked.length;
+  d.decodeQueueSize = 9;
+  await w.play(48);
+  d.decodeQueueSize = 0;
+  await w.play(48);
+  assert.equal(w.asked.length, before + 1);
+});
+
+test('a decoder that gives nothing back without a word has failed too', async () => {
+  const w = watching();
+  let dead = false;
+  FakeDecoder.works = () => (dead ? 'silent' : 'yes');
+  await w.p.setConfig(H264);
+  w.key = 1;
+  await w.play(500);
+  dead = true;
+  await w.play(1900);
+  assert.equal(FakeDecoder.made.length, 1);
+  await w.play(300);
+  assert.equal(FakeDecoder.made.length, 2);
+  assert.equal(w.asked.length, 1);
+  dead = false;
+  await w.play(500);
+  assert.equal(w.p.stats.errors, 1);
+  // A page that slept: the pictures it gets at once say nothing about the decoder
+  dead = true;
+  await w.play(200);
+  clock += 5000;
+  for (let i = 0; i < 6; i++) w.push();
+  assert.equal(w.p.stats.errors, 1);
 });

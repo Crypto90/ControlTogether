@@ -256,6 +256,10 @@ once the pile is gone. Sound, chat and the others are not affected.
 A guest whose decoder needs a key frame asks until one is here, every half
 second at first and every two seconds later, since each one is made for
 everybody on that picture (`Session` in the page, `coplay::Client` in the apps).
+The page looks after its decoder (`VideoPlayer`): one that fell behind catches
+up before it asks, one that fails, or gives nothing back for two seconds, starts
+again, after three failures in a row as the browser's software decoder, and
+after three more the page says so and asks for the smaller picture.
 
 ### The page
 
@@ -332,7 +336,8 @@ it tries the original again; when that fails within 45 seconds, the next try
 waits twice as long, up to 16 minutes, and a try that holds starts the waiting
 over at a minute. The first three seconds after a start or a switch do not
 count: a new start always costs a key frame. A browser that cannot play the
-console's H.265 says so, and Auto gives it the smaller picture for good.
+console's H.265, or whose decoder keeps failing at the original, says so, and
+Auto gives it the smaller picture for good.
 
 **On the host.** **Settings → Picture → Offer a smaller picture** is on where
 the graphics card has an H.264 encoder (VideoToolbox, NVENC, AMF, Quick Sync,
