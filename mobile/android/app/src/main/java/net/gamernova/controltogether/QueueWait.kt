@@ -54,7 +54,7 @@ data class QueueView(
  * A viewer's place in a streamer's viewer queue (docs/viewer-queue.md), as the page's web/js/queuewait.js:
  * gets in line on the queue server (psrpt_queue.php next to the room links), asks for its place every few
  * seconds, plays a sound when we are next and when it is our turn, and hands over the invite and the
- * one-time ticket once (onCalled). It goes on asking while we play: the streamer's word says when the turn
+ * one-time ticket until they are taken (onCalled). It goes on asking while we play: the streamer's word says when the turn
  * is over. The place (entry and token) is kept for as long as the app runs, so that opening the same queue
  * again keeps it.
  */
@@ -64,7 +64,8 @@ class QueueWait(
     /** "phone" (a phone or tablet), "app" (a TV): how the streamer's list says we join. */
     private val kind: String,
     private val scope: CoroutineScope,
-    private val onCalled: (invite: String, ticket: String) -> Unit,
+    /** Our turn. False where it cannot be taken yet: said again with the next answer then. */
+    private val onCalled: (invite: String, ticket: String) -> Boolean,
     /** GuestNative.SOUND_TURN_SOON when we are next, SOUND_TURN_NOW when it is our turn. */
     private val onSound: (Int) -> Unit,
 ) {
@@ -257,10 +258,7 @@ class QueueWait(
         }
         val ticket = you.optString("ticket")
         val invite = you.optString("invite")
-        if (now == "called" && ticket.isNotEmpty() && invite.isNotEmpty() && ticket != called) {
-            called = ticket
-            onCalled(invite, ticket)
-        }
+        if (now == "called" && ticket.isNotEmpty() && invite.isNotEmpty() && ticket != called && onCalled(invite, ticket)) called = ticket
         val wait = a.optLong("poll", 3000L).coerceIn(1000L, 15000L)
         return if (now == "next" || now == "called") minOf(wait, 2000L) else wait
     }

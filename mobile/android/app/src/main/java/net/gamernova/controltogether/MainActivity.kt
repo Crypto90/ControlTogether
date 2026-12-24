@@ -2500,15 +2500,19 @@ class MainActivity : ComponentActivity() {
         else join(lastInvite, again = true, quiet = quiet)
     }
 
-    /** Our turn: into the room with the invite and the ticket, at once (the queue's card stays while it joins). */
-    private fun queueCalled(invite: String, ticket: String) {
-        val q = queueWait ?: return
-        if (session != null) return
+    /**
+     * Our turn: into the room with the invite and the ticket, at once (the queue's card stays while it joins). False
+     * while another session is on: said again then, so that a link to this line (join()) leads into the turn.
+     */
+    private fun queueCalled(invite: String, ticket: String): Boolean {
+        val q = queueWait ?: return false
+        if (session != null) return false
         queueTicket = ticket
         queueInvite = invite
         joinProblem = ""
         join(invite, remembered = if (queueLinkName.isNotEmpty()) RoomLinks.url(queueLinkName) else "#q=${q.queue}", fromPage = true, ticket = ticket,
             quiet = joinedQuiet)
+        return true
     }
 
     /** Out of the line (or a turn that is over forgotten). */

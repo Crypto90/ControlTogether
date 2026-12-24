@@ -1419,23 +1419,25 @@ function stillInLine(id) {
   return true;
 }
 
-/** Our turn: into the room with the invite and the ticket, at once. */
+/** Our turn: into the room with the invite and the ticket, at once. False while another room is being joined: said again then, should that not work. */
 function queueCalled(link, ticket) {
   // A link opened meanwhile is still looked up: the turn goes first. Not before a room that is being joined
   if (joining && joining.lookup) cancelJoin();
-  if (joining) return;
+  if (joining) return false;
   let text = link;
   if (LOCAL_MEET && !text.includes('?meet=')) text += '?meet=' + LOCAL_MEET;
   const parsed = parseInvite(text, LOCAL);
   if (!parsed) {
     renderQueue('The queue sent an invite this page does not know. The app may be newer than this page.');
-    return;
+    return true;
   }
   invite = parsed;
   invite.text = queueLinkName ? `#r=${queueLinkName}` : `#q=${queueId}`;
   invite.turn = true;
+  rememberQueue(); // the link of another room may have been opened since
   queueTicket = ticket;
   join();
+  return true;
 }
 
 /** Out of the line (or a turn that is over forgotten). */

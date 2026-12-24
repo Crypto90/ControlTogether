@@ -803,7 +803,7 @@ final class AppModel: ObservableObject {
         queueWait?.leave()
         let q = QueueWait(queue: id, name: name.isEmpty ? "Player" : name, link: link)
         q.onSound = { kind in CtSound.turn(kind) }
-        q.onCalled = { [weak self] invite, ticket in self?.queueCalled(invite, ticket) }
+        q.onCalled = { [weak self] invite, ticket in self?.queueCalled(invite, ticket) ?? true }
         queueWait = q
         // A controller is there: the streamer sees "Controller ready"
         queueReady = pads.$connected.sink { [weak q] on in q?.setReady(on) }
@@ -820,17 +820,19 @@ final class AppModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = session != nil
     }
 
-    /// Our turn: into the room with the invite and the ticket, at once (as the desktop's and the page's).
-    private func queueCalled(_ invite: String, _ ticket: String) {
-        guard let q = queueWait, session == nil, consoleSession == nil else { return }
+    /// Our turn: into the room with the invite and the ticket, at once (as the desktop's and the page's). False while a
+    /// session is on: the turn begins once that one is over, for as long as the queue calls us.
+    private func queueCalled(_ invite: String, _ ticket: String) -> Bool {
+        guard let q = queueWait, session == nil, consoleSession == nil else { return false }
         guard Rooms.isInvite(invite) else {
             q.say("The queue sent an invite this app does not know. The streamer's app may be newer than this one.")
-            return
+            return true
         }
         queueFrom = (id: q.queue, link: q.link)
         queueTurn = (invite: invite, ticket: ticket)
         // Join again goes by the room link (which leads to the queue while it is on); Recent sessions keep only that
         join(invite, remembered: q.link.isEmpty ? invite : q.link, ticket: ticket, recentAs: q.link, quiet: joinedQuiet)
+        return true
     }
 
     /// The turn is over: back into the same queue (a new place at its end).

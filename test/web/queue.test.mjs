@@ -277,6 +277,24 @@ test('our turn after a reload: the way back in is kept until the turn is over', 
   assert.equal(open().turn, null);
 });
 
+test('our turn that cannot be taken yet is said again with every answer until it is', async () => {
+  const s = server();
+  const timers = [];
+  const called = [];
+  let free = false;
+  const w = new Q.QueueWait({ queue: '0123456789abcdef', name: 'x', fetcher: s.fetcher, random: (k) => new Uint8Array(k).fill(9),
+    setTimer: (f) => timers.push(f), clearTimer: () => {} }, { onCalled: (i, t) => (called.push(t), free) });
+  await w.start();
+  s.word[w.entry] = { s: 'called', t: 'ticket-1', i: 'https://play.controltogether.com/#AAAA' };
+  await timers.pop()();
+  await timers.pop()();
+  assert.deepEqual(called, ['ticket-1', 'ticket-1']);
+  free = true;
+  await timers.pop()();
+  await timers.pop()();
+  assert.deepEqual(called, ['ticket-1', 'ticket-1', 'ticket-1'], 'taken: not said once more');
+});
+
 // ---- The page itself (web/js/app.js): its functions around the queue, read from the file as they are and run with
 // a stand-in for the rest of the page
 
@@ -378,6 +396,23 @@ test('the page: called while a link is looked up, it joins; a turn that is over 
   p.item.afterTurn = id;
   await p.open('#q=' + id);
   assert.notEqual(p.item.queueWait.entry, entry);
+});
+
+test('the page: called while another room is being joined, it joins once that one did not work', async () => {
+  const s = server();
+  const p = page(s, {});
+  await p.open('#q=0123456789abcdef');
+  p.item.invite = { secret: 'mikas-room' };
+  p.storage.setItem('psrpt.invite', '#mikas-room');
+  p.item.joining = { from: 'invite' };
+  s.word[p.item.queueWait.entry] = { s: 'called', t: 'ticket-1', i: 'the-room' };
+  await p.poll();
+  await p.poll();
+  assert.deepEqual([p.item.joined, p.item.invite.secret], [[], 'mikas-room'], 'the room that is being joined goes on');
+  p.item.joining = null;
+  await p.poll();
+  assert.deepEqual(p.item.joined, [['the-room', 'ticket-1']]);
+  assert.equal(p.storage.getItem('psrpt.invite'), '#q=0123456789abcdef', 'a reload in the turn is back at it');
 });
 
 test('the page: out of the room while our turn goes on, its card has the way back in', async () => {

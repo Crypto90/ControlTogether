@@ -91,6 +91,13 @@ test('Join again in a turn from a viewer queue goes back into it with its ticket
   assert.match(part(ios('App.swift'), 'func again('), /if let t = queueTurn, let q = queueWait, q\.now\.state == "called" \|\| q\.now\.state == "playing" \{[\s\S]*join\(t\.invite, .*ticket: t\.ticket/);
 });
 
+test('a call from the line that comes during another session stays, so that a link to that line leads into the turn', () => {
+  assert.match(part(android('MainActivity.kt'), 'private fun queueCalled('), /: Boolean \{\s*val q = queueWait \?: return false\s*if \(session != null\) return false\s[\s\S]*join\([\s\S]*return true$/);
+  assert.match(android('QueueWait.kt'), /ticket != called && onCalled\(invite, ticket\)\) called = ticket\n/);
+  assert.match(part(ios('App.swift'), 'private func queueCalled('), /-> Bool \{\s*guard let q = queueWait, session == nil, consoleSession == nil else \{ return false \}\s[\s\S]*join\([\s\S]*return true$/);
+  assert.match(ios('ViewerQueue.swift'), /ticket != called \{\s*if onCalled\?\(invite, ticket\) \?\? true \{ called = ticket \}/);
+});
+
 test('Start right away leaves alone who joins by a link or waits in a line', () => {
   const main = android('MainActivity.kt');
   const app = ios('App.swift');

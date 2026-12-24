@@ -41,6 +41,7 @@ export class QueueWait {
    * @param {{queue: string, name: string, kind?: string, url?: string, fetcher?: Function, storage?: Storage,
    *   random?: (n: number) => Uint8Array, setTimer?: Function, clearTimer?: Function}} o
    * @param {{onChange?: Function, onCalled?: Function, onSound?: Function}} on
+   *   onCalled(invite, ticket) returns false where our turn cannot be taken yet
    */
   constructor(o, on = {}) {
     this.queue = o.queue;
@@ -225,10 +226,10 @@ export class QueueWait {
       return;
     }
     if (now === 'called' && typeof you.ticket === 'string' && typeof you.invite === 'string' && you.ticket !== this.called) {
-      this.called = you.ticket;
       this.turn = { invite: you.invite, ticket: you.ticket };
       this.keep();
-      if (this.on.onCalled) this.on.onCalled(you.invite, you.ticket);
+      // Not taken yet (another room is being joined): said again with the next answer
+      if (!this.on.onCalled || this.on.onCalled(you.invite, you.ticket) !== false) this.called = you.ticket;
     }
     const poll = Math.min(15000, Math.max(1000, Number(a.poll) || 3000));
     this.schedule(now === 'next' || now === 'called' ? Math.min(poll, 2000) : poll);

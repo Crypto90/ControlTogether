@@ -121,8 +121,9 @@ final class QueueWait: ObservableObject {
     let link: String
     let name: String
     @Published private(set) var now = Now()
-    /// Our turn: the invite and the one-time ticket to join with.
-    var onCalled: ((String, String) -> Void)?
+    /// Our turn: the invite and the one-time ticket to join with. False where it cannot be taken yet: said again with the
+    /// next answer then.
+    var onCalled: ((String, String) -> Bool)?
     /// A turn's sound (CT_SOUND_TURN_SOON, CT_SOUND_TURN_NOW).
     var onSound: ((Int32) -> Void)?
 
@@ -329,8 +330,7 @@ final class QueueWait: ObservableObject {
         }
         if state == "called", let ticket = you["ticket"] as? String, let invite = you["invite"] as? String,
            !ticket.isEmpty, !invite.isEmpty, ticket != called {
-            called = ticket
-            onCalled?(invite, ticket)
+            if onCalled?(invite, ticket) ?? true { called = ticket }
         }
         let every = min(15, max(1, Double(a["poll"] as? Int ?? 3000) / 1000))
         schedule(state == "next" || state == "called" ? min(every, 2) : every)
