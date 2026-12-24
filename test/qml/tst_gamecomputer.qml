@@ -82,15 +82,20 @@ Item {
             const show = button(page.item, "Show a PIN");
             verify(show && show.enabled);
             verify(!says(page.item, "1234 5678"));
-            show.clicked();
+            show.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Return);
             compare(computer.asked, 1);
             verify(says(page.item, "1234 5678"));
-            verify(!show.enabled);
+            // One is up: the button does nothing more, and keeps the focus for the way on with the keys or a controller
+            verify(show.activeFocus);
+            keyClick(Qt.Key_Return);
+            compare(computer.asked, 1);
             // Used: it says by whom, and there can be another one
             computer.pinText = "Paired with \"MacBook\".";
             computer.pinUp = false;
             verify(says(page.item, "Paired with \"MacBook\"."));
-            verify(show.enabled);
+            keyClick(Qt.Key_Return);
+            compare(computer.asked, 2);
             // No game computer (any more): nothing to pair with
             computer.enabled = false;
             verify(!show.visible);

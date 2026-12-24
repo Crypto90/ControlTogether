@@ -194,8 +194,13 @@ C.SettingsPage {
                 small: true
                 iconName: "key"
                 text: qsTr("Show a PIN")
-                enabled: !!page.thisPc && !page.thisPc.pinUp
-                onClicked: page.thisPc.showPin()
+                enabled: !!page.thisPc
+                // One is up already: greyed out, but with the focus, from which a controller goes on
+                opacity: enabled && !page.thisPc.pinUp ? 1 : 0.45
+                onClicked: {
+                    if (!page.thisPc.pinUp)
+                        page.thisPc.showPin();
+                }
             }
         }
 
