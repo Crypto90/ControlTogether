@@ -48,6 +48,12 @@ std::string InviteValue(const QString &meet_setting);
 /** One POST request, on the calling thread. */
 bool Post(const coplay::HttpRequest &request, coplay::HttpResponse &response, std::string *error);
 
+/**
+ * The app ends: requests under way are given up at once, and none begins any more. An answer, and that nobody waits for
+ * one, reach a thread only while there is a QCoreApplication, which itself waits for the threads as it goes.
+ */
+void GiveUp();
+
 } // namespace CoPlayMeet
 
 #endif // CHIAKI_COPLAYMEET_H

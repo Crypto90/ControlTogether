@@ -14,10 +14,13 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <atomic>
 #include <memory>
 
 // An answer of a meeting point is a few lines. Whatever is longer is something else.
 static const qint64 kMaxAnswerSize = 64 * 1024;
+
+static std::atomic<bool> app_ends{false};
 
 std::string CoPlayMeet::DefaultUrl()
 {
@@ -82,6 +85,11 @@ std::string CoPlayMeet::InviteValue(const QString &meet_setting)
 	return coplay::MeetUrlToInvite(coplay::MeetUrlFromText(meet_setting.toStdString(), standard), standard);
 }
 
+void CoPlayMeet::GiveUp()
+{
+	app_ends = true;
+}
+
 bool CoPlayMeet::Post(const coplay::HttpRequest &request, coplay::HttpResponse &response, std::string *error)
 {
 	auto fail = [error](const QString &why) {
@@ -89,6 +97,9 @@ bool CoPlayMeet::Post(const coplay::HttpRequest &request, coplay::HttpResponse &
 			*error = why.toStdString();
 		return false;
 	};
+	const auto given_up = [&request] { return app_ends.load() || (request.cancel && request.cancel->load()); };
+	if(app_ends)
+		return fail(QStringLiteral("given up"));
 
 	// One per thread: it belongs to the thread that made it, and it keeps the
 	// connection open, so that a host's request every few seconds does not start
@@ -113,11 +124,11 @@ bool CoPlayMeet::Post(const coplay::HttpRequest &request, coplay::HttpResponse &
 	std::unique_ptr<QNetworkReply> reply(network->post(net_request, QByteArray::fromStdString(request.body)));
 	QEventLoop loop;
 	QObject::connect(reply.get(), &QNetworkReply::finished, &loop, &QEventLoop::quit);
-	// The session may end while we wait: look for that often
+	// The session or the app may end while we wait: look for that often
 	QTimer watch;
 	watch.setInterval(40);
-	QObject::connect(&watch, &QTimer::timeout, &loop, [&request, &reply] {
-		if(request.cancel && request.cancel->load())
+	QObject::connect(&watch, &QTimer::timeout, &loop, [&given_up, &reply] {
+		if(given_up())
 			reply->abort();
 	});
 	watch.start();
@@ -128,7 +139,7 @@ bool CoPlayMeet::Post(const coplay::HttpRequest &request, coplay::HttpResponse &
 	const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 	if(!status)
 	{
-		if(request.cancel && request.cancel->load())
+		if(given_up())
 			return fail(QStringLiteral("given up"));
 		return fail(reply->errorString());
 	}

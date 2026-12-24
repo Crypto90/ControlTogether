@@ -1083,6 +1083,11 @@ QmlBackend::~QmlBackend()
     live_controller->Shutdown();
     teardownSession();
     settings->RenewCoPlaySecretAfterStrangers();
+    // Joining, and looking for the sessions joined before, end only while there is an application (CoPlayMeet::GiveUp()).
+    // Any other job goes without one: if it takes longer, the application waits for it as it goes
+    coplayCancelJoin();
+    CoPlayMeet::GiveUp();
+    QThreadPool::globalInstance()->waitForDone(3000);
 #ifdef CHIAKI_HAVE_WEBENGINE
     if(request_interceptor)
         request_interceptor->deleteLater();

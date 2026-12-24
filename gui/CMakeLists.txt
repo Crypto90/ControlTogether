@@ -778,6 +778,11 @@ if(COPLAY_ENABLE_TESTS)
 		include/supporterlinks.h src/supporterlinks.cpp)
 	target_include_directories(roomcode-test PRIVATE include $<TARGET_PROPERTY:chiaki-lib,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_link_libraries(roomcode-test coplay Qt::Core Qt::Network Qt::Concurrent)
+	# Requests to the meeting point end with the app, whoever waits for one (test/coplaymeet.cpp)
+	add_executable(coplaymeet-test "${CMAKE_SOURCE_DIR}/test/coplaymeet.cpp" include/coplaymeet.h src/coplaymeet.cpp
+		include/coplayaddress.h src/coplayaddress.cpp)
+	target_include_directories(coplaymeet-test PRIVATE include)
+	target_link_libraries(coplaymeet-test coplay Qt::Core Qt::Network Qt::Concurrent)
 	# Opening the ports on the router (test/coplayupnp.cpp); with test/upnp/fake_igd.py as the router
 	add_executable(coplayupnp-test "${CMAKE_SOURCE_DIR}/test/coplayupnp.cpp" include/coplayupnp.h src/coplayupnp.cpp)
 	target_include_directories(coplayupnp-test PRIVATE include)
