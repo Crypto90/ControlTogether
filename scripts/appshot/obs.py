@@ -4,7 +4,7 @@
 The OBS overlay (gui/res/overlay/index.html) over the game, as the README shows it: the overlay's
 own page, served from this computer the way the app's overlay server serves it
 (gui/src/overlayserver.cpp), with the session of the app's pictures (Alex hosts for Nova, Leo
-and Mia, qml/org/streetpea/chiaking/Chiaki.qml) handed in for its event stream. Chrome without a
+and Mia, qml/org/streetpea/chiaking/Chiaki.qml) handed in for its feed. Chrome without a
 window takes the page with a see-through background, and the game picture goes under it.
 
     python3 scripts/appshot/obs.py docs/images/screenshots/obs-overlay.jpg
@@ -64,10 +64,10 @@ CHAT = [
     {"key": "m5", "slot": 1, "name": "Nova", "host": False, "text": "@Alex jump on three", "time": 0},
 ]
 
-# The page's event stream (/events), handed in without a connection: an EventSource that sends the
-# config, the session and the chat once (an empty chat first: what came before the page stays out)
-FAKE_EVENTS = """<script>
-window.EventSource = class {
+# The page's feed (gui/res/overlay/feed.js), handed in without a connection: it sends the config, the
+# session and the chat once (an empty chat first: what came before the page stays out)
+FAKE_FEED = """<script>
+class Feed {
   constructor() {
     this.handlers = {};
     setTimeout(() => {
@@ -79,8 +79,10 @@ window.EventSource = class {
   }
   addEventListener(kind, handler) { (this.handlers[kind] = this.handlers[kind] || []).push(handler); }
   send(kind, value) { for (const h of this.handlers[kind] || []) h({ data: JSON.stringify(value) }); }
-  close() {}
-};
+  cam(img, slot) { if (slot !== null) img.src = `/cam/${slot}.jpg`; }
+  voice() {}
+}
+window.psrptFeed = () => new Feed();
 </script>
 """ % (json.dumps(CONFIG), json.dumps(STATE), json.dumps(CHAT))
 
@@ -109,7 +111,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send(b"Not found", "text/plain", 404)
         if path in ("/", "/index.html"):
             html = (OVERLAY / "index.html").read_text(encoding="utf-8")
-            html = html.replace('<script src="/twitch.js">', FAKE_EVENTS + '<script src="/twitch.js">', 1)
+            html = html.replace('<script src="/feed.js"></script>', FAKE_FEED, 1)
             return self.send(html.encode(), "text/html; charset=utf-8")
         if path in ("/overlay.css", "/overlay.js", "/pad.js", "/twitch.css", "/twitch.js"):
             return self.file(OVERLAY / path[1:])

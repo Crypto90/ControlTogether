@@ -1,6 +1,6 @@
 // Stream scenes for OBS: /scene/<id> shows that scene, /scene/current the one chosen in
 // the app's stream menu (nothing while the game is shown). The data comes from the app
-// (LiveScenes) as server-sent events. Names and texts come from other players and from
+// (LiveScenes) over feed.js. Names and texts come from other players and from
 // the streamer: they only ever go in as text, never as HTML.
 'use strict';
 
@@ -338,7 +338,8 @@ function lobbyTileInside(t, p) {
   t.replaceChildren();
   if (p.camUrl) {
     const cam = el('img', 'cam');
-    cam.src = p.camUrl;
+    if (events.cam) events.cam(cam, p.slot);
+    else cam.src = p.camUrl; // the apps for phones put the pictures in
     cam.alt = `Webcam of ${p.name}`;
     t.append(cam);
   } else {
@@ -1025,5 +1026,5 @@ const music = (() => {
 })();
 
 fetch('/scene/data').then((r) => r.text()).then(receive).catch(() => {});
-const events = new EventSource('/events?scene=1');
+const events = window.psrptFeed('scene=1');
 events.addEventListener('scene', (e) => receive(e.data));

@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QSet>
 #include <QVariantMap>
+#include <utility>
 
 class StreamSession : public QObject
 {
@@ -18,17 +19,22 @@ class StreamSession : public QObject
 		bool CoPlayLeftOut(int slot) const { return left_out.contains(slot); }
 		QByteArray CoPlayCamJpeg(int slot, quint64 *serial = nullptr)
 		{
+			if(CoPlayLeftOut(slot))
+				return QByteArray();
 			if(serial)
-				*serial = 1;
+				*serial = cam_serial;
 			return cams.value(slot);
 		}
 		QByteArray CoPlayAvatarData(const QString &) { return QByteArray(); }
-		void CoPlaySetOverlayAudio(bool, bool) {}
-		QByteArray CoPlayReadOverlayAudio() { return QByteArray(); }
+		void CoPlaySetOverlayAudio(bool on, bool) { tap = on; }
+		QByteArray CoPlayReadOverlayAudio() { return std::exchange(sound, QByteArray()); }
 
 		QJsonObject state;
 		QSet<int> left_out;
 		QHash<int, QByteArray> cams;
+		quint64 cam_serial = 1;
+		QByteArray sound;
+		bool tap = false;
 	signals:
 		void coplayEmote(const QVariantMap &emote);
 };
