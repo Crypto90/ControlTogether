@@ -743,6 +743,10 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 		state[QStringLiteral("playing")] = line.value(QStringLiteral("playing")).toVariant();
 		state[QStringLiteral("next")] = line.value(QStringLiteral("next")).toVariant();
 		emit Changed();
+		// Over: the card says why, and nothing more is asked. A place still asked for would be a new one to the
+		// streamer's app once that has forgotten this turn (ViewerQueue::Trim), and called again
+		if(now == QLatin1String("missed") || now == QLatin1String("done") || now == QLatin1String("removed"))
+			return;
 		const QString ticket = you.value(QStringLiteral("ticket")).toString();
 		const QString invite = you.value(QStringLiteral("invite")).toString();
 		if(now == QLatin1String("called") && !ticket.isEmpty() && !invite.isEmpty() && ticket != called_ticket)

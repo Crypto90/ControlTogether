@@ -140,9 +140,12 @@ int main(int argc, char *argv[])
 		CHECK(called.size() == before + 2 && called.last() == QLatin1String("room t1"));
 		CHECK(server.Count(QStringLiteral("join")) == 1 && server.Count(QStringLiteral("leave")) == 0);
 
-		// The turn is over: the link gets in line anew
+		// The turn is over: nothing more is asked, and the link gets in line anew
 		server.you = "\"done\"";
 		CHECK(Until([&] { return state() == QLatin1String("done"); }));
+		polls = server.Count(QStringLiteral("poll"));
+		CHECK(!Until([&] { return server.Count(QStringLiteral("poll")) > polls; }, 2500));
+		CHECK(guest.Waiting() && state() == QLatin1String("done"));
 		server.you = "\"wait\"";
 		guest.Join(line, QStringLiteral("Tobi"), true);
 		CHECK(Until([&] { return server.Count(QStringLiteral("join")) == 2 && state() == QLatin1String("wait"); }));
