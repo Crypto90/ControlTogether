@@ -508,6 +508,7 @@ class Relay
 			size_t video_bytes = 0;
 			std::map<uint64_t, Asked> asked; // frame << 16 | fragment
 			uint64_t asked_cleaned_ms = 0;
+			ResendBudgets budgets_left; // of guests that left
 			// Browsers whose notes came through this session's host
 			std::deque<uint64_t> web_seen;
 			std::string answers_text;

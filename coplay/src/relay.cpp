@@ -873,6 +873,8 @@ void Relay::RemovePeer(uint32_t id)
 	if(it == peers.end())
 		return;
 	Peer &p = *it->second;
+	if(p.welcomed && !p.closing_ms)
+		p.session->budgets_left.Keep(p.network, std::move(p.resend), NowMs());
 	if(p.web_peer)
 	{
 		web_closing.emplace_back(p.web_peer, NowMs() + kCloseDelayMs);
@@ -1337,6 +1339,7 @@ void Relay::HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uin
 				}
 				p.welcomed = true;
 				p.last_rx_ms = now_ms;
+				p.resend = s.budgets_left.Take(p.network, now_ms);
 			}
 			SendRaw(p, p.welcome_packet.data(), p.welcome_packet.size());
 			break;
@@ -1349,7 +1352,11 @@ void Relay::HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uin
 			// Out of everything sent to all at once from now on; what was sent to it alone still goes
 			p->slot = 0;
 			if(!p->closing_ms)
+			{
+				if(p->welcomed)
+					s.budgets_left.Keep(p->network, std::move(p->resend), now_ms);
 				p->closing_ms = now_ms + kCloseDelayMs;
+			}
 			break;
 		}
 		case TrunkMessage::WebOffer: {

@@ -928,13 +928,11 @@ class Host
 			bool picture_dirty = false;
 			/** Its picture started over and Auto has heard of it; again only after a key frame reached it. */
 			bool restart_counted = true;
-			/** What it may be sent again of its picture (Nack). */
+			/** Where it came from (Address::Network()), and what it may be sent again of its picture (Nack). */
+			std::string network;
 			ResendBudget resend;
 			/** The log has said that it keeps asking for more than that. */
 			bool keeps_asking_logged = false;
-			/** Pieces of pictures and looks it asked for (BlobRequest) in the current second. */
-			uint32_t blob_chunks = 0;
-			uint64_t blob_chunks_second = 0;
 			/** The share of the picture it loses on the way, per thousand, as its app measures it (Ping); 0xffff: never said. */
 			uint16_t loss_permille = 0xffff;
 			/** Its app recovers lost pieces from parity packets (kAbilityVideoParity). */
@@ -1237,6 +1235,7 @@ class Host
 		Key hello_key;
 		Key welcome_key;
 		std::map<uint32_t, std::unique_ptr<Guest>> guests; // by conn_id
+		ResendBudgets budgets_left; // of guests that left
 		std::deque<HandshakeNonce> seen_nonces;
 		InputMixer mixer;
 		PadState last_reported_mix;

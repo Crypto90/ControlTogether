@@ -136,16 +136,22 @@ static const size_t kMaxAnswered = 16384;
 /** A guest whose requests go beyond its budget for this long, without a pause this long, keeps asking for too much. */
 static const uint64_t kKeepsAskingMs = 5000;
 static const uint64_t kKeepsAskingPauseMs = 2000;
+/** Pieces of pictures and looks a guest gets a second at most; the apps and the page ask for 240. */
+static const uint32_t kMaxBlobChunksPerSecond = 400;
+/** How long the budget of a guest that left is kept, and how many of them. */
+static const uint64_t kBudgetKeptMs = 60000;
+static const size_t kMaxBudgetsKept = 64;
 
 size_t ResendBudget::Limit() const
 {
-	return 2 * (key_bytes + kMaxRetransmitFragmentsPerNack * kVideoFragmentSize);
+	return std::min(3 * sent, 2 * (key_bytes + kMaxRetransmitFragmentsPerNack * kVideoFragmentSize));
 }
 
 void ResendBudget::OnSent(size_t bytes, bool key, size_t frame_bytes)
 {
 	if(key)
 		key_bytes = std::min(frame_bytes, kMaxVideoFrameSize);
+	sent = std::min(sent + bytes, 2 * kMaxVideoFrameSize);
 	used -= std::min(used, bytes / 2);
 }
 
@@ -196,6 +202,41 @@ bool ResendBudget::KeepsAsking(uint64_t now_ms)
 		return false;
 	told = true;
 	return true;
+}
+
+bool ResendBudget::TakeBlobChunk(uint64_t now_ms)
+{
+	if(now_ms / 1000 != blob_chunks_second)
+	{
+		blob_chunks_second = now_ms / 1000;
+		blob_chunks = 0;
+	}
+	return ++blob_chunks <= kMaxBlobChunksPerSecond;
+}
+
+void ResendBudgets::Keep(const std::string &network, ResendBudget budget, uint64_t now_ms)
+{
+	budget.answered.clear();
+	left.push_back({ network, std::move(budget), now_ms });
+	if(left.size() > kMaxBudgetsKept)
+		left.pop_front();
+}
+
+ResendBudget ResendBudgets::Take(const std::string &network, uint64_t now_ms)
+{
+	while(!left.empty() && ElapsedMs(now_ms, left.front().at_ms) > kBudgetKeptMs)
+		left.pop_front();
+	auto most = left.end();
+	for(auto it = left.begin(); it != left.end(); ++it)
+	{
+		if(it->network == network && (most == left.end() || it->budget.used > most->budget.used))
+			most = it;
+	}
+	if(most == left.end())
+		return ResendBudget();
+	const ResendBudget budget = most->budget;
+	left.erase(most);
+	return budget;
 }
 
 bool BuildVideoFragment(const FrameCache::Entry &entry, uint32_t frag_index, bool retransmit, std::vector<uint8_t> &payload)

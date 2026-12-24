@@ -54,8 +54,6 @@ static const size_t kChatLogSize = 100;
 /** Link preview pictures kept for the guests to fetch. */
 static const size_t kMaxChatImages = 24;
 static const size_t kChatUpSeenSize = 64;
-/** Pieces of pictures and looks a guest gets a second at most; the apps and the page ask for 240. */
-static const uint32_t kMaxBlobChunksPerSecond = 400;
 /** Packets for a guest in a browser that have been waiting this long mean its connection cannot keep up. */
 static const uint32_t kWebBacklogMs = 250;
 /** A browser whose picture had to start over this often within this long cannot carry the stream as it is. */
@@ -611,6 +609,7 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 		web_closing.emplace_back(g.web_peer, NowMs() + kWebCloseDelayMs);
 	if(g.relay_peer)
 		RelayClose(g.relay_peer);
+	budgets_left.Keep(g.network, std::move(g.resend), NowMs());
 	guests.erase(it);
 	if(was_confirmed)
 	{
@@ -819,6 +818,8 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = hello.player_id && key_mouse_players.count(hello.player_id);
 	g->auto_picture = AutoPicture(config.auto_picture);
+	g->network = from.Network();
+	g->resend = budgets_left.Take(g->network, now_ms);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())
 		admitted_players.insert(hello.player_id);
@@ -1396,12 +1397,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			uint16_t index;
 			if(!ReadBlobRequest(r, hash, index))
 				break;
-			if(now_ms / 1000 != g.blob_chunks_second)
-			{
-				g.blob_chunks_second = now_ms / 1000;
-				g.blob_chunks = 0;
-			}
-			if(++g.blob_chunks > kMaxBlobChunksPerSecond)
+			if(!g.resend.TakeBlobChunk(now_ms))
 				break;
 			BlobData data = blobs.Get(hash);
 			if(!data)
@@ -4659,6 +4655,8 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = hello.player_id && key_mouse_players.count(hello.player_id);
 	g->auto_picture = AutoPicture(config.auto_picture);
+	g->network = NetworkOf(gate.address);
+	g->resend = budgets_left.Take(g->network, now_ms);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())
 		admitted_players.insert(hello.player_id);

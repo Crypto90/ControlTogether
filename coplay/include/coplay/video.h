@@ -8,6 +8,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "protocol.h"
@@ -66,8 +67,9 @@ constexpr size_t kMaxRetransmitFragmentsPerNack = 256;
  * it was sent the first time, and on top of that a whole key frame and one full Nack at once, each
  * twice. A line that loses a fifth of everything gets all of it back within that, also from far away,
  * where much is asked for in bursts; one that loses more than can be made good this way gets a new key
- * frame instead. Each fragment goes out for three requests at most: a guest gives up on a frame after
- * about as many rounds.
+ * frame instead. Never more than three times what it was sent at all, though: a guest that has just come
+ * has what its first key frame needs. Each fragment goes out for three requests at most: a guest gives
+ * up on a frame after about as many rounds.
  */
 class ResendBudget
 {
@@ -88,12 +90,20 @@ class ResendBudget
 		bool TakeRefused();
 		/** True once: when the guest has kept asking for more than its budget for several seconds. */
 		bool KeepsAsking(uint64_t now_ms);
+		/**
+		 * The guest asks for a piece of a player's picture or look (BlobRequest): false once it had as many
+		 * this second as it gets.
+		 */
+		bool TakeBlobChunk(uint64_t now_ms);
 
 	private:
+		friend class ResendBudgets;
 		size_t Limit() const;
 
 		size_t used = 0;
 		size_t key_bytes = 0;
+		/** What it was sent the first time, as far as Limit() goes by it. */
+		size_t sent = 0;
 		bool refused = false;
 		uint64_t over_since_ms = 0;
 		uint64_t over_last_ms = 0;
@@ -101,6 +111,31 @@ class ResendBudget
 		/** Requests answered for a fragment lately, and when last (key: frame_seq << 16 | fragment); kMaxAnswered at most. */
 		std::map<uint64_t, std::pair<uint8_t, uint64_t>> answered;
 		uint64_t forgotten_ms = 0;
+		/** Pieces of pictures and looks it asked for in the current second. */
+		uint32_t blob_chunks = 0;
+		uint64_t blob_chunks_second = 0;
+};
+
+/**
+ * The budgets of guests that left lately, by the network they came from (Address::Network()): who comes
+ * from there next goes on with one of them. So joining again, under whatever name, is no new budget;
+ * several who are in at once from one network have one each.
+ */
+class ResendBudgets
+{
+	public:
+		void Keep(const std::string &network, ResendBudget budget, uint64_t now_ms);
+		/** For a guest that comes from this network: of those kept the one with the most used, else a new one. */
+		ResendBudget Take(const std::string &network, uint64_t now_ms);
+
+	private:
+		struct Left
+		{
+			std::string network;
+			ResendBudget budget;
+			uint64_t at_ms = 0;
+		};
+		std::deque<Left> left; // the latest last
 };
 
 /**

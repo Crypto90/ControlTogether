@@ -14397,9 +14397,20 @@ TEST(resend_budget)
 			copies += b.Answer(1, i, piece, true, 100);
 		CHECK(copies == 1400 && !b.TakeRefused());
 	}
+	// Who has just come has three times what it was sent, nothing before that
+	{
+		ResendBudget b;
+		CHECK(b.Answer(1, 0, piece, false, 100) == 0 && b.TakeRefused());
+		b.OnSent(10 * piece, true, 10 * piece);
+		uint32_t copies = 0;
+		for(uint32_t seq = 1; seq < 100; seq++)
+			copies += b.Answer(seq, 0, piece, false, 100);
+		CHECK(copies == 30 && b.TakeRefused());
+	}
 	// Used up, it grows with half of what is sent and with nothing else
 	{
 		ResendBudget b;
+		b.OnSent(nack, false, nack);
 		b.OnSent(10 * piece, true, 10 * piece);
 		size_t used = 0;
 		for(uint32_t seq = 1; seq < 1000; seq++)
@@ -14447,6 +14458,55 @@ TEST(resend_budget)
 		CHECK(b.Answer(1, 0, 0, false, 2000) > 0); // one of those still
 		CHECK(b.Answer(200000, 0, 0, false, 10000) > 0); // and new ones once they are forgotten
 	}
+	// Pieces of pictures and looks: so many a second
+	{
+		ResendBudget b;
+		int pieces = 0;
+		for(int i = 0; i < 1000; i++)
+			pieces += b.TakeBlobChunk(5000 + static_cast<uint64_t>(i) / 2);
+		CHECK(pieces == 400);
+		CHECK(b.TakeBlobChunk(6000));
+	}
+}
+
+TEST(resend_budget_of_a_guest_that_left)
+{
+	// Whoever comes from there next goes on with it; from elsewhere, or a minute later, it is a new one
+	const size_t piece = kVideoFragmentSize;
+	const uint32_t all = 2 * (100 + static_cast<uint32_t>(kMaxRetransmitFragmentsPerNack));
+	auto used = [&](uint32_t pieces) {
+		ResendBudget b;
+		b.OnSent(1000 * piece, false, 1000 * piece);
+		b.OnSent(100 * piece, true, 100 * piece);
+		for(uint32_t seq = 1; seq <= pieces; seq++)
+			CHECK(b.Answer(seq, 0, piece, false, 100) == 1);
+		return b;
+	};
+	// How much is left of one, after another key frame
+	auto left = [&](ResendBudget b) {
+		b.OnSent(100 * piece, true, 100 * piece);
+		uint32_t pieces = 0;
+		for(uint32_t seq = 1000; seq < 5000; seq++)
+			pieces += b.Answer(seq, 0, piece, false, 200);
+		return pieces;
+	};
+	const uint32_t whole = left(ResendBudget());
+	ResendBudgets kept;
+	kept.Keep("192.0.2.1", used(all), 1000);
+	kept.Keep("192.0.2.1", used(20), 1000);
+	CHECK(left(kept.Take("192.0.2.2", 1000)) == whole);
+	CHECK(left(kept.Take("192.0.2.1", 2000)) == 50); // the one used up, with half of what came since
+	CHECK(left(kept.Take("192.0.2.1", 2000)) > whole); // the other one was sent more, and lost little
+	CHECK(left(kept.Take("192.0.2.1", 2000)) == whole);
+	kept.Keep("192.0.2.1", used(all), 3000);
+	CHECK(left(kept.Take("192.0.2.1", 64000)) == whole);
+	// And no more than a few are kept
+	for(int i = 0; i < 1000; i++)
+		kept.Keep("2001:db8:" + std::to_string(i) + "::", used(all), 70000);
+	int found = 0;
+	for(int i = 0; i < 1000; i++)
+		found += left(kept.Take("2001:db8:" + std::to_string(i) + "::", 70000)) == 50;
+	CHECK(found == 64);
 }
 
 TEST(net_a_guest_gets_no_more_again_than_its_budget)
@@ -14547,11 +14607,90 @@ TEST(net_a_guest_gets_no_more_again_than_its_budget)
 	}
 }
 
+TEST(net_joining_again_is_no_new_resend_budget)
+{
+	// Who joins again goes on with the budget they had, as the same player or as another one: what goes out
+	// again is no more than for a guest that stays
+	for(const bool relayed : { false, true })
+	{
+		std::unique_ptr<TestRelay> r = relayed ? std::make_unique<TestRelay>() : nullptr;
+		std::unique_ptr<TestHost> h = relayed ? HostWithRelay(*r) : std::make_unique<TestHost>();
+		const Invite invite = relayed ? r->InviteFor(*h) : h->MakeInvite();
+		std::atomic<bool> stop{false};
+		std::thread video([&] {
+			std::mt19937 rng(5);
+			auto config = H264Config();
+			h->host->PushVideo(config.data(), config.size(), 0, false);
+			int handled = h->keyframe_requests;
+			while(!stop)
+			{
+				const bool key = h->keyframe_requests > handled;
+				handled = h->keyframe_requests;
+				auto frame = key ? H264Key(200000, rng()) : H264Delta(4000, rng());
+				h->host->PushVideo(frame.data(), frame.size(), 0, false);
+				SleepMs(16);
+			}
+		});
+		PictureCount c;
+		int joins = 0;
+		const uint64_t start = NowMs();
+		while(NowMs() - start < 5000)
+		{
+			RawGuest g;
+			g.want = kWantVideo;
+			g.hello.player_id = 0x7100 + static_cast<uint64_t>(joins / 2);
+			if(!g.Join(invite))
+				continue;
+			joins++;
+			c.newest = 0;
+			uint32_t key_seq = 0, count = 0;
+			uint64_t asked_ms = 0;
+			const uint64_t until = NowMs() + 600;
+			for(int asks = 0; asks < 4 && NowMs() < until;)
+			{
+				std::vector<uint8_t> payload;
+				if(g.Receive(PacketType::Video, payload, 5))
+				{
+					c.Add(payload.data(), payload.size());
+					ByteReader pr(payload.data(), payload.size());
+					VideoFragmentHeader v;
+					if(!key_seq && ReadVideoFragmentHeader(pr, v) && (v.flags & kVideoKey))
+					{
+						key_seq = v.frame_seq;
+						count = v.frag_count;
+					}
+				}
+				if(!key_seq || NowMs() - asked_ms < 10)
+					continue;
+				asked_ms = NowMs();
+				asks++;
+				NackEntry whole;
+				whole.frame_seq = key_seq;
+				for(uint32_t i = 0; i < count; i++)
+					whole.fragments.push_back(static_cast<uint16_t>(i));
+				std::vector<uint8_t> nack;
+				ByteWriter w(nack);
+				WriteNack(w, { whole }, 0, kMaxPayload);
+				g.Send(PacketType::Nack, nack);
+			}
+			if(joins % 2 == 0)
+				g.Send(PacketType::Bye, { static_cast<uint8_t>(ByeReason::Quit) });
+		}
+		stop = true;
+		video.join();
+		std::printf("    %s: joined %d times, %zu KB sent, %zu KB again\n", relayed ? "through the relay" : "straight to the host",
+			joins, c.first / 1000, c.again / 1000);
+		CHECK(joins >= 4 && c.first > 0 && c.again > 0);
+		CHECK(c.again <= c.Budget());
+	}
+}
+
 TEST(net_a_guest_gets_a_picture_no_faster_than_the_apps_ask_for_it)
 {
 	const std::vector<uint8_t> avatar = AsJpeg(FakeImage(40000, 9), 256, 256);
 	TestHost h(4, avatar);
 	RawGuest g;
+	g.hello.player_id = 0x7000;
 	CHECK(g.Join(h.MakeInvite()));
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
 	std::vector<uint8_t> ask;
@@ -14571,6 +14710,22 @@ TEST(net_a_guest_gets_a_picture_no_faster_than_the_apps_ask_for_it)
 	}
 	while(g.Receive(PacketType::BlobChunk, payload, 100))
 		chunks++;
+	// Joining again makes it no more
+	for(int join = 0; join < 10; join++)
+	{
+		RawGuest again;
+		again.hello.player_id = g.hello.player_id;
+		CHECK(again.Join(h.MakeInvite()));
+		for(int i = 0; i < 400; i++)
+		{
+			again.Send(PacketType::BlobRequest, ask);
+			if(i % 50 == 49)
+			{
+				while(again.Receive(PacketType::BlobChunk, payload, 3))
+					chunks++;
+			}
+		}
+	}
 	const int seconds = static_cast<int>((NowMs() - start) / 1000) + 2;
 	CHECK(chunks >= 400 && chunks <= 400 * seconds);
 	// And a guest as ever has it soon
