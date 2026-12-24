@@ -587,6 +587,9 @@ private:
     void updateStreamShortcut();
     QString getExecutable();
     void teardownSession();
+    void dropUnannouncedSession();
+    /** The last sessionChanged told of a session. */
+    bool session_announced = false;
     void finishSession();
     // Getting a lost console session back, see qmlbackend.cpp
     bool scheduleConsoleReconnect();

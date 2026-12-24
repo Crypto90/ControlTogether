@@ -756,6 +756,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
             connect(s, &StreamSession::CoPlayChanged, this, &QmlBackend::updateFriendsActivity, Qt::UniqueConnection);
         updateFriendsActivity();
     });
+    connect(this, &QmlBackend::sessionChanged, this, [this](StreamSession *s) { session_announced = s != nullptr; });
     // The tray: the friends status as a dot, the friends who host, notifications, and the app
     // kept there when the window closes (Settings, General)
     {
@@ -1543,17 +1544,17 @@ void QmlBackend::checkPsnConnection(const ChiakiErrorCode &err)
             break;
         case CHIAKI_ERR_HOST_DOWN:
             setConnectState(PsnConnectState::ConnectFailedStart);
-            teardownSession();
+            dropUnannouncedSession();
             setDiscoveryEnabled(true);
             break;
         case CHIAKI_ERR_HOST_UNREACH:
             setConnectState(PsnConnectState::ConnectFailedConsoleUnreachable);
-            teardownSession();
+            dropUnannouncedSession();
             setDiscoveryEnabled(true);
             break;
         default:
             setConnectState(PsnConnectState::ConnectFailed);
-            teardownSession();
+            dropUnannouncedSession();
             setDiscoveryEnabled(true);
             break;
     }
@@ -1856,6 +1857,20 @@ void QmlBackend::finishSession()
     emit sessionEnded();
 }
 
+/**
+ * A session that waited for its console, or for the way to it, goes before it was announced (sessionChanged). Where it
+ * was to go on with a room (a sleeping console woken, another source), everybody still knows the one before it: over.
+ */
+void QmlBackend::dropUnannouncedSession()
+{
+    asleep_console.reset();
+    teardownSession();
+    if (!session_announced)
+        return;
+    emit sessionChanged(nullptr);
+    sleep_inhibit->release();
+}
+
 void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 {
     pending_recovered_frame.storeRelaxed(0);
@@ -2039,6 +2054,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         session_info.coplay_locked = false;
     } catch (const Exception &e) {
         emit error(tr("Couldn’t start the stream"), QString::fromLocal8Bit(e.what()));
+        if (switching)
+            dropUnannouncedSession();
         return;
     }
 
@@ -3226,7 +3243,7 @@ void QmlBackend::stopAutoConnect()
         if(wakeup_start)
         {
             wakeup_start = false;
-            teardownSession();
+            dropUnannouncedSession();
         }
     }
     emit autoConnectChanged();
