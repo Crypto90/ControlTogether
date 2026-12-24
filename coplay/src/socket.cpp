@@ -377,6 +377,28 @@ std::string GuessGlobalIPv6Address()
 	return result;
 }
 
+bool InOwnIPv6Network(const Address &address)
+{
+	uint8_t bytes[16];
+	if(address.Bytes(bytes) != 16 || !IsGlobalIPv6(bytes))
+		return false;
+	EnsureSocketsInitialized();
+	// The same question as in GuessGlobalIPv6Address(), asked for that address
+	auto s = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+	if(s == kInvalidHandle)
+		return false;
+	bool same = false;
+	if(connect(s, reinterpret_cast<const sockaddr *>(&address.storage), address.length) == 0)
+	{
+		sockaddr_in6 local;
+		socklen_t len = sizeof(local);
+		same = getsockname(s, reinterpret_cast<sockaddr *>(&local), &len) == 0
+			&& std::memcmp(local.sin6_addr.s6_addr, bytes, 8) == 0;
+	}
+	CloseHandle_(s);
+	return same;
+}
+
 /** Datagrams on their way through a simulated long path, sent by a thread of its own when due. */
 struct UdpSocket::DelayLine
 {

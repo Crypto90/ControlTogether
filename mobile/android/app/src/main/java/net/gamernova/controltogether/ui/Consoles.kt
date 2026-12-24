@@ -611,11 +611,13 @@ fun PairScreen(computer: FoundGameComputer, appId: String, appName: String, onDo
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val there = computer.name.ifBlank { "the game computer" }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        shown = withContext(Dispatchers.IO) { Native.gcAskPin(computer.address, appId, appName) }
+    val ask: suspend () -> Unit = {
+        val why = withContext(Dispatchers.IO) { Native.gcAskPin(computer.address, appId, appName) }
+        shown = why.isEmpty()
         asked = true
-        if (!shown) error = "It shows no PIN. On the computer: controltogether-host pair, or the notification of its service."
+        if (!shown) error = why
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) { ask() }
     val pair: () -> Unit = {
         if (!busy && pin.length == 8) {
             busy = true
@@ -638,8 +640,8 @@ fun PairScreen(computer: FoundGameComputer, appId: String, appName: String, onDo
             title = "Type the PIN it shows",
             text = if (!asked) "Asking $there to show a PIN…"
                 else if (shown) "$there shows an 8-digit PIN on its screen now. Type it here to pair this app with it, once."
-                else "$there has a PIN ready. Type it here to pair this app with it, once.",
-            footnote = "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run controltogether-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.",
+                else "Type the 8-digit PIN of $there here to pair this app with it, once.",
+            footnote = "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (closed, or a computer without a desktop)? On that computer, press Show a PIN in its app under Settings › Game computer, or run controltogether-host pair in a terminal or over SSH. The PIN works for 5 minutes.",
         ) {
             FormLabel("PIN")
             CtTextField(
@@ -654,7 +656,7 @@ fun PairScreen(computer: FoundGameComputer, appId: String, appName: String, onDo
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CtButton("Show a new PIN", primary = false, icon = "refresh", onClick = {
                     error = ""
-                    scope.launch { shown = withContext(Dispatchers.IO) { Native.gcAskPin(computer.address, appId, appName) } }
+                    scope.launch { ask() }
                 }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
                 if (busy) {
                     Spacer(Modifier.size(14.dp))

@@ -1812,8 +1812,8 @@ struct PairView: View {
             FormCard(title: "Type the PIN it shows",
                      text: !asked ? "Asking \(there) to show a PIN…"
                         : shown ? "\(there) shows an 8-digit PIN on its screen now. Type it here to pair this app with it, once."
-                        : "\(there) has a PIN ready. Type it here to pair this app with it, once.",
-                     footnote: "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run controltogether-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.") {
+                        : "Type the 8-digit PIN of \(there) here to pair this app with it, once.",
+                     footnote: "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (closed, or a computer without a desktop)? On that computer, press Show a PIN in its app under Settings › Game computer, or run controltogether-host pair in a terminal or over SSH. The PIN works for 5 minutes.") {
                 FormLabel("PIN")
                 FormField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true) { if ready { pair() } }
                     .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(8)); if d != v { pin = d } }
@@ -1833,11 +1833,13 @@ struct PairView: View {
         let id = model.gcStore.appId
         let name = model.appName
         DispatchQueue.global().async {
-            let shown = ct_gc_ask_pin(c.address, id, name) != 0
+            var why = [CChar](repeating: 0, count: 512)
+            let shown = ct_gc_ask_pin(c.address, id, name, &why, why.count) != 0
+            let reason = String(cString: why)
             DispatchQueue.main.async {
                 asked = true
                 self.shown = shown
-                if !shown { error = "It shows no PIN. On the computer: controltogether-host pair, or the notification of its service." }
+                if !shown { error = reason }
             }
         }
     }
@@ -1851,7 +1853,7 @@ struct PairView: View {
         let digits = pin.filter(\.isNumber)
         DispatchQueue.global().async {
             var out = [CChar](repeating: 0, count: 1024)
-            var why = [CChar](repeating: 0, count: 256)
+            var why = [CChar](repeating: 0, count: 512)
             let ok = ct_gc_pair(c.address, id, name, c.id, digits, &out, out.count, &why, why.count) != 0
             let answer = String(cString: out)
             let reason = String(cString: why)

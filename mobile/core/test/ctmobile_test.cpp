@@ -2008,7 +2008,7 @@ static void RoomControls()
 			shown = true;
 			left = 300;
 		};
-		gcfg.take_pin_try = [&](std::string &out, bool &) {
+		gcfg.take_pin_try = [&](const Address &, std::string &out, bool &) {
 			std::lock_guard<std::mutex> lock(gm);
 			if(gpin.empty())
 				return false;
@@ -2048,7 +2048,7 @@ static void RoomControls()
 		const std::string where = "127.0.0.1:" + std::to_string(server.Port());
 		char app_id[64] = "", pairing[512] = "";
 		ct_gc_new_app_id(app_id, sizeof(app_id));
-		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone") == 1);
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 1);
 		std::string shown;
 		{
 			std::lock_guard<std::mutex> lock(gm);
@@ -2540,7 +2540,7 @@ static void HostTurnsEachChat()
 		shown = true;
 		left_s = 300;
 	};
-	gcfg.take_pin_try = [&](std::string &o, bool &) {
+	gcfg.take_pin_try = [&](const Address &, std::string &o, bool &) {
 		std::lock_guard<std::mutex> lock(gm);
 		if(gpin.empty())
 			return false;
@@ -2584,7 +2584,7 @@ static void HostTurnsEachChat()
 	const std::string where = "127.0.0.1:" + std::to_string(server.Port());
 	char app_id[64] = "";
 	ct_gc_new_app_id(app_id, sizeof(app_id));
-	CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone") == 1);
+	CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 1);
 	std::string shown;
 	{
 		std::lock_guard<std::mutex> lock(gm);
@@ -4462,15 +4462,22 @@ int main(int argc, char **argv)
 			out = it->second;
 			return true;
 		};
+		// How long the next PIN waits after too many wrong ones, and whether it shows on its screen
+		std::atomic<uint32_t> pin_waits{0};
+		std::atomic<bool> pin_shows{true};
+		gcfg.pin_wait = [&]() { return pin_waits.load(); };
 		gcfg.open_pin = [&](const std::string &, bool &shown, uint32_t &left) {
 			std::lock_guard<std::mutex> lock(gm);
+			if(pin_waits > 0)
+				return;
 			gpin = RandomGameComputerPin();
-			shown = true;
+			shown = pin_shows;
 			left = 300;
 		};
-		gcfg.take_pin_try = [&](std::string &out, bool &) {
+		gcfg.take_pin_try = [&](const Address &, std::string &out, bool &no_tries) {
 			std::lock_guard<std::mutex> lock(gm);
-			if(gpin.empty())
+			no_tries = pin_waits > 0;
+			if(gpin.empty() || no_tries)
 				return false;
 			out = gpin;
 			return true;
@@ -4575,16 +4582,33 @@ int main(int argc, char **argv)
 				host_id = l.substr(at + 6, 32);
 		}
 		CHECK(host_id == GameComputerIdToString(gcfg.info.id));
-		char app_id[64] = "";
+		char app_id[64] = "", pairing[512] = "", why[512] = "";
 		ct_gc_new_app_id(app_id, sizeof(app_id));
 		CHECK(std::strlen(app_id) == 32);
-		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone") == 1);
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 1);
 		std::string shown;
 		{
 			std::lock_guard<std::mutex> lock(gm);
 			shown = gpin;
 		}
-		char pairing[512] = "", why[256] = "";
+		CHECK(std::string(why).empty());
+		// Too many wrong PINs there: how long the next one waits, asked for one and with one typed; and one
+		// that only its own programs show
+		pin_waits = 3000;
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 0);
+		CHECK(std::string(why).find("It shows a new PIN in 50 minutes.") != std::string::npos);
+		CHECK(std::string(why).find("or controltogether-host pair.") != std::string::npos);
+		why[0] = '\0';
+		CHECK(ct_gc_pair(where.c_str(), app_id, "Phone", host_id.c_str(), shown.c_str(), pairing, sizeof(pairing), why, sizeof(why)) == 0);
+		CHECK(std::string(why).find("It shows a new PIN in 50 minutes.") != std::string::npos);
+		pin_waits = 0;
+		pin_shows = false;
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 0);
+		CHECK(std::string(why).find("It shows no PIN on its screen.") == 0);
+		{
+			std::lock_guard<std::mutex> lock(gm);
+			shown = gpin;
+		}
 		CHECK(ct_gc_pair(where.c_str(), app_id, "Phone", host_id.c_str(), "00000000", pairing, sizeof(pairing), why, sizeof(why)) == 0);
 		{
 			std::lock_guard<std::mutex> lock(gm);

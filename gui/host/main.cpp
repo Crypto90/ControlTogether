@@ -53,7 +53,8 @@ const char kUsage[] =
 	"  controltogether-host install --print   only show what install would write, and where\n"
 	"  controltogether-host uninstall         stop it and take it out again\n"
 	"  controltogether-host stop              stop the running one (it starts again with the next login)\n"
-	"  controltogether-host pair              show the PIN for pairing an app (and wait until it is used)\n"
+	"  controltogether-host pair              show the PIN for pairing an app (and wait until it is used);\n"
+	"                                         at once, also after too many tries that went wrong\n"
 	"  controltogether-host apps              the paired apps\n"
 	"  controltogether-host apps remove WHICH remove one (its number in the list, or its name)\n"
 	"  controltogether-host status            whether it runs, and how it is set\n"
@@ -62,6 +63,7 @@ const char kUsage[] =
 	"  controltogether-host set kind KIND     its picture: steamdeck, steammachine, tower, minipc, laptop, macmini, macbook\n"
 	"  controltogether-host set port PORT     the UDP port (9413)\n"
 	"  controltogether-host set updates on|off  whether its own download updates itself (on)\n"
+	"  controltogether-host set pairing local|anywhere  from where apps may pair: this network (local), or any\n"
 	"  controltogether-host update            look for a newer version now and put it in place\n"
 	"  controltogether-host targets           the windows and screens it can share\n"
 	"  controltogether-host controllers       set up what the players' controllers need (asks for permission)\n"
@@ -130,12 +132,19 @@ int Stop(HostStore &store)
 
 int Pair(HostStore &store)
 {
-	bool opened = false;
-	const HostStore::Pin pin = store.OpenPin(HostStore::kPinSeconds, &opened);
+	int wrong = 0;
+	const HostStore::Pin pin = store.OpenPinHere(HostStore::kPinSeconds, &wrong);
+	if(pin.pin.isEmpty())
+	{
+		Err(QStringLiteral("Could not write the PIN in %1.").arg(store.Dir()));
+		return 1;
+	}
 	const qint64 left = pin.expires - QDateTime::currentSecsSinceEpoch();
 	Out(QStringLiteral("PIN for pairing:  %1").arg(Grouped(pin.pin)));
 	Out(QStringLiteral("In the app, choose this game computer and type the PIN. It works for %1 more minute(s).")
 		.arg(qMax<qint64>(1, (left + 59) / 60)));
+	if(wrong >= HostStore::kPinTries)
+		Out(QStringLiteral("Note: %1 wrong PINs were typed here in the last 24 hours. If that was not you, somebody keeps guessing.").arg(wrong));
 	if(!store.RunningPid())
 		Out(QStringLiteral("Note: controltogether-host does not run right now. Start it (controltogether-host install, or controltogether-host run) before you pair."));
 	// Waits until it is used, runs out, or Ctrl+C
@@ -269,6 +278,15 @@ int Status(HostStore &store)
 	else
 		Out(QStringLiteral("Updates itself: no. %1").arg(HostUpdater::WhyNot()));
 	Out(QStringLiteral("Paired apps: %1").arg(store.LoadApps().size()));
+	Out(s.pair_anywhere ? QStringLiteral("Pairing: from anywhere (controltogether-host set pairing local)")
+		: QStringLiteral("Pairing: from this network only (controltogether-host set pairing anywhere)"));
+	HostStore::Pin pin;
+	store.LoadPin(pin);
+	if(const qint64 now = QDateTime::currentSecsSinceEpoch(); !pin.Valid(now) && pin.Wait(now) > 0)
+		Out(QStringLiteral("  %1: the next PIN opens in %2, or at once: controltogether-host pair")
+			.arg(pin.taken.isEmpty() ? QStringLiteral("Nobody typed the last PINs")
+				: QStringLiteral("%1 wrong PINs in the last 24 hours").arg(pin.taken.size()),
+				QString::fromStdString(coplay::GcWaitText(static_cast<uint32_t>(pin.Wait(now))))));
 	const QString unsupported = PcSource::Unsupported();
 	Out(QStringLiteral("Sharing the picture: %1").arg(unsupported.isEmpty() ? QStringLiteral("possible") : unsupported));
 #ifdef __APPLE__
@@ -382,7 +400,7 @@ int Set(HostStore &store, const QStringList &args)
 {
 	if(args.isEmpty())
 	{
-		Err(QStringLiteral("controltogether-host set name|kind|port|updates VALUE"));
+		Err(QStringLiteral("controltogether-host set name|kind|port|updates|pairing VALUE"));
 		return 2;
 	}
 	HostStore::Settings s = store.LoadSettings();
@@ -409,6 +427,16 @@ int Set(HostStore &store, const QStringList &args)
 			return 2;
 		}
 		s.port = static_cast<quint16>(port);
+	}
+	else if(what == QLatin1String("pairing"))
+	{
+		const QString v = value.toLower();
+		if(v != QLatin1String("local") && v != QLatin1String("anywhere"))
+		{
+			Err(QStringLiteral("controltogether-host set pairing local, or anywhere"));
+			return 2;
+		}
+		s.pair_anywhere = v == QLatin1String("anywhere");
 	}
 	else if(what == QLatin1String("updates"))
 	{
@@ -437,7 +465,7 @@ int Set(HostStore &store, const QStringList &args)
 	}
 	else
 	{
-		Err(QStringLiteral("controltogether-host set name|kind|port|updates VALUE"));
+		Err(QStringLiteral("controltogether-host set name|kind|port|updates|pairing VALUE"));
 		return 2;
 	}
 	if(!store.SaveSettings(s))

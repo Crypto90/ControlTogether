@@ -260,6 +260,62 @@ bool IsLoopbackAddress(const Address &address)
 	return false;
 }
 
+bool IsHomeAddress(const Address &address)
+{
+	uint8_t b[16];
+	const size_t n = address.Bytes(b);
+	if(n == 4)
+	{
+		return b[0] == 127 || b[0] == 10 || (b[0] == 172 && (b[1] & 0xf0) == 16) || (b[0] == 192 && b[1] == 168)
+			|| (b[0] == 169 && b[1] == 254) || (b[0] == 100 && (b[1] & 0xc0) == 64);
+	}
+	if(n == 16)
+		return IsLoopbackAddress(address) || (b[0] & 0xfe) == 0xfc || (b[0] == 0xfe && (b[1] & 0xc0) == 0x80);
+	return false;
+}
+
+bool GcMayPairFrom(const Address &address)
+{
+	return IsHomeAddress(address) || InOwnIPv6Network(address);
+}
+
+bool GcPairGate::Take(Kind kind, const Address &from, uint64_t now_ms)
+{
+	std::array<uint8_t, 16> sender{};
+	// An IPv6 network of the internet counts as one: who has one address of it has them all
+	if(from.Bytes(sender.data()) == 16 && !IsHomeAddress(from))
+		std::fill(sender.begin() + 8, sender.end(), static_cast<uint8_t>(0));
+	auto room = [now_ms](uint64_t filled, const Pace &pace) {
+		return filled <= now_ms + static_cast<uint64_t>(pace.at_once - 1) * pace.every_ms;
+	};
+	const auto known = each.find(sender);
+	if(!room(all[kind], kAll[kind]) || (known != each.end() && !room(known->second[kind], kEach[kind])))
+		return false;
+	// Who has not come for a while is forgotten, so that this stays as small as kAll lets it get
+	for(auto it = each.begin(); it != each.end();)
+	{
+		if(it->second[Ask] <= now_ms && it->second[Start] <= now_ms)
+			it = each.erase(it);
+		else
+			++it;
+	}
+	uint64_t &one = each[sender][kind];
+	one = std::max(one, now_ms) + kEach[kind].every_ms;
+	all[kind] = std::max(all[kind], now_ms) + kAll[kind].every_ms;
+	return true;
+}
+
+std::string GcWaitText(uint32_t seconds)
+{
+	// A day at most, whatever a packet says
+	const uint32_t minutes = std::clamp<uint32_t>(seconds / 60 + (seconds % 60 ? 1 : 0), 1, 24 * 60);
+	if(minutes == 1)
+		return "1 minute";
+	if(minutes < 120)
+		return std::to_string(minutes) + " minutes";
+	return std::to_string(minutes / 60 + (minutes % 60 ? 1 : 0)) + " hours";
+}
+
 OpenAppAnswerer::~OpenAppAnswerer()
 {
 	Stop();
@@ -962,6 +1018,7 @@ GcPinAsk AskGameComputerForPin(const Address &to, const GameComputerId &app_id, 
 		result.answered = true;
 		result.shown = shown != 0;
 		result.seconds_left = seconds;
+		result.wait_seconds = seconds == 0 && r.remaining() >= 4 ? r.U32() : 0;
 		return true;
 	});
 	return result;
@@ -1015,6 +1072,7 @@ GcPairOutcome PairWithGameComputer(const Address &to, const GameComputerId &app_
 			if(!r.ok())
 				return false;
 			outcome.result = why == GcPairRefusal::NoTriesLeft ? GcPairResult::NoTriesLeft : GcPairResult::NoPin;
+			outcome.wait_seconds = why == GcPairRefusal::NoTriesLeft && r.remaining() >= 4 ? r.U32() : 0;
 			return true;
 		}
 		if(type != GcPacket::PairReply)

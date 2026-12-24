@@ -158,6 +158,12 @@ std::string GuessGlobalIPv6Address();
 /** Whether an IPv6 address in text form is one the whole internet can reach. */
 bool IsGlobalIPv6Address(const std::string &address);
 
+/**
+ * Whether an IPv6 address of the internet is in the same network (/64) as this machine's own toward
+ * it: a neighbour at home, not somebody far away. Does not send anything.
+ */
+bool InOwnIPv6Network(const Address &address);
+
 /** "192.0.2.1" from 4 bytes, "2001:db8::1" from 16; empty for any other size. */
 std::string AddressBytesToString(const uint8_t *bytes, size_t size);
 

@@ -706,15 +706,18 @@ JNIEXPORT jstring JNICALL FN(gcNewAppId)(JNIEnv *env, jobject)
 	return env->NewStringUTF(id);
 }
 
-JNIEXPORT jboolean JNICALL FN(gcAskPin)(JNIEnv *env, jobject, jstring address, jstring app_id, jstring app_name)
+/** "" when it shows a PIN, else why not. Blocking. */
+JNIEXPORT jstring JNICALL FN(gcAskPin)(JNIEnv *env, jobject, jstring address, jstring app_id, jstring app_name)
 {
-	return ct_gc_ask_pin(Str(env, address).c_str(), Str(env, app_id).c_str(), Str(env, app_name).c_str()) ? JNI_TRUE : JNI_FALSE;
+	char why[512] = "";
+	ct_gc_ask_pin(Str(env, address).c_str(), Str(env, app_id).c_str(), Str(env, app_name).c_str(), why, sizeof(why));
+	return env->NewStringUTF(why);
 }
 
 /** Pairing: {"key",...} as JSON, or "!" and why. Blocking. */
 JNIEXPORT jstring JNICALL FN(gcPair)(JNIEnv *env, jobject, jstring address, jstring app_id, jstring app_name, jstring host_id, jstring pin)
 {
-	char out[1024] = "", why[256] = "";
+	char out[1024] = "", why[512] = "";
 	if(!ct_gc_pair(Str(env, address).c_str(), Str(env, app_id).c_str(), Str(env, app_name).c_str(), Str(env, host_id).c_str(),
 			Str(env, pin).c_str(), out, sizeof(out), why, sizeof(why)))
 		return env->NewStringUTF((std::string("!") + why).c_str());

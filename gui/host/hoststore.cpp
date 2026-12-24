@@ -141,6 +141,7 @@ HostStore::Settings HostStore::LoadSettings() const
 	s.height = std::clamp(o.value(QStringLiteral("height")).toInt(1080), 360, 2160);
 	s.fps = std::clamp(o.value(QStringLiteral("fps")).toInt(60), 15, 120);
 	s.updates = o.value(QStringLiteral("updates")).toBool(true);
+	s.pair_anywhere = o.value(QStringLiteral("pair_anywhere")).toBool(false);
 	if(!o.contains(QStringLiteral("id")))
 	{
 		QJsonObject n = o;
@@ -169,6 +170,8 @@ bool HostStore::SaveSettings(const Settings &s) const
 		o[QStringLiteral("fps")] = s.fps;
 	if(!s.updates)
 		o[QStringLiteral("updates")] = false;
+	if(s.pair_anywhere)
+		o[QStringLiteral("pair_anywhere")] = true;
 	return WriteJson("host.json", QJsonDocument(o).toJson());
 }
 
@@ -258,13 +261,52 @@ QDateTime HostStore::AppsChanged() const
 	return QFileInfo(PathOf("apps.json")).lastModified();
 }
 
+/** A day, in seconds: how long a try counts, and a PIN. */
+constexpr qint64 kDay = 24 * 3600;
+
+qint64 HostStore::Pin::Wait(qint64 now) const
+{
+	// Longer after each PIN's worth of tries
+	static constexpr qint64 kWaits[] = { 60, 5 * 60, 30 * 60, 60 * 60 };
+	const int n = taken.size();
+	qint64 until = untried.size() >= kPinsUntried ? untried.last() + 60 * 60 : 0;
+	if(n >= kPinTries)
+		until = qMax(until, taken.last() + kWaits[qMin(n / kPinTries, 4) - 1]);
+	// And the day's: until there is room for another PIN's
+	const int over = n + kPinTries - kPinTriesDay;
+	if(over > 0)
+		until = qMax(until, taken.at(over - 1) + kDay);
+	return qMax<qint64>(0, until - now);
+}
+
 bool HostStore::LoadPin(Pin &pin) const
 {
 	const QJsonObject o = ReadObject(PathOf("pin.json"));
 	pin.pin = o.value(QStringLiteral("pin")).toString();
 	pin.expires = static_cast<qint64>(o.value(QStringLiteral("expires")).toDouble());
 	pin.tries = o.value(QStringLiteral("tries")).toInt();
-	return coplay::ValidGameComputerPin(pin.pin.toStdString());
+	pin.by.clear();
+	const QJsonObject by = o.value(QStringLiteral("by")).toObject();
+	for(auto it = by.begin(); it != by.end(); ++it)
+		pin.by[it.key()] = it.value().toInt();
+	const qint64 now = QDateTime::currentSecsSinceEpoch();
+	auto last_day = [&](const QString &name) {
+		QList<qint64> times;
+		for(const QJsonValue &v : o.value(name).toArray())
+		{
+			// Not one from later than now: the clock was set back, and it would count for good
+			const qint64 t = static_cast<qint64>(v.toDouble());
+			if(t > now - kDay && t <= now + 60)
+				times.append(t);
+		}
+		return times;
+	};
+	pin.taken = last_day(QStringLiteral("taken"));
+	pin.untried = last_day(QStringLiteral("untried"));
+	if(coplay::ValidGameComputerPin(pin.pin.toStdString()))
+		return true;
+	pin.pin.clear();
+	return false;
 }
 
 static QByteArray PinJson(const HostStore::Pin &pin)
@@ -273,44 +315,110 @@ static QByteArray PinJson(const HostStore::Pin &pin)
 	o[QStringLiteral("pin")] = pin.pin;
 	o[QStringLiteral("expires")] = static_cast<double>(pin.expires);
 	o[QStringLiteral("tries")] = pin.tries;
+	if(!pin.by.isEmpty())
+	{
+		QJsonObject by;
+		for(auto it = pin.by.begin(); it != pin.by.end(); ++it)
+			by[it.key()] = it.value();
+		o[QStringLiteral("by")] = by;
+	}
+	auto times = [&](const QString &name, const QList<qint64> &list) {
+		QJsonArray a;
+		for(const qint64 t : list)
+			a.append(static_cast<double>(t));
+		if(!a.isEmpty())
+			o[name] = a;
+	};
+	times(QStringLiteral("taken"), pin.taken);
+	times(QStringLiteral("untried"), pin.untried);
 	return QJsonDocument(o).toJson();
+}
+
+void HostStore::NewPin(Pin &pin, int seconds, int tries) const
+{
+	pin.pin = QString::fromStdString(coplay::RandomGameComputerPin());
+	pin.expires = QDateTime::currentSecsSinceEpoch() + seconds;
+	pin.tries = tries;
+	pin.by.clear();
+	if(!WriteJson("pin.json", PinJson(pin)))
+		pin.pin.clear();
 }
 
 HostStore::Pin HostStore::OpenPin(int seconds, bool *opened) const
 {
-	StoreLock lock(dir);
-	const qint64 now = QDateTime::currentSecsSinceEpoch();
-	Pin pin;
-	if(LoadPin(pin) && pin.Valid(now))
-	{
-		if(opened)
-			*opened = false;
-		return pin;
-	}
-	pin.pin = QString::fromStdString(coplay::RandomGameComputerPin());
-	pin.expires = now + seconds;
-	pin.tries = kPinTries;
-	WriteJson("pin.json", PinJson(pin));
 	if(opened)
-		*opened = true;
+		*opened = false;
+	Pin pin;
+	auto stays = [&]() {
+		LoadPin(pin);
+		const qint64 now = QDateTime::currentSecsSinceEpoch();
+		return pin.Valid(now) || pin.Wait(now) > 0;
+	};
+	// Looked at without the lock first: an app that asks again costs no write
+	if(stays())
+		return pin;
+	StoreLock lock(dir);
+	if(stays())
+		return pin;
+	pin.untried.append(QDateTime::currentSecsSinceEpoch());
+	NewPin(pin, seconds, kPinTries);
+	if(opened)
+		*opened = !pin.pin.isEmpty();
 	return pin;
 }
 
-bool HostStore::TakePinTry(QString &out, bool &no_tries) const
+HostStore::Pin HostStore::OpenPinHere(int seconds, int *wrong) const
 {
 	StoreLock lock(dir);
 	Pin pin;
-	no_tries = false;
-	if(!LoadPin(pin) || QDateTime::currentSecsSinceEpoch() >= pin.expires)
-		return false;
-	if(pin.tries <= 0)
+	LoadPin(pin);
+	if(wrong)
+		*wrong = pin.taken.size();
+	// One that is up and was not tried yet stays: it may be on the screen, for an app that asked
+	const bool stays = pin.Valid(QDateTime::currentSecsSinceEpoch()) && pin.by.isEmpty();
+	pin.taken.clear();
+	pin.untried.clear();
+	if(!stays)
+		NewPin(pin, seconds, kPinTriesHere);
+	else
 	{
-		no_tries = true;
-		return false;
+		pin.tries = kPinTriesHere;
+		WriteJson("pin.json", PinJson(pin));
 	}
+	return pin;
+}
+
+bool HostStore::HasPinTry(const QString &who, Pin &pin, bool &no_tries) const
+{
+	const qint64 now = QDateTime::currentSecsSinceEpoch();
+	const bool up = LoadPin(pin) && now < pin.expires;
+	if(up && pin.tries > 0 && pin.by.value(who) < kPinTries)
+		return true;
+	no_tries = up || pin.Wait(now) > 0;
+	return false;
+}
+
+bool HostStore::TakePinTry(const QString &who, QString &out, bool &no_tries, Pin *now_up) const
+{
+	Pin pin;
+	no_tries = false;
+	// Looked at without the lock first: a try there is none for costs no write
+	if(!HasPinTry(who, pin, no_tries))
+		return false;
+	StoreLock lock(dir);
+	if(!HasPinTry(who, pin, no_tries))
+		return false;
 	pin.tries--;
-	WriteJson("pin.json", PinJson(pin));
+	if(pin.by.isEmpty() && !pin.untried.isEmpty())
+		pin.untried.removeLast();
+	pin.by[who]++;
+	pin.taken.append(QDateTime::currentSecsSinceEpoch());
+	// One that cannot be counted is none
+	if(!WriteJson("pin.json", PinJson(pin)))
+		return false;
 	out = pin.pin;
+	if(now_up)
+		*now_up = pin;
 	return true;
 }
 

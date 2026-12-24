@@ -14870,7 +14870,7 @@ struct GcRig
 			shown = true;
 			seconds = 300;
 		};
-		config.take_pin_try = [this](std::string &out, bool &no_tries) {
+		config.take_pin_try = [this](const Address &, std::string &out, bool &no_tries) {
 			std::lock_guard<std::mutex> lock(mutex);
 			if(pin.empty())
 				return false;
@@ -15331,6 +15331,213 @@ TEST(gc_wrong_pin_pairs_nothing_and_uses_up_the_tries)
 	CHECK(PairWithGameComputer(rig.Where(), app, "MacBook", rig.config.info.id, pin, 2000).result == GcPairResult::NoTriesLeft);
 	std::lock_guard<std::mutex> lock(rig.mutex);
 	CHECK(rig.apps.empty());
+}
+
+TEST(gc_pairs_with_addresses_of_ones_own_networks)
+{
+	auto home = [](const char *literal) {
+		Address a;
+		CHECK(ParseAddress(literal, 9413, a));
+		return IsHomeAddress(a);
+	};
+	for(const char *a : { "127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.1", "192.168.178.20", "169.254.3.4", "100.64.0.1",
+			"100.127.255.1", "::ffff:192.168.178.20", "::ffff:100.101.102.103", "::1", "fe80::1c2d:3e4f:5a6b:7c8d", "febf::1",
+			"fd7a:115c:a1e0::1", "fc00::1" })
+		CHECK(home(a));
+	for(const char *a : { "9.9.9.9", "11.0.0.1", "172.15.0.1", "172.32.0.1", "192.169.0.1", "169.253.0.1", "100.63.255.1", "100.128.0.1",
+			"198.51.100.7", "0.0.0.0", "::ffff:198.51.100.7", "::ffff:172.32.0.1", "2606:4700::1111", "fec0::1", "fe00::1", "::", "::2" })
+		CHECK(!home(a));
+	CHECK(!IsHomeAddress(Address()));
+
+	Address a;
+	CHECK(ParseAddress("192.168.178.20", 9413, a) && GcMayPairFrom(a));
+	CHECK(ParseAddress("::1", 9413, a) && GcMayPairFrom(a));
+	CHECK(ParseAddress("198.51.100.7", 9413, a) && !GcMayPairFrom(a));
+	CHECK(ParseAddress("::ffff:198.51.100.7", 9413, a) && !GcMayPairFrom(a));
+	CHECK(ParseAddress("2606:4700::1111", 9413, a) && !GcMayPairFrom(a));
+	// This computer's own IPv6 network, where it has one
+	const std::string own = GuessGlobalIPv6Address();
+	if(!own.empty())
+		CHECK(ParseAddress(own, 9413, a) && GcMayPairFrom(a));
+}
+
+TEST(gc_pairing_packets_are_looked_at_only_so_often)
+{
+	Address one, other, v6, neighbour, elsewhere;
+	CHECK(ParseAddress("192.168.1.20", 1000, one) && ParseAddress("192.168.1.21", 1000, other));
+	CHECK(ParseAddress("2606:4700:1:2::1", 1000, v6) && ParseAddress("2606:4700:1:2:3::9", 1000, neighbour));
+	CHECK(ParseAddress("2606:4700:1:3::1", 1000, elsewhere));
+	{
+		GcPairGate gate;
+		uint64_t now = 100000;
+		for(int i = 0; i < 5; i++)
+			CHECK(gate.Take(GcPairGate::Ask, one, now));
+		CHECK(!gate.Take(GcPairGate::Ask, one, now));
+		// Another port is the same sender, another address is not, and a try is not an ask
+		Address port;
+		CHECK(ParseAddress("192.168.1.20", 2000, port) && !gate.Take(GcPairGate::Ask, port, now));
+		CHECK(gate.Take(GcPairGate::Ask, other, now) && gate.Take(GcPairGate::Start, one, now));
+		// One more each second, and what was turned away does not count
+		for(int i = 0; i < 50; i++)
+			CHECK(!gate.Take(GcPairGate::Ask, one, now + 999));
+		CHECK(gate.Take(GcPairGate::Ask, one, now + 1000) && !gate.Take(GcPairGate::Ask, one, now + 1000));
+		// Quiet for a while: as at first
+		now += 60000;
+		for(int i = 0; i < 5; i++)
+			CHECK(gate.Take(GcPairGate::Ask, one, now));
+		CHECK(!gate.Take(GcPairGate::Ask, one, now));
+		// An IPv6 network of the internet is one sender
+		for(int i = 0; i < 5; i++)
+			CHECK(gate.Take(GcPairGate::Start, i % 2 ? v6 : neighbour, now));
+		CHECK(!gate.Take(GcPairGate::Start, v6, now) && !gate.Take(GcPairGate::Start, neighbour, now));
+		CHECK(gate.Take(GcPairGate::Start, elsewhere, now));
+	}
+	{
+		// Many senders together have a limit too: ten minutes of a thousand packets a second, each from
+		// an address of its own
+		GcPairGate gate;
+		int taken = 0;
+		for(uint32_t i = 0; i < 600000; i += 7)
+		{
+			const uint8_t bytes[4] = { 10, static_cast<uint8_t>(i >> 16), static_cast<uint8_t>(i >> 8), static_cast<uint8_t>(i) };
+			taken += gate.Take(GcPairGate::Start, Address::FromBytes(bytes, 4, 1), 1000 + i) ? 1 : 0;
+		}
+		CHECK(taken > 1000 && taken <= 10 + 600000 / 500 + 1);
+	}
+	CHECK(GcWaitText(0) == "1 minute" && GcWaitText(60) == "1 minute" && GcWaitText(61) == "2 minutes");
+	CHECK(GcWaitText(3600) == "60 minutes" && GcWaitText(20 * 3600 + 1) == "21 hours" && GcWaitText(0xffffffff) == "24 hours");
+}
+
+TEST(gc_says_how_long_a_new_pin_waits_after_too_many_wrong_ones)
+{
+	GcRig rig;
+	rig.config.open_pin = [&](const std::string &, bool &shown, uint32_t &seconds) {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		rig.asked++;
+		shown = false;
+		seconds = 0;
+	};
+	rig.config.pin_wait = []() { return 290u; };
+	rig.Restart();
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		rig.pin = "12345678"; // had its tries
+	}
+	const GameComputerId app = RandomGameComputerId();
+	const GcPinAsk ask = AskGameComputerForPin(rig.Where(), app, "MacBook", 2000);
+	CHECK(ask.answered && !ask.shown && ask.seconds_left == 0 && ask.wait_seconds == 290);
+	const GcPairOutcome tried = PairWithGameComputer(rig.Where(), app, "MacBook", rig.config.info.id, "12345678", 2000);
+	CHECK(tried.result == GcPairResult::NoTriesLeft && tried.wait_seconds == 290);
+
+	// An older app reads the same as before: not on the screen, no seconds left
+	UdpSocket socket;
+	std::string error;
+	CHECK(socket.OpenFor(rig.Where(), &error));
+	std::vector<uint8_t> packet;
+	ByteWriter w(packet);
+	w.U8(static_cast<uint8_t>(GcPacket::PairAsk));
+	w.U8(kGameComputerVersion);
+	w.Bytes(app.data(), app.size());
+	w.Str8("MacBook");
+	socket.SendTo(packet.data(), packet.size(), rig.Where());
+	uint8_t buf[256];
+	Address from;
+	const int n = socket.RecvFrom(buf, sizeof(buf), from, 2000);
+	CHECK(n == 2 + 16 + 1 + 4 + 4);
+	ByteReader r(buf, static_cast<size_t>(std::max(n, 0)));
+	CHECK(r.U8() == static_cast<uint8_t>(GcPacket::PairWait) && r.U8() == kGameComputerVersion);
+	r.Skip(16);
+	CHECK(r.U8() == 0 && r.U32() == 0 && r.ok());
+
+	// A PIN that is up has nothing to wait for, and says nothing about it
+	rig.config.open_pin = [](const std::string &, bool &shown, uint32_t &seconds) {
+		shown = true;
+		seconds = 300;
+	};
+	rig.Restart();
+	const GcPinAsk up = AskGameComputerForPin(rig.Where(), app, "MacBook", 2000);
+	CHECK(up.answered && up.shown && up.seconds_left == 300 && up.wait_seconds == 0);
+	socket.SendTo(packet.data(), packet.size(), rig.Where());
+	CHECK(socket.RecvFrom(buf, sizeof(buf), from, 2000) == 2 + 16 + 1 + 4);
+}
+
+TEST(gc_pairing_packets_over_the_limit_cost_nothing)
+{
+	GcRig rig;
+	std::atomic<int> tries{0};
+	rig.config.take_pin_try = [&](const Address &, std::string &out, bool &) {
+		tries++;
+		out = "12345678";
+		return true;
+	};
+	rig.Restart();
+	const GameComputerId app = RandomGameComputerId();
+	UdpSocket socket;
+	std::string error;
+	CHECK(socket.OpenFor(rig.Where(), &error));
+	const uint64_t start = NowMs();
+	for(int i = 0; i < 400; i++)
+	{
+		std::vector<uint8_t> packet;
+		ByteWriter w(packet);
+		w.U8(static_cast<uint8_t>(i % 2 ? GcPacket::PairAsk : GcPacket::PairStart));
+		w.U8(kGameComputerVersion);
+		if(!(i % 2))
+		{
+			std::array<uint8_t, 16> sid{};
+			RandomBytes(sid.data(), sid.size());
+			w.Bytes(sid.data(), sid.size());
+		}
+		w.Bytes(app.data(), app.size());
+		if(!(i % 2))
+		{
+			Key value{};
+			RandomBytes(value.data(), value.size());
+			w.Bytes(value.data(), value.size());
+		}
+		w.Str8("MacBook");
+		socket.SendTo(packet.data(), packet.size(), rig.Where());
+		SleepMs(1);
+	}
+	CHECK(WaitFor([&]() { return tries >= 5; }, 2000));
+	SleepMs(100);
+	const int spent = static_cast<int>(ElapsedMs(NowMs(), start));
+	CHECK(tries <= 5 + spent / 2000 + 1);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.asked >= 5 && rig.asked <= 5 + spent / 1000 + 1);
+	}
+	// An app that asks right after it is answered all the same: it asks again by itself
+	CHECK(AskGameComputerForPin(rig.Where(), app, "MacBook", 3000).answered);
+}
+
+TEST(gc_answers_pairing_only_where_it_may)
+{
+	GcRig rig;
+	const GameComputerId app = RandomGameComputerId();
+	std::string pin;
+	CHECK(AskGameComputerForPin(rig.Where(), app, "MacBook", 2000).answered);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		pin = rig.pin;
+		CHECK(rig.asked == 1);
+	}
+	std::atomic<bool> may{false};
+	std::atomic<int> logged{0};
+	rig.config.may_pair = [&](const Address &from) { return may && IsLoopbackAddress(from); };
+	rig.config.on_log = [&](const std::string &line) { logged += line.find("127.0.0.1") != std::string::npos ? 1 : 0; };
+	rig.Restart();
+	// Found as before, but no answer to pairing, not even with the PIN; the log says so once
+	CHECK(FindGameComputers({ rig.Where() }, 300).size() == 1);
+	CHECK(!AskGameComputerForPin(rig.Where(), app, "MacBook", 900).answered);
+	CHECK(PairWithGameComputer(rig.Where(), app, "MacBook", rig.config.info.id, pin, 900).result == GcPairResult::NoAnswer);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.asked == 1 && rig.tries == 3 && rig.apps.empty());
+	}
+	CHECK(logged == 1);
+	may = true;
+	CHECK(rig.Pair(app).result == GcPairResult::Paired);
 }
 
 TEST(gc_lists_what_there_is_to_share)

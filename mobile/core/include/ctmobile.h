@@ -616,8 +616,8 @@ int ct_keypad_state(ct_keypad *keypad, uint64_t now_ms, ct_pad *pad);
 int ct_gc_find(const char *addresses, uint32_t timeout_ms, char *out, size_t out_size);
 /* A new id for this app with game computers (32 hex digits): made once and kept. */
 void ct_gc_new_app_id(char *out, size_t out_size);
-/* Asks a game computer to show a PIN for pairing: 1 when it shows one. Blocking. */
-int ct_gc_ask_pin(const char *address, const char *app_id, const char *app_name);
+/* Asks a game computer to show a PIN for pairing: 1 when it shows one; 0 and why. Blocking. */
+int ct_gc_ask_pin(const char *address, const char *app_id, const char *app_name, char *error, size_t error_size);
 /* Pairs with the PIN it shows: 1 and {"key","hostId","name","kind"} (keep it); 0 and why. Blocking. */
 int ct_gc_pair(const char *address, const char *app_id, const char *app_name, const char *host_id, const char *pin,
 	char *out, size_t out_size, char *error, size_t error_size);

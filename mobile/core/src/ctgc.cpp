@@ -222,14 +222,37 @@ void ct_gc_new_app_id(char *out, size_t out_size)
 	Put(GameComputerIdToString(RandomGameComputerId()), out, out_size);
 }
 
-int ct_gc_ask_pin(const char *address, const char *app_id, const char *app_name)
+/** Why there is no answer, as the desktop says it (gui/src/qmlbackend_gc.cpp). */
+static std::string SilentText(const Address &to)
+{
+	const std::string text = "The game computer does not answer. Is controltogether-host running there?";
+	return IsHomeAddress(to) ? text
+		: text + " From another network it pairs only where that is allowed: controltogether-host set pairing anywhere.";
+}
+
+/** A new PIN has to wait, as the desktop says it (gui/src/qmlbackend_gc.cpp). */
+static std::string WaitText(uint32_t seconds)
+{
+	return "Too many tries to pair with it went wrong. It shows a new PIN in " + GcWaitText(seconds) + ". On the computer itself you get one"
+		" at once: Show a PIN in its app under Settings › Game computer, or controltogether-host pair.";
+}
+
+int ct_gc_ask_pin(const char *address, const char *app_id, const char *app_name, char *error, size_t error_size)
 {
 	Address to;
 	GameComputerId id{};
 	if(!address || !AddressOf(address, to) || !app_id || !GameComputerIdFromString(app_id, id))
+	{
+		Put("That is no address of a game computer.", error, error_size);
 		return 0;
+	}
 	const GcPinAsk ask = AskGameComputerForPin(to, id, app_name ? app_name : "ControlTogether", 3000);
-	return ask.answered && ask.shown ? 1 : 0;
+	if(ask.answered && ask.shown)
+		return 1;
+	Put(!ask.answered ? SilentText(to) : ask.wait_seconds > 0 ? WaitText(ask.wait_seconds)
+		: "It shows no PIN on its screen. On the computer: Show a PIN in its app under Settings › Game computer, or controltogether-host pair.",
+		error, error_size);
+	return 0;
 }
 
 int ct_gc_pair(const char *address, const char *app_id, const char *app_name, const char *host_id, const char *pin,
@@ -262,8 +285,10 @@ int ct_gc_pair(const char *address, const char *app_id, const char *app_name, co
 		}
 		case GcPairResult::WrongPin: Put("That is not the PIN it shows. Try again.", error, error_size); break;
 		case GcPairResult::NoPin: Put("It shows no PIN now: ask for one first.", error, error_size); break;
-		case GcPairResult::NoTriesLeft: Put("Too many wrong PINs: ask for a new one.", error, error_size); break;
-		case GcPairResult::NoAnswer: Put("The game computer did not answer.", error, error_size); break;
+		case GcPairResult::NoTriesLeft:
+			Put(o.wait_seconds > 0 ? WaitText(o.wait_seconds) : "Too many wrong PINs: ask for a new one.", error, error_size);
+			break;
+		case GcPairResult::NoAnswer: Put(SilentText(to), error, error_size); break;
 		default: Put("Pairing did not work.", error, error_size); break;
 	}
 	return 0;

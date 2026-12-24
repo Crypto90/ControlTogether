@@ -57,6 +57,23 @@ bool ResolveOne(const QString &address, quint16 port, coplay::Address &out)
 	return true;
 }
 
+/** A game computer that does not answer when it is to pair, as the phones say it too (mobile/core/src/ctgc.cpp). */
+QString SilentText(const QString &name, const coplay::Address &to)
+{
+	const QString text = QmlBackend::tr("%1 does not answer. Is controltogether-host running there?").arg(name);
+	if(!to.IsValid() || coplay::IsHomeAddress(to))
+		return text;
+	return text + QLatin1Char(' ')
+		+ QmlBackend::tr("From another network it pairs only where that is allowed: controltogether-host set pairing anywhere.");
+}
+
+/** One whose next PIN waits after too many tries that went wrong, as the phones say it too. */
+QString WaitText(const QString &name, uint32_t seconds)
+{
+	return QmlBackend::tr("Too many tries to pair with %1 went wrong. It shows a new PIN in %2. On the computer itself you get one at once: Show a PIN in its app under Settings › Game computer, or controltogether-host pair.")
+		.arg(name, QString::fromStdString(coplay::GcWaitText(seconds)));
+}
+
 QVariantMap TargetMap(const coplay::GameComputerTarget &t)
 {
 	QVariantMap m;
@@ -229,11 +246,13 @@ void QmlBackend::pairGameComputer(const QString &id)
 		coplay::GcPinAsk ask;
 		if(ResolveOne(address, port, to))
 			ask = coplay::AskGameComputerForPin(to, app_id, app_name, 3000);
-		QMetaObject::invokeMethod(self, [self, id, name, ask]() {
+		QMetaObject::invokeMethod(self, [self, id, name, ask, to]() {
 			if(!self)
 				return;
 			if(!ask.answered)
-				emit self->gameComputerPairFailed(id, tr("%1 does not answer. Is controltogether-host running there?").arg(name));
+				emit self->gameComputerPairFailed(id, SilentText(name, to));
+			else if(ask.wait_seconds > 0)
+				emit self->gameComputerPairFailed(id, WaitText(name, ask.wait_seconds));
 			else
 				emit self->gameComputerPinShown(id, name, ask.shown, static_cast<int>(ask.seconds_left));
 		}, Qt::QueuedConnection);
@@ -270,7 +289,7 @@ void QmlBackend::submitGameComputerPin(const QString &id, const QString &pin_tex
 		outcome.result = coplay::GcPairResult::NoAnswer;
 		if(ResolveOne(address, port, to))
 			outcome = coplay::PairWithGameComputer(to, app_id, app_name, host_id, pin.toStdString(), 6000);
-		QMetaObject::invokeMethod(self, [self, id, name, address, port, outcome, manual]() {
+		QMetaObject::invokeMethod(self, [self, id, name, address, port, outcome, manual, to]() {
 			if(!self)
 				return;
 			switch(outcome.result)
@@ -303,12 +322,13 @@ void QmlBackend::submitGameComputerPin(const QString &id, const QString &pin_tex
 					emit self->gameComputerPairFailed(id, tr("The PIN ran out on %1. Ask for a new one.").arg(name));
 					return;
 				case coplay::GcPairResult::NoTriesLeft:
-					emit self->gameComputerPairFailed(id, tr("The PIN was typed wrong too often. Ask %1 for a new one.").arg(name));
+					emit self->gameComputerPairFailed(id, outcome.wait_seconds > 0 ? WaitText(name, outcome.wait_seconds)
+						: tr("The PIN was typed wrong too often. Ask %1 for a new one.").arg(name));
 					return;
 				case coplay::GcPairResult::NoAnswer:
 				case coplay::GcPairResult::Failed:
 				default:
-					emit self->gameComputerPairFailed(id, tr("%1 does not answer. Is controltogether-host running there?").arg(name));
+					emit self->gameComputerPairFailed(id, SilentText(name, to));
 					return;
 			}
 		}, Qt::QueuedConnection);

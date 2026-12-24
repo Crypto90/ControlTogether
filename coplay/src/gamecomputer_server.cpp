@@ -23,6 +23,8 @@ struct Pairing
 	GcPairKeys keys;
 	/** PairDone, once the app's proof was right. */
 	std::vector<uint8_t> done;
+	/** A wrong proof came for it, and the log says so. */
+	bool wrong_proof = false;
 	uint64_t created_ms = 0;
 };
 
@@ -42,6 +44,8 @@ enum class SessionPhase
 constexpr size_t kMaxPairings = 32;
 constexpr uint64_t kPairingLifeMs = 120000;
 constexpr uint64_t kStatusIntervalMs = 1000;
+/** Who may not pair is said in the log at most this often. */
+constexpr uint64_t kOutsideLogMs = 3600000;
 
 /** Whether a Hello asks for the same picture as the session's (an app that comes back sends its own again). */
 bool SamePicture(const GcHello &a, const GcHello &b)
@@ -67,6 +71,9 @@ struct GameComputerServer::Private
 	std::string game; // with mutex
 	std::vector<std::string> wake; // with mutex
 	std::map<std::array<uint8_t, 16>, Pairing> pairings; // network thread only
+	GcPairGate pair_gate; // network thread only
+	/** When the log last said that somebody asked who may not pair; 0: never. Network thread only. */
+	uint64_t outside_logged_ms = 0;
 
 	// The session, with mutex
 	SessionPhase phase = SessionPhase::None;
@@ -138,6 +145,8 @@ struct GameComputerServer::Private
 	void Run();
 	void Handle(const uint8_t *data, size_t size, const Address &from);
 	void HandleSearch(const Address &from);
+	/** Whether a PairAsk or PairStart from there is looked at: from who may pair, and not too often. */
+	bool LetsPair(GcPairGate::Kind kind, const Address &from);
 	void HandlePairAsk(const uint8_t *data, size_t size, const Address &from);
 	void HandlePairStart(const uint8_t *data, size_t size, const Address &from);
 	void HandlePairConfirm(const uint8_t *data, size_t size, const Address &from);
@@ -707,6 +716,22 @@ void GameComputerServer::Private::HandleSearch(const Address &from)
 	socket.SendTo(reinterpret_cast<const uint8_t *>(text.data()), text.size(), from);
 }
 
+bool GameComputerServer::Private::LetsPair(GcPairGate::Kind kind, const Address &from)
+{
+	const uint64_t now = NowMs();
+	if(config.may_pair ? !config.may_pair(from) : !GcMayPairFrom(from))
+	{
+		if(!outside_logged_ms || ElapsedMs(now, outside_logged_ms) > kOutsideLogMs)
+		{
+			outside_logged_ms = now;
+			Log("somebody at " + from.ToString() + " wants to pair and gets no answer: only apps in this network pair here"
+				" (controltogether-host set pairing anywhere lets others)");
+		}
+		return false;
+	}
+	return pair_gate.Take(kind, from, now);
+}
+
 void GameComputerServer::Private::HandlePairAsk(const uint8_t *data, size_t size, const Address &from)
 {
 	ByteReader r(data, size);
@@ -716,12 +741,13 @@ void GameComputerServer::Private::HandlePairAsk(const uint8_t *data, size_t size
 	GameComputerId app_id{};
 	r.Bytes(app_id.data(), app_id.size());
 	const std::string name = r.Str8();
-	if(!r.ok())
+	if(!r.ok() || !LetsPair(GcPairGate::Ask, from))
 		return;
 	bool shown = false;
 	uint32_t seconds = 0;
 	if(config.open_pin)
 		config.open_pin(name, shown, seconds);
+	const uint32_t wait = seconds == 0 && config.pin_wait ? config.pin_wait() : 0;
 	std::vector<uint8_t> reply;
 	ByteWriter w(reply);
 	w.U8(static_cast<uint8_t>(GcPacket::PairWait));
@@ -729,6 +755,8 @@ void GameComputerServer::Private::HandlePairAsk(const uint8_t *data, size_t size
 	w.Bytes(app_id.data(), app_id.size());
 	w.U8(shown ? 1 : 0);
 	w.U32(seconds);
+	if(wait)
+		w.U32(wait);
 	socket.SendTo(reply.data(), reply.size(), from);
 }
 
@@ -755,20 +783,28 @@ void GameComputerServer::Private::HandlePairStart(const uint8_t *data, size_t si
 			socket.SendTo(known->second.reply.data(), known->second.reply.size(), from);
 		return;
 	}
-	auto refuse = [&](GcPairRefusal why) {
+	// Before the PIN's file and the exchange: what comes too often costs neither
+	if(!LetsPair(GcPairGate::Start, from))
+		return;
+	auto refuse = [&](GcPairRefusal why, uint32_t wait) {
 		std::vector<uint8_t> out;
 		ByteWriter w(out);
 		w.U8(static_cast<uint8_t>(GcPacket::PairRefuse));
 		w.U8(kGameComputerVersion);
 		w.Bytes(sid.data(), sid.size());
 		w.U8(static_cast<uint8_t>(why));
+		if(wait)
+			w.U32(wait);
 		socket.SendTo(out.data(), out.size(), from);
 	};
 	std::string pin;
 	bool no_tries = false;
-	if(!config.take_pin_try || !config.take_pin_try(pin, no_tries) || !ValidGameComputerPin(pin))
+	if(!config.take_pin_try || !config.take_pin_try(from, pin, no_tries) || !ValidGameComputerPin(pin))
 	{
-		refuse(no_tries ? GcPairRefusal::NoTriesLeft : GcPairRefusal::NoPin);
+		if(no_tries)
+			refuse(GcPairRefusal::NoTriesLeft, config.pin_wait ? config.pin_wait() : 0);
+		else
+			refuse(GcPairRefusal::NoPin, 0);
 		return;
 	}
 	if(pairings.size() >= kMaxPairings)
@@ -828,7 +864,9 @@ void GameComputerServer::Private::HandlePairConfirm(const uint8_t *data, size_t 
 	const auto expected = GcProof(p.keys, "app");
 	if(!SameBytes(expected.data(), proof.data(), proof.size()))
 	{
-		Log("a pairing's proof was wrong");
+		if(!p.wrong_proof)
+			Log("a pairing's proof was wrong");
+		p.wrong_proof = true;
 		return;
 	}
 	GcPairedApp app_entry;

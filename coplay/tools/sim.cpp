@@ -1920,6 +1920,12 @@ static int RunGameComputer(int argc, char **argv)
 				std::fprintf(stderr, "It does not answer\n");
 				return 1;
 			}
+			if(ask.wait_seconds > 0)
+			{
+				std::fprintf(stderr, "Too many tries to pair with it went wrong: a new PIN in %s, or at once with controltogether-host pair there\n",
+					coplay::GcWaitText(ask.wait_seconds).c_str());
+				return 1;
+			}
 			std::printf("%s shows a PIN%s. Type it: ", found[0].name.c_str(), ask.shown ? " on its screen" : " (controltogether-host pair there)");
 			std::fflush(stdout);
 			char line[64] = {};

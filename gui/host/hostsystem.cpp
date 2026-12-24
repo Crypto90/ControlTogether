@@ -560,7 +560,7 @@ static QString PinGrouped(const QString &pin)
 	return pin.size() == 8 ? pin.left(4) + QLatin1Char(' ') + pin.mid(4) : pin;
 }
 
-void HostSystem::ShowPin(const QString &pin, const QString &app_name, int seconds)
+void HostSystem::ShowPin(const QString &pin, const QString &app_name, int seconds, int wrong)
 {
 #if defined(__linux__)
 	if(GameModeOverlay())
@@ -569,7 +569,8 @@ void HostSystem::ShowPin(const QString &pin, const QString &app_name, int second
 		g_overlay = new QProcess();
 		g_overlay->setProcessEnvironment(GameModeEnvironment());
 		g_overlay->setProcessChannelMode(QProcess::ForwardedChannels);
-		g_overlay->start(OverlayProgram(), { QStringLiteral("--gamescope-pin"), pin, app_name, QString::number(seconds) });
+		g_overlay->start(OverlayProgram(), { QStringLiteral("--gamescope-pin"), pin, app_name, QString::number(seconds),
+			QString::number(wrong) });
 		return;
 	}
 #endif
@@ -579,8 +580,10 @@ void HostSystem::ShowPin(const QString &pin, const QString &app_name, int second
 	// The body of a notification may hold markup on Linux: the name goes in as text
 	name = name.toHtmlEscaped();
 #endif
-	const QString body = QStringLiteral("\"%1\" wants to play on this game computer. Type this PIN in the app. It works for %2 minutes.")
+	QString body = QStringLiteral("\"%1\" wants to play on this game computer. Type this PIN in the app. It works for %2 minutes.")
 		.arg(name).arg(qMax(1, (seconds + 59) / 60));
+	if(wrong > 0)
+		body += QStringLiteral(" %1 wrong PINs were typed here lately. If that was not you, somebody keeps guessing.").arg(wrong);
 #if PSRPT_HOST_DBUS
 	QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
 		QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));

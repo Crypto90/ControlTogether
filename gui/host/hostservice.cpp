@@ -289,21 +289,50 @@ bool HostService::Start(QString *error)
 	};
 	const bool can_notify = HostSystem::CanNotify();
 	config.open_pin = [this, can_notify](const std::string &app, bool &shown, uint32_t &seconds) {
-		bool opened = false;
-		const HostStore::Pin pin = store->OpenPin(HostStore::kPinSeconds, &opened);
-		shown = can_notify;
-		const qint64 left = pin.expires - QDateTime::currentSecsSinceEpoch();
-		seconds = left > 0 ? static_cast<uint32_t>(left) : 0;
+		const HostStore::Pin pin = store->OpenPin(HostStore::kPinSeconds, nullptr);
+		const qint64 now = QDateTime::currentSecsSinceEpoch();
 		const QString name = QString::fromStdString(app);
+		if(!pin.Valid(now))
+		{
+			// None for a while, after too many tries that went wrong: said once each time, and no card
+			const qint64 left = pin.Wait(now);
+			if(left <= 0 || now + left == pin_wait_told)
+				return;
+			pin_wait_told = now + left;
+			const QString wait = QString::fromStdString(coplay::GcWaitText(static_cast<uint32_t>(left)));
+			QMetaObject::invokeMethod(this, [this, name, wait]() {
+				Log(QStringLiteral("\"%1\" asks to pair, after too many tries that went wrong: the next PIN opens in %2, or at once: controltogether-host pair")
+					.arg(name, wait));
+			}, Qt::QueuedConnection);
+			return;
+		}
+		shown = can_notify;
+		seconds = static_cast<uint32_t>(pin.expires - now);
+		if(pin.pin == pin_told)
+			return;
+		pin_told = pin.pin;
 		QMetaObject::invokeMethod(this, [this, name]() { ShowPin(name); }, Qt::QueuedConnection);
 	};
-	config.take_pin_try = [this](std::string &pin, bool &no_tries) {
+	config.take_pin_try = [this](const coplay::Address &from, std::string &pin, bool &no_tries) {
+		uint8_t bytes[16];
+		const QString who = QString::fromStdString(coplay::AddressBytesToString(bytes, from.Bytes(bytes)));
 		QString p;
-		if(!store->TakePinTry(p, no_tries))
+		HostStore::Pin now_up;
+		if(!store->TakePinTry(who, p, no_tries, &now_up))
 			return false;
+		if(now_up.tries <= 0)
+			QMetaObject::invokeMethod(this, [this]() { QTimer::singleShot(3000, this, &HostService::PinUsedUp); }, Qt::QueuedConnection);
 		pin = p.toStdString();
 		return true;
 	};
+	config.pin_wait = [this]() {
+		HostStore::Pin pin;
+		store->LoadPin(pin);
+		const qint64 now = QDateTime::currentSecsSinceEpoch();
+		return pin.Valid(now) ? 0u : static_cast<uint32_t>(pin.Wait(now));
+	};
+	if(settings.pair_anywhere)
+		config.may_pair = [](const coplay::Address &) { return true; };
 	config.on_paired = [this](const coplay::GcPairedApp &app) {
 		HostStore::App a;
 		a.id = app.id;
@@ -1624,9 +1653,24 @@ void HostService::ShowPin(const QString &asking)
 	if(!store->LoadPin(pin) || !pin.Valid(QDateTime::currentSecsSinceEpoch()))
 		return;
 	const int left = static_cast<int>(pin.expires - QDateTime::currentSecsSinceEpoch());
-	HostSystem::ShowPin(pin.pin, asking, left);
+	// The wrong tries before this are for who looks at the screen, too
+	const int wrong = pin.taken.size() >= HostStore::kPinTries ? pin.taken.size() : 0;
+	HostSystem::ShowPin(pin.pin, asking, left, wrong);
 	pin_shown = pin.pin;
 	Log(QStringLiteral("\"%1\" asks to pair: the PIN is on the screen (also: controltogether-host pair)").arg(asking));
+	if(wrong)
+		Log(QStringLiteral("Note: %1 wrong PINs were typed here lately. If that was not you, somebody keeps guessing.").arg(wrong));
+}
+
+void HostService::PinUsedUp()
+{
+	// Gone when the last try was the right one; with tries when `controltogether-host pair` opened the next
+	HostStore::Pin pin;
+	if(!store->LoadPin(pin) || pin.tries > 0)
+		return;
+	const qint64 wait = pin.Wait(QDateTime::currentSecsSinceEpoch());
+	Log(QStringLiteral("The PIN had all its tries, %1 wrong ones in the last 24 hours. If that was not you, somebody keeps guessing. The next one opens in %2, or at once: controltogether-host pair")
+		.arg(pin.taken.size()).arg(QString::fromStdString(coplay::GcWaitText(static_cast<uint32_t>(wait)))));
 }
 
 void HostService::CheckPin()

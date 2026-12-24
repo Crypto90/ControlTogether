@@ -35,6 +35,8 @@ struct PinText
 	QString pin;
 	QString who;
 	int seconds = 300;
+	/** Wrong PINs typed lately; 0: nothing to say. */
+	int wrong = 0;
 };
 
 QString Grouped(const QString &pin)
@@ -53,7 +55,7 @@ void Draw(QPainter &p, const QSize &size, const PinText &t, const QString &famil
 	p.fillRect(QRect(QPoint(0, 0), size), QColor(8, 6, 20, 120));
 
 	const qreal s = std::min(size.width() / 1280.0, size.height() / 800.0);
-	const QSizeF card_size(680 * s, 372 * s);
+	const QSizeF card_size(680 * s, (t.wrong > 0 ? 428 : 372) * s);
 	const QRectF card(QPointF((size.width() - card_size.width()) / 2, (size.height() - card_size.height()) / 2), card_size);
 
 	// A soft purple light behind the card, as behind the consoles on the start page
@@ -122,6 +124,18 @@ void Draw(QPainter &p, const QSize &size, const PinText &t, const QString &famil
 	p.drawText(body_rect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
 		QStringLiteral("%1 wants to play on this computer. Type this PIN in the app.").arg(who));
 	y += 58 * s;
+
+	if(t.wrong > 0)
+	{
+		QFont warn(family);
+		warn.setPixelSize(qRound(16 * s));
+		warn.setWeight(QFont::DemiBold);
+		p.setFont(warn);
+		p.setPen(QColor(255, 176, 92));
+		p.drawText(QRectF(card.left() + pad, y, card.width() - 2 * pad, 50 * s), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+			QStringLiteral("%1 wrong PINs were typed here lately. If that was not you, somebody keeps guessing.").arg(t.wrong));
+		y += 56 * s;
+	}
 
 	QFont foot(family);
 	foot.setPixelSize(qRound(15 * s));
@@ -209,6 +223,7 @@ int RunPinOverlay(int argc, char *argv[])
 	text.pin = argc > 2 ? QString::fromUtf8(argv[2]) : QString();
 	text.who = argc > 3 ? QString::fromUtf8(argv[3]) : QString();
 	text.seconds = argc > 4 ? std::clamp(std::atoi(argv[4]), 1, 3600) : 300;
+	text.wrong = argc > 5 ? std::clamp(std::atoi(argv[5]), 0, 999) : 0;
 	const QByteArray png = qgetenv("PSRPT_PIN_OVERLAY_PNG");
 #if defined(__linux__)
 	// Game Mode's windows are X11 windows on gamescope's Xwayland
