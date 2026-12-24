@@ -70,6 +70,7 @@ function look() {
     pads: [...document.querySelectorAll('.card .pad iframe')].filter((f) => f.contentDocument && f.contentDocument.querySelector('.controller, #gamepads, .fconsole')).length,
     names: [...document.querySelectorAll('.card .name')].filter((n) => n.offsetParent).length,
     entrance,
+    note: !!document.querySelector('.toast.joined'),
     alert: (document.querySelector('.sc-who, .bigrow .v') || {}).textContent || '',
     heard: Object.assign({ now: performance.now() }, window.heard),
   };
@@ -189,6 +190,12 @@ try {
   check('/?show=pads: every controller', most(parts.of('/?show=pads'), 'pads') >= 9, most(parts.of('/?show=pads'), 'pads'));
   webcams(parts.of('/?show=cams'));
   check('/?show=combined: the console\'s controller', most(parts.of('/?show=combined'), 'pads') === 1, most(parts.of('/?show=combined'), 'pads'));
+  // Who comes in arrives once on the stream: where the players are
+  for (const p of parts.pages.filter((one) => one.address.startsWith('/?show='))) {
+    const players = p.address === '/?show=players';
+    check(`${p.address}: who comes in ${players ? 'arrives in their entrance' : 'has a note, no entrance'}`,
+      p.seen.some((s) => s.entrance) === players && p.seen.some((s) => s.note) !== players, p.seen.map((s) => [s.entrance, s.note]));
+  }
   webcams(parts.of('/scene/current'));
   voices(parts.of('/?show=players'));
   voices(parts.of('/?show=combined'));

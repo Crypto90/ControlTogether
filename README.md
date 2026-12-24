@@ -523,7 +523,7 @@ Add to the overlay address:
 
 | Addition | Shows |
 | --- | --- |
-| `?show=players` | names, pictures, microphone state |
+| `?show=players` | names, pictures, microphone state, and the entrance of who comes in |
 | `?show=pads` | each player's controller |
 | `?show=cams` | the webcams |
 | `?show=combined` | the combined controller the game gets |

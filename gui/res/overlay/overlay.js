@@ -477,11 +477,13 @@
     const now = {};
     state.players.forEach(function (p) { now[p.slot] = p.name || ('Player ' + (p.slot + 1)); });
     // Not for everybody who was already there when the page came in. Who comes in arrives in their
-    // entrance (index.html, docs/entrances.md), which says who it is; a note only without one
+    // entrance (index.html, docs/entrances.md), which says who it is; a note only without one. Of several
+    // sources of one stream only the one with the players has the entrance
+    const arrivals = c.entrances !== false && window.psrptEntrances && (c.players || !params.has('show'));
     if (known) {
       state.players.forEach(function (p) {
         if (p.slot in known) return;
-        if (c.entrances !== false && window.psrptEntrances) {
+        if (arrivals) {
           window.psrptEntrances.play({
             entrance: p.entrance || 'hello', name: now[p.slot], picture: p.avatar ? '/avatar/' + p.avatar : '',
             accent: ENTRANCE_ACCENTS[p.slot % ENTRANCE_ACCENTS.length], seed: p.slot * 7,
