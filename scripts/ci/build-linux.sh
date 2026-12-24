@@ -2,7 +2,8 @@
 # CI entry point: builds the Linux AppImage.
 #
 # Meant to run inside docker.io/streetpea/chiaki-ng-builder:qt6.9.3 (the image
-# upstream chiaki-ng builds its AppImage in). To run the same thing locally:
+# upstream chiaki-ng builds its AppImage in; the workflow names it by its digest). To run
+# the same thing locally:
 #
 #   docker run --rm -v "$PWD:/work" -w /work \
 #       docker.io/streetpea/chiaki-ng-builder:qt6.9.3 scripts/ci/build-linux.sh

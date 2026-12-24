@@ -391,6 +391,7 @@ image, so the same build works on any machine with Docker:
 
 ```bash
 # Linux AppImage (about 5 minutes on 8 cores)
+# (the workflow names both images by their digests as well: .github/workflows/build.yml)
 docker run --rm -v "$PWD:/work" -w /work docker.io/streetpea/chiaki-ng-builder:qt6.9.3 scripts/ci/build-linux.sh
 
 # Windows zip (about 10 minutes the first time)
@@ -400,6 +401,22 @@ docker run --rm -v "$PWD:/work" -w /work debian:trixie scripts/ci/build-windows.
 The results land in `dist/` (the Linux build also makes controltogether-host's own AppImage there). Both also work on an arm64 machine (an Apple
 silicon Mac, for example); the Windows build is for x64 either way, the
 AppImage is for the machine's own architecture.
+
+## What the Linux build is made with
+
+The app and controltogether-host are built in the image upstream chiaki-ng builds its AppImage in:
+Qt 6.9.3 on Ubuntu 20.04 for x86_64 (glibc 2.31, so the app also starts on older systems) and on Ubuntu
+24.04 for aarch64. What Ubuntu 20.04 has too old, the build makes itself, each from a source with its
+SHA-256: NASM and OpenH264 (`scripts/build-ffmpeg.sh`).
+
+**Images and actions.** The workflows name every image by its digest, and actions that are not GitHub's
+own by their commit, so they stay the same until somebody changes them. Today's digest of an image:
+`docker buildx imagetools inspect docker.io/library/alpine:3.22`; Alpine's is also in
+`scripts/relay/Dockerfile.release`. What `apk` and `apt-get` install inside is the day's.
+
+**What packs the AppImages** (linuxdeploy, its Qt plugin, and the runtime each AppImage starts with) has its
+versions and SHA-256 in `scripts/build-appimage.sh`. After a change, compare what is in the AppImage before
+and after.
 
 ## The Windows build's libraries
 

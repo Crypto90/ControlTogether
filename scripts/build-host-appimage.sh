@@ -15,7 +15,7 @@
 #                               the app's AppImage, and so does "… psrpt-host install"
 #
 # Run by scripts/ci/build-linux.sh after scripts/build-appimage.sh, which built both programs
-# (build_appimage/gui) and fetched linuxdeploy and its Qt plugin (appimage/). Result:
+# (build_appimage/gui) and fetched linuxdeploy, its Qt plugin and the runtime (appimage/). Result:
 # appimage/psrpt-host.AppImage (build-linux.sh names the release's file).
 #
 #   scripts/build-host-appimage.sh [APPDIR]
@@ -47,6 +47,9 @@ for tool in linuxdeploy linuxdeploy-plugin-qt; do
 		exit 1
 	fi
 done
+
+export LDAI_RUNTIME_FILE="$ROOT/appimage/runtime-$ARCH"
+[ -f "$LDAI_RUNTIME_FILE" ] || { echo "$LDAI_RUNTIME_FILE is missing: run scripts/build-appimage.sh first" >&2; exit 1; }
 
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
@@ -99,6 +102,9 @@ APPRUN
 chmod 755 appimage/psrpt-host-AppRun
 # libva stays the system's (--exclude-library below); a system without any gets this copy
 scripts/appimage-libva-fallback.sh "$appdir"
+# The Qt plugin's start script goes nowhere, as in scripts/build-appimage.sh: AppRun stays the one above
+mkdir -p "$appdir/apprun-hooks"
+ln -sf /dev/null "$appdir/apprun-hooks/linuxdeploy-plugin-qt-hook.sh"
 
 cd appimage
 # Only what the two programs need: the xcb platform for the PIN's window, and the offscreen one,

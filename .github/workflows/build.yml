@@ -7,7 +7,8 @@
 #
 # Every build job is "run one script from scripts/ inside a public image or on
 # a stock runner", so a build can be reproduced on your own machine (the scripts
-# say how).
+# say how). The images are named by their digests, and actions that are not GitHub's own
+# by their commits: the same ones until somebody changes them here (docs/releasing.md).
 name: Build
 
 on:
@@ -64,16 +65,17 @@ jobs:
         run: git submodule update --init --recursive --depth 1 $SUBMODULES
 
       - name: Build
-        # In the image upstream chiaki-ng builds its AppImage in (Ubuntu 24.04,
-        # Qt 6.9.3), started the way the script's own header says, so that the
-        # image keeps its user and home directory
+        # In the image upstream chiaki-ng builds its AppImage in (Qt 6.9.3; Ubuntu 20.04
+        # for x86_64, 24.04 for aarch64), started the way the script's own header says,
+        # so that the image keeps its user and home directory
         run: |
           version="$(scripts/ci/version.sh)"
           echo "Runner: $(uname -sm), $(nproc) CPUs, building $version"
           docker run --rm -v "$PWD:/work" -w /work \
             -e PSRPT_VERSION="$version" \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e 'GIT_CONFIG_VALUE_0=*' \
-            docker.io/streetpea/chiaki-ng-builder:qt6.9.3 scripts/ci/build-linux.sh
+            docker.io/streetpea/chiaki-ng-builder:qt6.9.3@sha256:3f3b13c37a60d8ec297fb1cc1c8e5a5bbeb1ec52d20fe0cba9d9dec15f75f51d \
+            scripts/ci/build-linux.sh
 
       - name: Keep the AppImage as an artifact
         uses: actions/upload-artifact@v4
@@ -105,7 +107,8 @@ jobs:
         run: |
           version="$(scripts/ci/version.sh)"
           docker run --rm -v "$PWD:/work" -w /work -e PSRPT_VERSION="$version" \
-            docker.io/library/alpine:3.22 sh -c 'apk add --no-cache bash >/dev/null && scripts/ci/build-relay.sh linux'
+            docker.io/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
+            sh -c 'apk add --no-cache bash >/dev/null && scripts/ci/build-relay.sh linux'
 
       - name: Keep the relay as an artifact
         uses: actions/upload-artifact@v4
@@ -132,7 +135,8 @@ jobs:
         run: |
           version="$(scripts/ci/version.sh)"
           docker run --rm -v "$PWD:/work" -w /work -e PSRPT_VERSION="$version" -e GITHUB_SHA \
-            docker.io/library/alpine:3.22 sh -c 'apk add --no-cache bash >/dev/null && scripts/ci/build-pad.sh linux'
+            docker.io/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
+            sh -c 'apk add --no-cache bash >/dev/null && scripts/ci/build-pad.sh linux'
 
       - name: Keep the zip as an artifact
         uses: actions/upload-artifact@v4
@@ -147,7 +151,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container:
-      image: docker.io/library/debian:trixie
+      image: docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     defaults:
       run:
         shell: bash
