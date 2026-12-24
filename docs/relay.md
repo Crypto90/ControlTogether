@@ -208,7 +208,8 @@ Running a relay for others, such as the project's relay for supporters, is in
 
 - **The same version.** The relay has to speak the same co-play protocol as the
   app. An app that finds a relay of another version says so; update the relay
-  with the app.
+  with the app. An older one that still speaks it works too. Behind it, once you made
+  a new invite while you share, whoever joins in a web browser asks you to be let in.
 - **A link with a key.** Whoever has it can use your relay, that is your server's
   bandwidth, but cannot join your sessions with it: that takes an invite. If one
   got out, revoke its key; `--new-identity` makes every link ever printed useless.

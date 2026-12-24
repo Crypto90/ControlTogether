@@ -220,8 +220,8 @@ and a web page may talk to it as long as it answers with
   while the browser still asks, a microphone or webcam is let go again as soon as it opens.
 - **The host stays in control.** Browser guests can be muted, set to watching
   and removed like everybody else, "Make a new invite" locks all old links
-  out (the page of who is in gets the new key and comes back with it), and **Browsers allowed** on the Host page switches
-  the whole thing off.
+  out (the page of who is in gets the new key and comes back with it; one that still waits with an old link says that
+  the host did not let it in), and **Browsers allowed** on the Host page switches the whole thing off.
 
 The page is as trustworthy as where it is served from: whoever can change the
 files a guest loads could read the key. The built-in page is served straight

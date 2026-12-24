@@ -111,7 +111,9 @@ constexpr PacketType kRelayData = static_cast<PacketType>(0x63);
 enum TrunkFlags : uint8_t
 {
 	/** The relay takes guests in a web browser. */
-	kTrunkWeb = 1 << 0
+	kTrunkWeb = 1 << 0,
+	/** And only while the invite is the one their connection was opened with: a browser's Hello names no key. */
+	kTrunkWebByInvite = 1 << 1
 };
 
 enum class TrunkRefusal : uint8_t
@@ -669,7 +671,10 @@ class Relay
 
 		// Guests in a web browser: web is set before the thread starts and lives until it has ended
 		std::unique_ptr<WebGateway> web;
-		/** Which session a browser's note came through: the browser joins that one. */
+		/**
+		 * Which session a browser's note came through: the browser joins that one. Null: that session has a new
+		 * invite since (SetSecret()), and the browser is told so when it says Hello.
+		 */
 		std::map<uint64_t, Session *> web_sessions;
 		std::vector<std::pair<uint64_t, uint64_t>> web_closing; // gateway id, when
 

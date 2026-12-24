@@ -672,8 +672,8 @@ class Host
 		 * A new invite, while the session runs: from now on only the new key gets in, through
 		 * the address and through the meeting point (whose note moves to the new key's room).
 		 * Who is in stays, with the keys of their own connection; who knocks with the old invite
-		 * is forgotten. A guest whose connection breaks needs the new key to come back: `tell` says
-		 * whether those who are in get it (NewKey). Apps before 1.4.6 cannot take it.
+		 * is forgotten, and in a web browser turned away. A guest whose connection breaks needs the new
+		 * key to come back: `tell` says whether those who are in get it (NewKey). Apps before 1.4.6 cannot take it.
 		 */
 		void SetSecret(const Secret &secret, NewKeyFor tell = NewKeyFor::Nobody);
 		/**
@@ -1027,9 +1027,12 @@ class Host
 		/**
 		 * What the join policy, the lock and the host's answers say about this Hello. A
 		 * player is told apart by its player id, or by its nonce if it sends none.
+		 * @param ask it may have come with an earlier invite: it knocks also at an open door, and as one of admitted_before
 		 * @param network where it comes from (Address::Network())
 		 */
-		Admission CheckAdmission(const HelloPayload &hello, bool web, const std::string &network, uint64_t now_ms, Deferred &d);
+		Admission CheckAdmission(const HelloPayload &hello, bool web, bool ask, const std::string &network, uint64_t now_ms, Deferred &d);
+		/** This player gets in from now on. */
+		void LetIn(uint64_t player);
 		/** Whether a newcomer starts out with control, by the host's earlier choice or the policy. */
 		bool StartsInControl(uint64_t player_id) const;
 		/** Whether this guest's mouse and keyboard go to the game now (SetKeyMouseOn, SetGuestKeyMouse, may play). */
@@ -1063,6 +1066,8 @@ class Host
 		/** Players the host let in (or who were in) and refused or blocked, for this session. */
 		std::set<uint64_t> admitted_players;
 		std::set<uint64_t> refused_players;
+		/** Of the admitted ones, those who were not here for the invite's last change, or did not get the new key. */
+		std::set<uint64_t> admitted_before;
 		/** The viewer queue's tickets (AddTicket): who may come in at once, with what. */
 		struct Ticket
 		{
@@ -1419,8 +1424,13 @@ class Host
 		std::atomic<bool> web_on{false};
 		/** Connections that are closed a moment after the last packet for them went out. */
 		std::vector<std::pair<uint64_t, uint64_t>> web_closing; // peer, when
-		/** Browsers whose note has been acted on: a note stays at the meeting point for a while. */
+		/** Browsers whose note has been acted on, under this invite: a note stays at the meeting point for a while. */
 		std::deque<uint64_t> web_seen;
+		/**
+		 * The invite has changed since the start. A browser's Hello names no key: from then on it matters which
+		 * one its connection was opened with (HandleGateHello()).
+		 */
+		bool invite_changed = false;
 
 		// The relay (host_relay.cpp). relay_on is set before the network thread starts, and only
 		// ever switched off after that (FallBackFromRelay()); the rest is with the mutex.
@@ -1465,9 +1475,13 @@ class Host
 			uint64_t rx_ms = 0;
 			uint64_t keepalive_ms = 0;
 			uint32_t keepalive_seq = 0;
+			/** Not 0: the first keepalive with the new invite's key. Until it is answered the relay has the old one. */
+			uint32_t new_key_seq = 0;
 			/** Not 0: wait until then before asking again (it refused, or the name was not found). */
 			uint64_t retry_ms = 0;
 			bool web = false;
+			/** It turns away browsers whose connection was opened with an earlier invite (kTrunkWebByInvite). */
+			bool web_by_invite = false;
 			bool was_up = false;
 			std::string version;
 			std::string answers;

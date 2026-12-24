@@ -336,6 +336,7 @@ void Host::StopWith(ByeReason reason)
 		punches.clear();
 		web_closing.clear();
 		web_seen.clear();
+		invite_changed = false;
 		reach = HostReach();
 		trunk = Trunk();
 		web_on = false;
@@ -728,7 +729,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 		return;
 
 	KeepTicket(hello);
-	switch(CheckAdmission(hello, false, from.Network(), now_ms, d))
+	switch(CheckAdmission(hello, false, false, from.Network(), now_ms, d))
 	{
 		case Admission::In:
 			break;
@@ -822,7 +823,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->resend = budgets_left.Take(g->network, now_ms);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())
-		admitted_players.insert(hello.player_id);
+		LetIn(hello.player_id);
 
 	WelcomePayload welcome;
 	welcome.guest_nonce = hello.guest_nonce;
@@ -3088,9 +3089,14 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 			knocks.clear();
 			d.pending_changed = true;
 		}
+		web_seen.clear();
+		invite_changed = true;
+		admitted_before = admitted_players;
 		// Addresses met through the old room are not sent to any more
 		punches.clear();
 		d.logs.push_back("New invite: the ones handed out before do not get in any more");
+		if(relay_on && web_on && !trunk.web_by_invite)
+			d.logs.push_back("The relay is older than this app: who joins in a web browser from now on asks to be let in");
 		// The next viewers of a queue get this one (without the relay there are none)
 		if(queue_door && !relay_fell_back)
 		{
@@ -3100,7 +3106,10 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 		// The relay lets guests in with the invite's key: it gets the new one at once
 		const uint64_t now = NowMs();
 		if(relay_on)
+		{
+			trunk.new_key_seq = trunk.keepalive_seq + 1;
 			SendTrunkKeepalive(now);
+		}
 		// Who is in keeps coming back by themselves, with the new key; one still on its way is of no use now
 		number = ++new_key_number;
 		for(auto &entry : guests)
@@ -3110,7 +3119,10 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 			g.new_key_since_ms = 0;
 			g.new_key_sent_ms = 0;
 			if(told)
+			{
 				to_tell.insert(entry.first);
+				admitted_before.erase(g.player_id);
+			}
 			// Strangers may have come in with the key before: then this one is theirs, too
 			if(told && strangers_had_it)
 				stranger_keys.insert(secret);
@@ -4009,8 +4021,14 @@ static uint64_t KnockKey(const HelloPayload &hello)
 	return key | 1;
 }
 
-Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, const std::string &network, uint64_t now_ms,
-		Deferred &d)
+void Host::LetIn(uint64_t player)
+{
+	admitted_players.insert(player);
+	admitted_before.erase(player);
+}
+
+Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, bool ask, const std::string &network,
+		uint64_t now_ms, Deferred &d)
 {
 	const uint64_t player = KnockKey(hello);
 	if(refused_players.count(player))
@@ -4029,14 +4047,14 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 		return Admission::In;
 	}
 	// Who is in, or was in this session, comes back without being asked again. Not a viewer whose turn is over
-	bool known = admitted_players.count(player) > 0;
+	bool known = admitted_players.count(player) > 0 && !(ask && admitted_before.count(player));
 	for(auto &entry : guests)
 		known = known || (hello.player_id && entry.second->player_id == hello.player_id && entry.second->ticket.empty());
 	if(known)
 		return Admission::In;
 	if(locked)
 		return Admission::Locked;
-	if(config.join_policy != JoinPolicy::Ask && !ViewersDoor())
+	if(config.join_policy != JoinPolicy::Ask && !ViewersDoor() && !ask)
 		return Admission::In;
 
 	for(Knock &k : knocks)
@@ -4147,7 +4165,7 @@ void Host::SetJoinPolicy(JoinPolicy policy)
 		if(policy != JoinPolicy::Ask && !ViewersDoor() && !knocks.empty())
 		{
 			for(const Knock &k : knocks)
-				admitted_players.insert(k.player);
+				LetIn(k.player);
 			knocks.clear();
 			d.pending_changed = true;
 		}
@@ -4185,7 +4203,7 @@ void Host::Admit(uint64_t pending_id, bool allow)
 		if(it == knocks.end())
 			return;
 		if(allow)
-			admitted_players.insert(it->player);
+			LetIn(it->player);
 		else
 			refused_players.insert(it->player);
 		d.logs.push_back(it->name + (allow ? " was let in" : " was not let in"));
@@ -4409,7 +4427,7 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 		{
 			// A note stays at the meeting point for half a minute and is seen again and again
 			std::lock_guard<std::mutex> lock(mutex);
-			if(std::find(web_seen.begin(), web_seen.end(), offer.peer_id) != web_seen.end())
+			if(secret != config.secret || std::find(web_seen.begin(), web_seen.end(), offer.peer_id) != web_seen.end())
 				continue;
 			web_seen.push_back(offer.peer_id);
 			if(web_seen.size() > kMaxWebSeen)
@@ -4559,8 +4577,22 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 		return;
 	}
 
+	// What counts is the invite a browser's connection was opened with. The relay sees to that for its own;
+	// behind one that does not nobody can tell, and whoever comes is asked about
+	bool ask = false;
+	if(gate.browser && invite_changed)
+	{
+		if(gate.relay_peer)
+			ask = !trunk.web_by_invite;
+		else if(std::find(web_seen.begin(), web_seen.end(), gate.web_peer) == web_seen.end())
+		{
+			reject(RejectReason::Refused);
+			return;
+		}
+	}
+
 	KeepTicket(hello);
-	switch(CheckAdmission(hello, gate.browser, NetworkOf(gate.address), now_ms, d))
+	switch(CheckAdmission(hello, gate.browser, ask, NetworkOf(gate.address), now_ms, d))
 	{
 		case Admission::In:
 			break;
@@ -4649,7 +4681,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->resend = budgets_left.Take(g->network, now_ms);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())
-		admitted_players.insert(hello.player_id);
+		LetIn(hello.player_id);
 
 	WelcomePayload welcome;
 	welcome.conn_id = g->conn_id;

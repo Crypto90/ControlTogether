@@ -514,6 +514,7 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 		trunk.rx_ms = now_ms;
 		trunk.address_index = index;
 		trunk.web = (flags & kTrunkWeb) != 0;
+		trunk.web_by_invite = (flags & kTrunkWebByInvite) != 0;
 		trunk.version = version;
 		web_on = config.web.enabled && trunk.web;
 		d.logs.push_back(trunk.was_up ? std::string("Connected to the relay again")
@@ -543,12 +544,15 @@ void Host::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms,
 	switch(static_cast<TrunkMessage>(data[0]))
 	{
 		case TrunkMessage::KeepaliveAck: {
-			r.U32();
+			const uint32_t seq = r.U32();
 			r.U16();
 			const uint8_t flags = r.U8();
 			if(!r.ok())
 				break;
+			if(seq >= trunk.new_key_seq)
+				trunk.new_key_seq = 0;
 			trunk.web = (flags & kTrunkWeb) != 0;
+			trunk.web_by_invite = (flags & kTrunkWebByInvite) != 0;
 			web_on = config.web.enabled && trunk.web;
 			break;
 		}
@@ -559,6 +563,9 @@ void Host::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms,
 			gate.address = r.Str8();
 			const uint8_t version = r.U8();
 			if(!r.ok() || !gate.relay_peer)
+				break;
+			// The relay let it through with the invite from before: it asks again
+			if(trunk.new_key_seq)
 				break;
 			// A browser only where the host lets browsers in
 			if(gate.browser && !config.web.enabled)

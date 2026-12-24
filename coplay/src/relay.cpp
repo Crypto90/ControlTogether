@@ -1036,6 +1036,18 @@ void Relay::SetSecret(Session &s, const Secret &secret)
 	// Browsers on their way in were answered under the old key
 	s.web_seen.clear();
 	s.answers_dirty = true;
+	// And who is not in yet does not get in over a connection opened with that key
+	const uint64_t close_ms = NowMs() + config.web.connect_timeout_ms;
+	for(auto &entry : web_sessions)
+	{
+		const Peer *p = entry.second == &s ? FindByWebPeer(entry.first) : nullptr;
+		if(entry.second != &s || (p && p->welcomed))
+			continue;
+		if(p)
+			peers.erase(p->id);
+		entry.second = nullptr;
+		web_closing.emplace_back(entry.first, close_ms); // at the latest: one may still be connecting
+	}
 }
 
 void Relay::HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d)
@@ -1244,7 +1256,7 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	w.U32(p.id);
 	w.U8(kRelayVersion);
 	w.U8(kProtocolVersion);
-	w.U8(web ? kTrunkWeb : 0);
+	w.U8(web ? kTrunkWeb | kTrunkWebByInvite : 0);
 	w.Str8(config.version);
 	// Since 0.9.5: the most to send for each guest (RelayConfig::max_kbps). At the end: apps
 	// before read only up to the version; relays before send none, which is no limit
@@ -1344,7 +1356,7 @@ void Relay::HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uin
 			w.U8(static_cast<uint8_t>(TrunkMessage::KeepaliveAck));
 			w.U32(seq);
 			w.U16(guests);
-			w.U8(web ? kTrunkWeb : 0);
+			w.U8(web ? kTrunkWeb | kTrunkWebByInvite : 0);
 			SendTrunk(s, m);
 			break;
 		}
@@ -1925,7 +1937,10 @@ void Relay::Tick(uint64_t now_ms, Deferred &d)
 				continue;
 			}
 			if(!FindByWebPeer(it->first))
+			{
 				web->Close(it->first);
+				web_sessions.erase(it->first);
+			}
 			it = web_closing.erase(it);
 		}
 	}
@@ -1963,6 +1978,14 @@ void Relay::OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size)
 		{
 			// It joins the session whose host handed its note on
 			auto session = web_sessions.find(web_peer);
+			if(session != web_sessions.end() && !session->second)
+			{
+				uint8_t frame[2 + kHandshakeNonceSize] = { static_cast<uint8_t>(PacketType::Reject) };
+				frame[1 + kHandshakeNonceSize] = static_cast<uint8_t>(RejectReason::Refused);
+				web->Send(web_peer, frame, sizeof(frame));
+				web_closing.emplace_back(web_peer, now + kCloseDelayMs);
+				return;
+			}
 			if(session == web_sessions.end() || !session->second->up || !session->second->have_secret)
 				return;
 			p = NewPeer(*session->second, web->PeerAddress(web_peer), data + 2, size - 2, now);
