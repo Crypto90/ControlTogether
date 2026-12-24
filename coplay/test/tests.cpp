@@ -6231,6 +6231,48 @@ TEST(net_the_room_that_follows_remembers_its_players)
 	CHECK(!carl.Connect());
 }
 
+TEST(net_a_new_invite_made_while_the_room_waits_is_the_one_that_gets_in)
+{
+	// The host's console is lost: this room is over, the one that follows not there yet. A new invite made then, in
+	// either of them, is the room's as it comes back; who was in needs it, too, and has their place with it
+	for(const bool in_the_next : { false, true })
+	{
+		TestHost h;
+		TestGuest ann(h.MakeInvite(), "Ann", 0, 3000, std::vector<uint8_t>(), 0x1111);
+		TestGuest tom(h.MakeInvite(), "Tom", 0, 3000, std::vector<uint8_t>(), 0x2222);
+		CHECK(ann.Connect() && tom.Connect());
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+		const uint8_t place = tom.client->Welcome().slot;
+		const HostMemory memory = h.host->Memory();
+		HostConfig config = h.config;
+		config.port = h.host->Port();
+		h.host->StopForReconnect();
+		CHECK(WaitFor([&] { return ann.disconnects == 1 && tom.disconnects == 1; }, 1000));
+
+		const Secret fresh = GenerateSecret();
+		if(!in_the_next)
+		{
+			h.host->SetSecret(fresh, NewKeyFor::GuestsInside);
+			config.secret = fresh;
+		}
+		Host next(config, HostCallbacks());
+		next.Remember(memory);
+		if(in_the_next)
+			next.SetSecret(fresh, NewKeyFor::GuestsInside);
+		std::string error;
+		CHECK(next.Start(&error));
+		Invite old_invite = h.MakeInvite(), new_invite;
+		old_invite.port = config.port;
+		new_invite = old_invite;
+		new_invite.secret = fresh;
+		TestGuest with_the_old(old_invite, "Ann", 0, 1000, std::vector<uint8_t>(), 0x1111);
+		CHECK(!with_the_old.Connect());
+		TestGuest with_the_new(new_invite, "Tom", 0, 3000, std::vector<uint8_t>(), 0x2222);
+		CHECK(with_the_new.Connect());
+		CHECK(with_the_new.client->Welcome().slot == place);
+	}
+}
+
 TEST(net_replayed_packets_are_ignored)
 {
 	// A recorded Input packet sent again later must not move the controller

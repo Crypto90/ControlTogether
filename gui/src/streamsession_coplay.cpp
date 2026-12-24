@@ -115,6 +115,8 @@ struct CoPlayState
 	// host
 	std::unique_ptr<coplay::Host> host;
 	std::atomic<bool> hosting{false};
+	/** The host starts, stops and gets a new invite (CoPlayNewInvite()) one after the other, whichever thread it is. */
+	QMutex host_mutex;
 	QString host_name;
 
 	// guest
@@ -1537,6 +1539,7 @@ void StreamSession::CoPlayStopHost()
 	if(!coplay->host)
 		return;
 	CoPlayPictureStop();
+	QMutexLocker locker(&coplay->host_mutex);
 	// Guests wait for a host that is getting its console back, or that keeps its room while the
 	// console sleeps or wakes, and leave one that is done
 	if(reconnect_wanted || keep_guests)
@@ -1629,6 +1632,11 @@ bool StreamSession::IsCoPlayGuest() const
 bool StreamSession::IsCoPlayHosting() const
 {
 	return coplay && coplay->host && coplay->hosting;
+}
+
+bool StreamSession::CoPlayHasRoom() const
+{
+	return coplay && coplay->host;
 }
 
 QList<StreamStats::GuestValues> StreamSession::GetCoPlayGuestStats() const
@@ -2557,12 +2565,26 @@ void StreamSession::coplayNewInvite()
 
 void StreamSession::CoPlayNewInvite(coplay::NewKeyFor tell)
 {
-	if(!IsCoPlayHosting())
+	if(!CoPlayHasRoom())
 		return;
 	const coplay::Secret secret = coplay::GenerateSecret();
-	coplay->host->SetSecret(secret, tell);
+	bool waits = false;
+	{
+		// A room that waits for its console starts with it, here or in the session after this one (CoPlayRememberKey())
+		QMutexLocker locker(&coplay->host_mutex);
+		waits = !coplay->hosting;
+		coplay->host->SetSecret(secret, tell);
+	}
 	CoPlayUseSecret(secret);
 	CHIAKI_LOGI(GetChiakiLog(), "Play Together: new invite; the ones handed out before do not get in any more");
+	// Nobody is connected who could be handed it
+	if(waits && coplay->had_friend)
+		emit CoPlayNotice(CoPlayInviteForThoseWhoWereIn());
+}
+
+QString StreamSession::CoPlayInviteForThoseWhoWereIn()
+{
+	return tr("Your session has a new invite, and nobody who was in has it: send it to them, so that they can join again. Friends in your Friends list get in through your status.");
 }
 
 void StreamSession::coplayStartOver()
@@ -3887,9 +3909,14 @@ void StreamSession::CoPlayOnEvent(ChiakiEvent *event)
 	{
 		case CHIAKI_EVENT_CONNECTED: {
 			std::string error;
-			if(host->Start(&error))
+			bool started = false;
 			{
-				coplay->hosting = true;
+				QMutexLocker locker(&coplay->host_mutex);
+				started = host->Start(&error);
+				coplay->hosting = started;
+			}
+			if(started)
+			{
 				CHIAKI_LOGI(GetChiakiLog(), "Play Together: sharing this session on UDP port %u", host->Port());
 				QMetaObject::invokeMethod(this, [this] { CoPlayStartMedia(); }, Qt::QueuedConnection);
 				QMetaObject::invokeMethod(this, [this] { CoPlayOnSharingStarted(); }, Qt::QueuedConnection);

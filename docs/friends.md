@@ -259,8 +259,10 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
   one, which everybody in it is handed. That friend leaves it first, if they are in: known by their friends identity
   where their app answers to it, otherwise by their name. When nobody in the session is recognised as them, everybody
   stays, the new invite goes only to players whose app proved that they are somebody else, and a notice tells you:
-  remove the player yourself if one of them is that friend, and send the new invite to who needs it. Off, the invite
-  stays. Phones and tablets have a new invite for every session, so there is nothing to choose.
+  remove the player yourself if one of them is that friend, and send the new invite to who needs it. A session that is
+  just getting its console back, or waking it, comes back with the new invite. Nobody is connected then who could be
+  handed it, so a notice tells you to send it to who was in. Off, the invite stays. Phones and tablets have a new
+  invite for every session, so there is nothing to choose.
 - **Groups:** the one who made a group and the admins they choose can **remove** members and **ban**
   them: everybody's sender keys are made anew without them, and the group box refuses the banned
   one's token. **Who can add people** is a group setting. Who is in a group is part of the group's

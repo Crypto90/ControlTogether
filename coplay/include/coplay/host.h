@@ -674,6 +674,7 @@ class Host
 		 * Who is in stays, with the keys of their own connection; who knocks with the old invite
 		 * is forgotten, and in a web browser turned away. A guest whose connection breaks needs the new
 		 * key to come back: `tell` says whether those who are in get it (NewKey). Apps before 1.4.6 cannot take it.
+		 * Before Start() and after Stop() nobody is in, and Start() goes by the new key; not while one of them runs.
 		 */
 		void SetSecret(const Secret &secret, NewKeyFor tell = NewKeyFor::Nobody);
 		/**

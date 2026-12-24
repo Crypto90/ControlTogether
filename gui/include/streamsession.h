@@ -1377,6 +1377,8 @@ class StreamSession : public QObject
 		/** A guest whose host lets guests put the console to sleep when they leave. */
 		bool CoPlayGuestMaySleep() const;
 		bool IsCoPlayHosting() const;
+		/** It has a room of its own: IsCoPlayHosting(), or not now, as its console is not there yet or was lost. */
+		bool CoPlayHasRoom() const;
 		QString GetCoPlayInvite() const;
 		/** The invites as people see and copy them ("controltogether://…"); the ones above go to servers and apps. */
 		QString GetCoPlayInviteShown() const;
@@ -1443,8 +1445,11 @@ class StreamSession : public QObject
 		 * The host: a new invite while the session runs. The ones handed out before do not get
 		 * in any more; who is in stays, and is handed the new one (not who came through the viewer queue),
 		 * so that they get back in when their connection breaks. The new key is kept for later sessions (CoPlayNewKey).
+		 * A room that waits for its console comes back with it, and the host is told that who was in needs it.
 		 */
 		Q_INVOKABLE void coplayNewInvite();
+		/** What the host is told then. */
+		static QString CoPlayInviteForThoseWhoWereIn();
 		/**
 		 * The host removed or blocked a friend: out of the room first, if they are in, then a new invite for who else is.
 		 * Who proved to be a friend (coplayLookForFriends()) is that one, whatever their name; of anybody else the

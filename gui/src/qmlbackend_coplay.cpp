@@ -342,7 +342,8 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
 
 void QmlBackend::coplayNewInvite(const QString &fp, const QString &name)
 {
-    const bool in_room = session && session->IsCoPlayHosting() && !session->GetCoPlayPublic();
+    // Also a room that waits for its console: it comes back with the new one
+    const bool in_room = session && session->CoPlayHasRoom() && !session->GetCoPlayPublic();
     if (in_room && !fp.isEmpty())
         session->CoPlayNewInviteWithout(fp, name);
     else if (in_room)
@@ -350,6 +351,13 @@ void QmlBackend::coplayNewInvite(const QString &fp, const QString &name)
     // The session's is the private one (CoPlayNewKey), but in a room that was public before
     if (!in_room || session->CoPlayUsesPublicKey())
         settings_qml->coplayNewKey();
+    // The computer's nap is over and the way to the console not there yet: the room goes on as it is remembered
+    if (!session && (resume_session || psn_reconnect_timer->isActive()) && session_info.coplay_memory && !session_info.coplay_public) {
+        session_info.coplay_secret = session_info.coplay_was_public
+            ? QString::fromStdString(coplay::SecretToString(coplay::GenerateSecret())) : settings->GetCoPlaySecret();
+        if (session_info.coplay_memory->had_friend)
+            emit error(tr("Play Together"), StreamSession::CoPlayInviteForThoseWhoWereIn());
+    }
 }
 
 void QmlBackend::coplayCancelJoin()
