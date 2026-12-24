@@ -1530,8 +1530,14 @@ int main(int argc, char **argv)
 		const QVariantList devices = a3.Devices();
 		CHECK(devices.size() == 3);
 		int marked = 0;
+		QString third;
 		for(const QVariant &d : devices)
-			marked += d.toMap().value(QStringLiteral("me")).toBool() ? 1 : 0;
+		{
+			if(!d.toMap().value(QStringLiteral("me")).toBool())
+				continue;
+			marked++;
+			third = d.toMap().value(QStringLiteral("id")).toString();
+		}
 		CHECK(marked == 1);
 		b.send(fa, QStringLiteral("Three devices now?"));
 		Settle({ &b });
@@ -1539,6 +1545,14 @@ int main(int argc, char **argv)
 		CHECK(Texts(a3, fb, false).contains(QStringLiteral("Three devices now?")));
 		a3.disable();
 		Settle({ &a3 });
+		// It is off the card, which her other devices only ask for again after a while. Taken off their lists as well,
+		// they know it at once: the group below needs the one that acts for her to be one that is still there
+		for(FriendsClient *device : { &a, &a2 })
+		{
+			device->removeDevice(third);
+			Settle({ device });
+			CHECK(device->Devices().size() == 2);
+		}
 		// A link that was never made leads nowhere
 		FriendsClient a4;
 		a4.SetStorage(dir.filePath(QStringLiteral("a4")), QString());
