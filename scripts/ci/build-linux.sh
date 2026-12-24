@@ -125,6 +125,8 @@ echo "== Room codes"
 build_appimage/gui/roomcode-test
 echo "== Pictures from other people"
 QT_QPA_PLATFORM=offscreen build_appimage/gui/safeimage-test
+echo "== The players' webcam pictures, decoded beside the interface"
+QT_QPA_PLATFORM=offscreen build_appimage/gui/camdecoder-test
 echo "== The room's music player"
 QT_QPA_PLATFORM=offscreen build_appimage/gui/musicfiles-test
 echo "== The controller press sounds"

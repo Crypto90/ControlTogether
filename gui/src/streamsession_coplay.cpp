@@ -13,6 +13,7 @@
 #include <streamsession.h>
 #include <coplayaddress.h>
 #include <coplaycamera.h>
+#include <camdecoder.h>
 #include <voicechat.h>
 #include <roommusic.h>
 #include <presssounds.h>
@@ -356,6 +357,8 @@ struct CoPlayState
 	QHash<int, QByteArray> cam_jpeg;
 	QHash<int, quint64> cam_serial;
 	std::atomic<int> cam_serial_total{0};
+	/** The other players' webcam pictures, decoded beside our thread. */
+	std::unique_ptr<CamDecoder> cam_decoder;
 	// Going live (livestream.h): we stream right now, and we ask the others to leave us out of theirs
 	bool live = false;
 	bool no_streams = false;
@@ -600,6 +603,16 @@ static QString JoinPolicyName(int policy)
 void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 {
 	coplay = new CoPlayState;
+	coplay->cam_decoder = std::make_unique<CamDecoder>([this](int slot, const QByteArray &jpeg, const QImage &image) {
+		{
+			QMutexLocker locker(&coplay->cam_mutex);
+			coplay->cam_jpeg[slot] = jpeg;
+			coplay->cam_serial[slot]++;
+		}
+		CoPlayCamProvider::Set(slot, image);
+		coplay->cam_serial_total++;
+		emit CoPlayCamChanged();
+	});
 	CoPlayChatInit(connect_info.coplay_chat_previews);
 	chiaki_opus_decoder_get_sink(&opus_decoder, &coplay->opus_sink);
 	coplay->mix_mode = connect_info.coplay_mix_mode;
@@ -5398,25 +5411,11 @@ void StreamSession::CoPlayOnVoice(int slot, const uint8_t *data, size_t size)
 
 void StreamSession::CoPlayOnCamFrame(int slot, const QByteArray &jpeg)
 {
-	// On a network thread; decoding the picture is work for ours
+	// On a network thread
 	if(!coplay->show_cams)
 		return;
 	ClipCam(slot, jpeg);
-	QMetaObject::invokeMethod(this, [this, slot, jpeg] {
-		if(!coplay)
-			return;
-		const QImage image = safeimage::Read(jpeg, QSize(), coplay::kMaxCamSide);
-		if(image.isNull())
-			return;
-		{
-			QMutexLocker locker(&coplay->cam_mutex);
-			coplay->cam_jpeg[slot] = jpeg;
-			coplay->cam_serial[slot]++;
-		}
-		CoPlayCamProvider::Set(slot, image);
-		coplay->cam_serial_total++;
-		emit CoPlayCamChanged();
-	}, Qt::QueuedConnection);
+	coplay->cam_decoder->Push(slot, jpeg);
 }
 
 void StreamSession::CoPlaySyncPlayers(const QVariantList &players)
@@ -5451,6 +5450,7 @@ void StreamSession::CoPlaySyncPlayers(const QVariantList &players)
 			coplay->voice->ForgetPlayer(slot);
 		if(!camera[slot])
 		{
+			coplay->cam_decoder->Forget(slot);
 			QMutexLocker locker(&coplay->cam_mutex);
 			if(coplay->cam_jpeg.remove(slot))
 			{

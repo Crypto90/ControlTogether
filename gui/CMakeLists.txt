@@ -130,6 +130,8 @@ set(SOURCE_FILES
 	include/roommusicfiles.h
 	src/roommusicfiles.cpp
 	include/safeimage.h
+	include/camdecoder.h
+	src/camdecoder.cpp
 	include/devicecheck.h
 	src/devicecheck.cpp
 	include/gamecomputersetup.h
@@ -681,6 +683,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(safeimage-test "${CMAKE_SOURCE_DIR}/test/safeimage.cpp" include/safeimage.h include/coplaylinkpreview.h src/coplaylinkpreview.cpp)
 	target_include_directories(safeimage-test PRIVATE include)
 	target_link_libraries(safeimage-test coplay Qt::Core Qt::Gui Qt::Network)
+	# The players' webcam pictures (test/camdecoder.cpp): decoded beside the interface's thread, the newest one wins
+	add_executable(camdecoder-test "${CMAKE_SOURCE_DIR}/test/camdecoder.cpp" include/camdecoder.h src/camdecoder.cpp include/safeimage.h)
+	target_include_directories(camdecoder-test PRIVATE include)
+	target_link_libraries(camdecoder-test coplay Qt::Core Qt::Gui)
 	# The room's music player (test/roommusicfiles.cpp): a folder, its tags and cover, playing, the next track, shuffle
 	add_executable(musicfiles-test "${CMAKE_SOURCE_DIR}/test/roommusicfiles.cpp" include/roommusicfiles.h src/roommusicfiles.cpp
 		include/sounddecoder.h src/sounddecoder.cpp)
