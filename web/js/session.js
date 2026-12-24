@@ -75,6 +75,39 @@ class LooseSequence {
   }
 }
 
+/** Which webcam pictures of one player are taken: about 20 a second, each whole (CamRate, coplay/media.h). */
+export class CamRate {
+  constructor() {
+    this.taken = null;
+    this.leftOut = null;
+    this.lastMs = 0;
+    this.creditMs = 500;
+  }
+
+  accept(seq, now) {
+    const since = Math.max(0, now - this.lastMs);
+    // Silent for a while: the sender may have started over with any number
+    if (since > 1000) this.reset();
+    this.lastMs = now;
+    this.creditMs = Math.min(this.creditMs + since, 500);
+    if (seq === this.taken) return true;
+    if (this.leftOut !== null && ((seq - this.leftOut) | 0) <= 0) return false;
+    if (this.taken !== null && ((seq - this.taken) | 0) < 0) return false;
+    if (this.creditMs < 50) {
+      this.leftOut = seq;
+      return false;
+    }
+    this.creditMs -= 50;
+    this.taken = seq;
+    return true;
+  }
+
+  /** The webcam was switched off: the next one may start with any number. */
+  reset() {
+    this.taken = this.leftOut = null;
+  }
+}
+
 export class Session {
   /**
    * @param {object} options
@@ -132,6 +165,7 @@ export class Session {
     /** Our own music's frames to the room, numbered. */
     this.musicUpSeq = 0;
     this.voiceIn = new Map();
+    this.camRates = new Map(); // slot -> CamRate
     this.voiceSeq = 0;
     this.camSeq = 0;
     this.haveHaptics = false;
@@ -698,6 +732,9 @@ export class Session {
         s.receivedMs = nowMs();
         this.state = s;
         if (this.controlOut && this.welcome && s.control.holder !== this.welcome.slot) this.controlOut = null;
+        for (const [slot, rate] of this.camRates) {
+          if (!s.participants.some((p) => p.slot === slot && (p.media & P.MEDIA_CAMERA))) rate.reset();
+        }
         for (const p of s.participants) {
           this.wantBlob(p.avatar);
           if (p.look && p.look.kind === P.LOOK_SKIN) this.wantBlob(p.look.skin);
@@ -804,7 +841,13 @@ export class Session {
       }
       case P.PT.Cam: {
         const c = P.readCam(payload);
-        if (c && (this.want & P.WANT_CAMS) && this.h.onCamFragment) this.h.onCamFragment(c, now);
+        if (!c || !(this.want & P.WANT_CAMS) || !this.h.onCamFragment) break;
+        // Only of players whose webcam is on, and a few pictures a second of each
+        const from = this.state && this.state.participants.find((p) => p.slot === c.slot);
+        if (!from || !(from.media & P.MEDIA_CAMERA)) break;
+        let rate = this.camRates.get(c.slot);
+        if (!rate) this.camRates.set(c.slot, (rate = new CamRate()));
+        if (rate.accept(c.frameSeq, now)) this.h.onCamFragment(c, now);
         break;
       }
       case P.PT.Chat: {

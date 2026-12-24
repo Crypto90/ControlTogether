@@ -1265,6 +1265,22 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				std::lock_guard<std::mutex> lock(chat_mutex);
 				control_sends_left = 0;
 			}
+			const uint32_t cams_before = cams_on;
+			cams_on = 0;
+			for(const Participant &p : s.participants)
+			{
+				if(p.slot <= kMaxGuests && (p.media & kMediaCamera))
+					cams_on |= 1u << p.slot;
+			}
+			// Off, or somebody else's place now: the next pictures there may start with any number
+			for(size_t slot = 0; slot <= kMaxGuests; slot++)
+			{
+				if(((cams_before & ~cams_on) >> slot) & 1)
+				{
+					cam_in[slot].Reset();
+					cam_rate[slot].Reset();
+				}
+			}
 			{
 				// Fetch the pictures we do not have yet
 				std::lock_guard<std::mutex> lock(blob_mutex);
@@ -1638,7 +1654,10 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			CamFragmentHeader h;
 			if(!r.ok() || slot > kMaxGuests || !ReadCamFragmentHeader(r, h))
 				break;
-			if(!(want & kWantCams) || !cam_in[slot].OnFragment(h, r.cursor(), r.remaining(), now_ms))
+			// Only of players whose webcam is on, and a few pictures a second of each
+			if(!(want & kWantCams) || !((cams_on >> slot) & 1) || !cam_rate[slot].Accept(h.frame_seq, now_ms))
+				break;
+			if(!cam_in[slot].OnFragment(h, r.cursor(), r.remaining(), now_ms))
 				break;
 			if(!IsSaneImage(cam_in[slot].Frame().data(), cam_in[slot].Frame().size(), kMaxCamSide))
 				break;

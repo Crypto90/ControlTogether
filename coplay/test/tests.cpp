@@ -2123,6 +2123,17 @@ static uint8_t FlagsOf(TestGuest &g, uint8_t slot)
 	return 0;
 }
 
+/** What a guest's app was told of a player's microphone and webcam (MediaFlags). */
+static uint8_t MediaOf(TestGuest &g, uint8_t slot)
+{
+	for(const Participant &p : g.LastState().participants)
+	{
+		if(p.slot == slot)
+			return p.media;
+	}
+	return 0;
+}
+
 TEST(net_guest_sends_the_console_to_sleep_only_where_the_host_allows_and_last_out)
 {
 	// By default only the host decides: a guest is told so, and asking changes nothing
@@ -5993,11 +6004,13 @@ TEST(net_only_sane_pictures_reach_an_app)
 
 	// Webcam: the frame in between is dropped, for the host and for the others
 	const std::vector<uint8_t> frame = AsJpeg(FakeImage(5000, 1)), wide = AsJpeg(FakeImage(5000, 2), 16000, 16000);
+	const uint8_t slot = mal.client->Welcome().slot;
+	mal.client->SetMedia(kMediaCamera);
+	CHECK(WaitFor([&] { return (MediaOf(ann, slot) & kMediaCamera) != 0; }, 3000));
 	mal.client->SendCamFrame(huge.data(), huge.size());
 	mal.client->SendCamFrame(wide.data(), wide.size());
 	mal.client->SendCamFrame(svg.data(), svg.size());
 	mal.client->SendCamFrame(frame.data(), frame.size());
-	const uint8_t slot = mal.client->Welcome().slot;
 	CHECK(WaitFor([&] { return ann.CamCount(slot) > 0; }, 3000));
 	SleepMs(100);
 	{
@@ -6050,6 +6063,8 @@ TEST(net_only_sane_pictures_reach_an_app)
 	TestGuest eve(bad.MakeInvite(), "Eve", kWantAll | kWantMusic | kWantCams);
 	CHECK(eve.Connect());
 	CHECK(WaitFor([&] { return avatar_of(eve.LastState(), "Host") == MakeBlobRef(huge); }, 3000));
+	bad.host->SetLocalMedia(kMediaCamera);
+	CHECK(WaitFor([&] { return (MediaOf(eve, 0) & kMediaCamera) != 0; }, 3000));
 	bad.host->SetMusicNow(mine, svg);
 	bad.host->SetMusicList(huge);
 	bad.host->SendChat("", embed, huge);
@@ -6391,6 +6406,41 @@ TEST(cam_assembler)
 	h = p2.headers[0];
 	h.total_size = 10; // does not hold a full fragment
 	CHECK(!a.OnFragment(h, p2.bodies[0].data(), p2.bodies[0].size(), now));
+}
+
+TEST(cam_rate)
+{
+	// About twenty a second, each picture with all its fragments or with none
+	CamRate rate;
+	uint32_t taken = 0;
+	bool whole = true;
+	for(uint32_t seq = 1; seq <= 2000; seq++) // 200 a second for ten seconds
+	{
+		const uint64_t now = 5000 + seq * 5;
+		const bool first = rate.Accept(seq, now);
+		taken += first;
+		for(int i = 0; i < 5; i++)
+			whole = whole && rate.Accept(seq, now + static_cast<uint64_t>(i)) == first;
+	}
+	CHECK(whole);
+	CHECK(taken >= 200 && taken <= 211);
+	// The apps' fastest, 16 a second: every one, also after a stall that hands over several together
+	CamRate steady;
+	bool all = true;
+	for(uint32_t seq = 1; seq < 200; seq++)
+	{
+		const uint64_t sent = 5000 + seq * 62;
+		const uint64_t came = seq >= 100 && seq < 107 ? 5000 + 107 * 62 : sent;
+		all = all && steady.Accept(seq, came);
+	}
+	CHECK(all);
+	// A straggler of an older picture is none; after a second without any the numbers may start over
+	CHECK(!steady.Accept(150, 5000 + 200 * 62));
+	CHECK(steady.Accept(3, 5000 + 200 * 62 + 1100));
+	// Switched off and on again: at once
+	CHECK(!steady.Accept(1, 5000 + 200 * 62 + 1200));
+	steady.Reset();
+	CHECK(steady.Accept(1, 5000 + 200 * 62 + 1200));
 }
 
 TEST(voice_sequence)
@@ -7136,6 +7186,8 @@ TEST(net_a_blocked_webcam_and_chat_reach_nobody)
 	CHECK(b.Connect());
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
 	const uint8_t slot_a = a.client->Welcome().slot;
+	a.client->SetMedia(kMediaCamera);
+	CHECK(WaitFor([&] { return (MediaOf(b, slot_a) & kMediaCamera) != 0; }, 2000));
 
 	h.host->SetGuestCamBlocked(slot_a, true);
 	h.host->SetGuestChatBlocked(slot_a, true);
@@ -7170,6 +7222,7 @@ TEST(net_a_blocked_webcam_and_chat_reach_nobody)
 		std::lock_guard<std::mutex> lock(a.mutex);
 		return !a.states.empty() && a.states.back().rights == 0;
 	}, 2000));
+	CHECK(WaitFor([&] { return (MediaOf(b, slot_a) & kMediaCamera) != 0; }, 2000));
 	a.client->SendCamFrame(picture.data(), picture.size());
 	a.client->SendChat("now it works", ChatEmbed{}, {});
 	CHECK(WaitFor([&] { return b.CamCount(slot_a) == 1; }, 3000));
@@ -7481,6 +7534,9 @@ TEST(net_webcam_pictures_reach_everyone)
 	CHECK(blind.Connect());
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 3; }, 2000));
 	uint8_t slot_a = a.client->Welcome().slot;
+	a.client->SetMedia(kMediaCamera);
+	h.host->SetLocalMedia(kMediaCamera);
+	CHECK(WaitFor([&] { return (MediaOf(b, slot_a) & kMediaCamera) && (MediaOf(b, 0) & kMediaCamera) && (MediaOf(a, 0) & kMediaCamera); }, 2000));
 
 	std::vector<std::vector<uint8_t>> pictures;
 	for(uint32_t i = 0; i < 12; i++)
@@ -7488,7 +7544,7 @@ TEST(net_webcam_pictures_reach_everyone)
 	for(const auto &picture : pictures)
 	{
 		a.client->SendCamFrame(picture.data(), picture.size());
-		SleepMs(5);
+		SleepMs(60);
 	}
 	CHECK(WaitFor([&] { return b.CamCount(slot_a) == pictures.size(); }, 3000));
 	CHECK(WaitFor([&] {
@@ -7540,18 +7596,20 @@ TEST(net_webcam_pictures_arrive_whole_or_not_at_all)
 	CHECK(b.Connect());
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
 	uint8_t slot_a = a.client->Welcome().slot;
+	a.client->SetMedia(kMediaCamera);
+	CHECK(WaitFor([&] { return (MediaOf(b, slot_a) & kMediaCamera) != 0; }, 2000));
 
 	a.client->SetSimulatedLoss(0.03, 5);
 	h.host->SetSimulatedLoss(0.03, 6);
 
 	std::map<uint32_t, std::vector<uint8_t>> sent; // by seed, which is in the picture
-	for(uint32_t i = 0; i < 150; i++)
+	for(uint32_t i = 0; i < 80; i++)
 	{
 		std::vector<uint8_t> picture = FakePicture(8000, 1000 + i);
 		picture[20] = static_cast<uint8_t>(i);
 		sent[i] = picture;
 		a.client->SendCamFrame(picture.data(), picture.size());
-		SleepMs(3);
+		SleepMs(52);
 	}
 	SleepMs(300);
 	std::lock_guard<std::mutex> lock(b.mutex);
@@ -7570,7 +7628,58 @@ TEST(net_webcam_pictures_arrive_whole_or_not_at_all)
 	}
 	CHECK(intact);
 	// 7 fragments each way at 3 % loss: about two thirds get through
-	CHECK(got > 60 && got < 150);
+	CHECK(got > 32 && got < 80);
+}
+
+TEST(net_webcam_pictures_only_while_it_is_on_and_a_few_a_second)
+{
+	TestHost h;
+	TestGuest a(h.MakeInvite(), "A", kWantAll | kWantCams);
+	TestGuest b(h.MakeInvite(), "B", kWantAll | kWantCams);
+	CHECK(a.Connect());
+	CHECK(b.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t slot_a = a.client->Welcome().slot;
+	const std::vector<uint8_t> picture = FakePicture(3000, 3);
+	auto at_host = [&] {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		return h.cams.size();
+	};
+	auto send = [&](int count) { // a hundred a second, from the guest and from the host
+		const uint64_t start = NowMs();
+		for(int i = 0; i < count; i++)
+		{
+			a.client->SendCamFrame(picture.data(), picture.size());
+			h.host->PushCamFrame(picture.data(), picture.size());
+			SleepMs(10);
+		}
+		SleepMs(100);
+		return NowMs() - start;
+	};
+
+	// Nobody's webcam is on
+	send(20);
+	CHECK(at_host() == 0 && b.CamCount() == 0 && a.CamCount() == 0);
+
+	// Both on: about twenty a second of each, at the host and at a guest
+	a.client->SetMedia(kMediaCamera);
+	h.host->SetLocalMedia(kMediaCamera);
+	CHECK(WaitFor([&] { return (MediaOf(b, slot_a) & kMediaCamera) && (MediaOf(b, 0) & kMediaCamera); }, 2000));
+	const uint64_t took_ms = send(150);
+	const size_t most = 10 + 1 + took_ms * kMaxCamRate / 1000;
+	std::printf("    150 pictures in %llu ms: %zu at the host, %zu of the guest's and %zu of the host's at a guest\n",
+		static_cast<unsigned long long>(took_ms), at_host(), b.CamCount(slot_a), b.CamCount(0));
+	CHECK(at_host() >= 20 && at_host() <= most);
+	CHECK(b.CamCount(slot_a) >= 20 && b.CamCount(slot_a) <= most);
+	CHECK(b.CamCount(0) >= 20 && b.CamCount(0) <= most);
+
+	// Off again: none
+	a.client->SetMedia(0);
+	h.host->SetLocalMedia(0);
+	CHECK(WaitFor([&] { return !(MediaOf(b, slot_a) & kMediaCamera) && !(MediaOf(b, 0) & kMediaCamera); }, 2000));
+	const size_t host_before = at_host(), guest_before = b.CamCount();
+	send(20);
+	CHECK(at_host() == host_before && b.CamCount() == guest_before);
 }
 
 // ---------------------------------------------------------------- public address (STUN)
@@ -11583,6 +11692,8 @@ TEST(net_relay_passes_on_chat_voice_and_webcams)
 		picture[i] = static_cast<uint8_t>(i * 7);
 	picture = AsJpeg(picture);
 	b.client->SetMedia(kMediaCamera);
+	h.host->SetLocalMedia(kMediaCamera);
+	CHECK(WaitFor([&] { return (MediaOf(a, 2) & kMediaCamera) && (MediaOf(a, 0) & kMediaCamera) && (MediaOf(b, 0) & kMediaCamera); }, 2000));
 	b.client->SendCamFrame(picture.data(), picture.size());
 	CHECK(WaitFor([&] { return a.CamCount(2) == 1; }, 2000));
 	{

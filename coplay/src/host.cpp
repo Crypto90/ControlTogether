@@ -1221,7 +1221,10 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			{
 				g.battery = battery;
 				if((g.media & kMediaCamera) && !(media & kMediaCamera))
+				{
 					g.cam.Reset();
+					g.cam_rate.Reset();
+				}
 				g.controller = kind;
 				g.media = media;
 				d.guests_changed = true;
@@ -1273,8 +1276,9 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 		}
 		case PacketType::CamUp: {
 			CamFragmentHeader h;
-			// The host does not pass this one's webcam on
-			if(g.cam_blocked || !ReadCamFragmentHeader(r, h))
+			// Only while it says that its webcam is on, and a few pictures a second; the host may not
+			// pass this one's on at all
+			if(g.cam_blocked || !(g.media & kMediaCamera) || !ReadCamFragmentHeader(r, h) || !g.cam_rate.Accept(h.frame_seq, now_ms))
 				break;
 			// Passed on whole, once it is known to be a picture
 			if(!g.cam.OnFragment(h, r.cursor(), r.remaining(), now_ms))

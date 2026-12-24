@@ -1459,6 +1459,14 @@ void Relay::FromGuest(Peer &p, PacketType type, const uint8_t *payload, size_t s
 		HandleNack(p, payload, size, now_ms);
 		return;
 	}
+	if(type == PacketType::CamUp)
+	{
+		// As many webcam pictures as the host takes; whether the webcam is on is the host's to look at
+		ByteReader r(payload, size);
+		CamFragmentHeader h;
+		if(ReadCamFragmentHeader(r, h) && !p.cam_rate.Accept(h.frame_seq, now_ms))
+			return;
+	}
 	std::vector<uint8_t> m;
 	m.reserve(size + 6);
 	ByteWriter w(m);

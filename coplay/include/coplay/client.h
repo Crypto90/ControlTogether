@@ -534,6 +534,9 @@ class Client
 		// Network thread only; one entry per slot
 		VoiceSequence voice_in[kMaxGuests + 1];
 		CamAssembler cam_in[kMaxGuests + 1];
+		CamRate cam_rate[kMaxGuests + 1];
+		/** Whose webcam is on, as the session's state says it (bit n: place n). */
+		uint32_t cams_on = 0;
 };
 
 } // namespace coplay

@@ -2,6 +2,7 @@
 
 #include <coplay/media.h>
 
+#include <algorithm>
 #include <cstring>
 
 namespace coplay {
@@ -85,6 +86,32 @@ bool CamAssembler::OnFragment(const CamFragmentHeader &h, const uint8_t *data, s
 	collecting = false;
 	delivered_any = true;
 	delivered_seq = seq;
+	return true;
+}
+
+bool CamRate::Accept(uint32_t frame_seq, uint64_t now_ms)
+{
+	const uint64_t since_ms = now_ms > last_ms ? now_ms - last_ms : 0;
+	// Silent for a while: the sender may have started over with any number
+	if(have && since_ms > kSequenceRestartMs)
+		Reset();
+	last_ms = now_ms;
+	credit_ms = std::min<uint64_t>(credit_ms + since_ms, 500);
+	if(have && frame_seq == taken_seq)
+		return true;
+	if(left_out && static_cast<int32_t>(frame_seq - left_out_seq) <= 0)
+		return false;
+	if(have && static_cast<int32_t>(frame_seq - taken_seq) < 0)
+		return false; // a straggler of an older picture: a newer one has begun
+	if(credit_ms < 1000 / kMaxCamRate)
+	{
+		left_out = true;
+		left_out_seq = frame_seq;
+		return false;
+	}
+	credit_ms -= 1000 / kMaxCamRate;
+	have = true;
+	taken_seq = frame_seq;
 	return true;
 }
 

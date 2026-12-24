@@ -65,7 +65,8 @@
  *
  * The relay understands as little of the guests' packets as it can: their header
  * and seal, the handshake (Hello, Welcome, Reject, Waiting), video fragments and
- * Nack (to answer the guests' requests for lost fragments itself). Whatever else
+ * Nack (to answer the guests' requests for lost fragments itself), and the numbers
+ * of webcam pictures (to pass on no more of them than the host takes). Whatever else
  * the host and its guests say to each other passes through as it is, so that new
  * packets and new fields need no new relay. A change to the parts it does
  * understand needs a new kRelayVersion.
@@ -84,6 +85,7 @@
 #include <vector>
 
 #include "crypto.h"
+#include "media.h"
 #include "protocol.h"
 #include "socket.h"
 #include "stun.h"
@@ -460,6 +462,7 @@ class Relay
 			/** What it may be sent again of the picture (Nack), and when the host was last asked for a key frame instead. */
 			ResendBudget resend;
 			uint64_t key_instead_ms = 0;
+			CamRate cam_rate;
 		};
 
 		/** The last few seconds of a session's picture, to send again what a guest lost. */

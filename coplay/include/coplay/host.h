@@ -856,6 +856,7 @@ class Host
 			/** The guest's Twitch login for the public room list, or empty. */
 			std::string twitch;
 			VoiceSequence voice_seq;
+			CamRate cam_rate;
 			CamAssembler cam;
 			/** Chat messages it has not acknowledged yet. */
 			struct PendingChat
