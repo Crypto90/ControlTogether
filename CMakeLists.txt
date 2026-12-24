@@ -308,13 +308,17 @@ else()
 	message(STATUS "Setsu disabled")
 endif()
 
+# Before the folders with tests in them: a test is only registered where testing is on
+if(CHIAKI_ENABLE_TESTS)
+	enable_testing()
+endif()
+
 if(CHIAKI_ENABLE_GUI)
 	add_subdirectory(coplay)
 	add_subdirectory(gui)
 endif()
 
 if(CHIAKI_ENABLE_TESTS)
-	enable_testing()
 	add_subdirectory(test)
 endif()
 

@@ -60,6 +60,13 @@ if command -v apt-get >/dev/null && ! command -v wayland-scanner >/dev/null; the
 		|| echo "note: libwayland-dev is not available, KDE Plasma's desktop will ask on its screen what to share"
 fi
 
+# The friends' test runs the friends server (test/friends-client.sh): PHP's command line
+if command -v apt-get >/dev/null && ! command -v php >/dev/null; then
+	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends php-cli >/dev/null 2>&1 \
+		|| { apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends php-cli >/dev/null 2>&1; } \
+		|| echo "::warning::php-cli is not available: the friends client's test is skipped"
+fi
+
 # No FUSE in a CI container: let linuxdeploy and its plugins unpack themselves instead
 export APPIMAGE_EXTRACT_AND_RUN=1
 # build-appimage.sh expects this file name whatever the desktop file calls the app
@@ -93,65 +100,17 @@ if ! build_appimage/coplay/coplay-tests > "$TEST_LOG" 2>&1; then
 	fi
 fi
 tail -1 "$TEST_LOG"
-echo "== Local automation tests"
-build_appimage/gui/automation-test
-build_appimage/gui/globalhotkey-test
-echo "== The OBS overlay's server"
-build_appimage/gui/overlayserver-test
-echo "== The Twitch login and its events"
-build_appimage/gui/twitch-test
-echo "== The players as a stream may show them"
-build_appimage/gui/streampeople-test
-echo "== Look pack tests"
-build_appimage/gui/scenepacks-test
-echo "== What a game computer keeps"
-build_appimage/gui/hoststore-test
-echo "== A game computer's screen matched to the picture (the parts that change no screen)"
-build_appimage/gui/hostdisplay-test
-echo "== KDE Plasma's own screen sharing (what it lists, the desktop file)"
-build_appimage/gui/pckwin-test
-echo "== Control the game computer by its mode"
-build_appimage/gui/gcdesktop-test
-echo "== The lists QML reads element by element, built once per change"
-build_appimage/gui/listcache-test
-echo "== The looks server's requests a few at a time, the turned-away ones asked again"
-build_appimage/gui/looksfetch-test
-echo "== The mouse pointer drawn into a shared picture"
-build_appimage/gui/pccursor-test
-echo "== HEVC and AV1 on the graphics card (the key frames it tries)"
-build_appimage/gui/gcdecodeprobe-test
-echo "== The stream statistics' compact line"
-build_appimage/gui/streamstats-test
-echo "== Opening the ports on the router (the parts without a router)"
-build_appimage/gui/coplayupnp-test
-echo "== Room codes"
-build_appimage/gui/roomcode-test
-echo "== Pictures from other people"
-QT_QPA_PLATFORM=offscreen build_appimage/gui/safeimage-test
-echo "== The players' webcam pictures, decoded beside the interface"
-QT_QPA_PLATFORM=offscreen build_appimage/gui/camdecoder-test
-echo "== The room's music player"
-QT_QPA_PLATFORM=offscreen build_appimage/gui/musicfiles-test
-echo "== The controller press sounds"
-build_appimage/gui/presssounds-test
-
-echo "== Clips: cut, drawn and made a video without a graphics card"
-# No graphics card in a build container: this is OpenH264's. "skipped" would mean there is no encoder at all
-for t in cliprender-test clips-test; do
-	QT_QPA_PLATFORM=offscreen build_appimage/gui/$t > "build_appimage/$t.log" 2>&1 || { cat "build_appimage/$t.log"; exit 1; }
-	grep -E " with lib|checks, 0 failed" "build_appimage/$t.log" || { cat "build_appimage/$t.log"; echo "error: $t had no encoder" >&2; exit 1; }
+echo "== All other tests"
+# Every test of the build that ctest knows, but the co-play tests above, the two scripts/build-appimage.sh has run, and
+# what a build machine has nothing for (the label "hardware", gui/CMakeLists.txt)
+echo "left out here, for want of an encoder that makes 120 pictures a second, a program that plays, a display with OpenGL:"
+ctest --test-dir build_appimage -N -L hardware | sed -n 's/^ *Test *#[0-9]*: /  /p'
+ctest --test-dir build_appimage --output-on-failure --no-tests=error -j"$(nproc)" -LE hardware -E '^(coplay|unit|qmllists)$'
+# No graphics card in a build container: the clips' videos are OpenH264's. "skipped" would mean there is no encoder at all
+for t in cliprender clips; do
+	sed -n "/ Testing: $t\$/,/<end of output>/p" build_appimage/Testing/Temporary/LastTest.log | grep -E " with lib|checks, 0 failed" \
+		|| { echo "error: $t had no encoder" >&2; exit 1; }
 done
-
-echo "== Going live to several places at once"
-build_appimage/gui/livestream-test > build_appimage/livestream-test.log 2>&1 || { cat build_appimage/livestream-test.log; exit 1; }
-grep -E "checks, 0 failed" build_appimage/livestream-test.log
-echo "== The previews' pictures, and web pages in the stream"
-for t in livepreview-test websources-test streamchat-test companionhost-test; do
-	QT_QPA_PLATFORM=offscreen build_appimage/gui/$t > "build_appimage/$t.log" 2>&1 || { cat "build_appimage/$t.log"; exit 1; }
-	grep -E "checks, 0 failed" "build_appimage/$t.log"
-done
-echo "== The upright picture of a live stream (skipped without a graphics card, as in a container)"
-build_appimage/gui/uprightpicture-test
 
 echo "== Checking the QML: names and titles of others are never read as markup"
 scripts/qmlcheck/plaintext.py --test

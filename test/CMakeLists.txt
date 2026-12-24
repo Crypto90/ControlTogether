@@ -133,6 +133,22 @@ if(TARGET coplay AND Qt6Network_FOUND AND Qt6Quick_FOUND AND TARGET FFMPEG::avco
 	add_test(NAME plateart COMMAND plateart-unit)
 endif()
 
+# The app's QML with the stand-ins of scripts/appshot for its own objects, in Qt's test program (test/qml)
+if(Qt6Quick_FOUND)
+	find_program(PSRPT_QMLTESTRUNNER qmltestrunner HINTS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}")
+	file(GLOB PSRPT_QML_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_*.qml")
+	if(PSRPT_QMLTESTRUNNER)
+		foreach(file IN LISTS PSRPT_QML_TESTS)
+			get_filename_component(name "${file}" NAME_WE)
+			string(REPLACE "tst_" "qml-" name "${name}")
+			add_test(NAME ${name} COMMAND "${PSRPT_QMLTESTRUNNER}" -maxwarnings 0 -import "${CMAKE_SOURCE_DIR}/scripts/appshot/qml" -input "${file}")
+			set_tests_properties(${name} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+		endforeach()
+	else()
+		message(STATUS "Qt's qmltestrunner not found: the QML tests are not part of ctest")
+	endif()
+endif()
+
 target_link_libraries(chiaki-unit chiaki-lib munit)
 
 if(CHIAKI_ENABLE_FFMPEG_DECODER)

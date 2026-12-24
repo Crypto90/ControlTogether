@@ -279,6 +279,30 @@ jobs:
         # the page's files are modules without a package.json saying so
         run: node --experimental-default-type=module --test test/web/*.test.mjs
 
+  servers:
+    # The PHP files of server/ (friends, looks, room links, room list, viewer queue, meeting point). They go
+    # onto a server by hand, straight from this repository: nothing after these tests would notice a fault.
+    # Each test starts PHP's own web server on 127.0.0.1 with folders of its own
+    name: Server tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install PHP
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends curl openssl php-cli php-curl php-gd php-mbstring
+
+      - name: Test the servers
+        run: |
+          php --version | head -n 1
+          for t in test/server/*.test.php; do
+            echo "== $t"
+            php "$t"
+          done
+          echo "== server/meeting-point/selftest.sh"
+          server/meeting-point/selftest.sh
+
   mobile:
     # The apps for phones, tablets and TVs, for a release only: mobile.yml's Android and iOS jobs
     # (every push builds them there). The Android one signs with the project's key from the
@@ -297,7 +321,7 @@ jobs:
     # all its files at once, with the notes from CHANGELOG.md
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos, relay-linux, pad-linux, web-page, mobile]
+    needs: [linux, windows, macos, relay-linux, pad-linux, web-page, servers, mobile]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

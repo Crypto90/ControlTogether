@@ -476,7 +476,7 @@ BackendBase {
             players: [who(0, "Alex"), who(1, "Nova", { talking: true, camera: true, camUrl: "image://coplaycam/1/1" }),
                       who(2, "Leo"), who(3, "Mia", { camera: true, camUrl: "image://coplaycam/3/1" })],
             playerCount: 4, maxPlayers: 5, freePlaces: 1, inVoice: 4, hostName: "Alex", ownName: "Alex",
-            game: "Hollow Crown", roomTitle: "Late night boss practice", public: true, browsers: true,
+            game: "Hollow Crown", roomTitle: "Late night boss practice", "public": true, browsers: true,
             mixText: "Everybody plays together", policyText: "Ask to join", joinLink: false, joinMode: "web",
             steps: ["Open the link below in Chrome, Edge, Firefox or Safari.",
                     "Pick “Late night boss practice” under Public rooms.",

@@ -418,6 +418,12 @@ own by their commit, so they stay the same until somebody changes them. Today's 
 versions and SHA-256 in `scripts/build-appimage.sh`. After a change, compare what is in the AppImage before
 and after.
 
+**The tests** are ctest's: every `*-test` program of `gui/CMakeLists.txt`, the ones in `test/` and the QML in
+`test/qml` run in both Linux builds, new ones by themselves. Left out are those with the label `hardware`, for a
+computer that has what they need (`ctest --test-dir build -L hardware`): `pcsource-retarget` an encoder that makes
+120 pictures a second, `program-sound` a program that plays, `webpages` a display with OpenGL (Xvfb with Mesa's
+software drawing does). The servers' PHP tests are a job of their own, "Server tests".
+
 ## The Windows build's libraries
 
 The Windows build takes its libraries (libplacebo, SDL, Opus, OpenSSL, the Vulkan headers and
