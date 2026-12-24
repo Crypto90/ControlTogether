@@ -13,8 +13,9 @@ screen, as the desktop app's Host page does.
 
 ## What they do
 
-- **Join** with the invite link (pasted, or opened from a message: links open the app), with the
-  **room code** from the host's screen, or from the list of **public rooms**.
+- **Join** with the invite link (pasted, or opened from a message: links open the app, which asks
+  before it joins and keeps the microphone off), with the **room code** from the host's screen, or
+  from the list of **public rooms**. A phone or tablet stays in the session behind another app.
 - **The picture** decoded by the device's own hardware, shown as soon as each frame is ready;
   H.264 and H.265. **The game's sound.**
 - **Controllers** by the place of their buttons (the bottom one is Cross / A): DualSense, DualShock 4,

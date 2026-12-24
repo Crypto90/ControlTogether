@@ -451,12 +451,17 @@ object LiveStream {
      * to the device can set and no app on it can. Without this any app could send a session to an address of its own.
      */
     fun testsMay(): Boolean {
-        val may = runCatching {
-            ProcessBuilder("/system/bin/getprop", "debug.controltogether.tests").start().inputStream.bufferedReader().use { it.readText().trim() } == "1"
-        }.getOrDefault(false)
+        val may = testsSay("tests")
         if (!may) android.util.Log.i("ControlTogether", "live: the tests' way in is closed")
         return may
     }
+
+    /** The same for joining an invite from outside the app without the question (OutsideInvite): `debug.controltogether.join`. */
+    fun testsJoin(): Boolean = testsSay("join")
+
+    private fun testsSay(what: String): Boolean = runCatching {
+        ProcessBuilder("/system/bin/getprop", "debug.controltogether.$what").start().inputStream.bufferedReader().use { it.readText().trim() } == "1"
+    }.getOrDefault(false)
 
     fun test(wide: String?, upright: String?, seconds: Int) {
         val list = listOfNotNull(wide?.let { LivePlace("test", "other", "Test", true, false, it) }, upright?.let { LivePlace("test-upright", "other", "Test upright", true, true, it) })

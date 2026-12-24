@@ -85,6 +85,9 @@ guests() {
 }
 size() { adb shell wm size "$1"; adb shell wm density "$2"; }
 adb shell pm grant $app android.permission.RECORD_AUDIO
+adb shell pm grant $app android.permission.POST_NOTIFICATIONS
+# The invite is opened from outside the app: no question first
+adb shell setprop debug.controltogether.join 1
 adb shell settings put secure immersive_mode_confirmations confirmed
 
 # The player's name, in Settings › Your profile

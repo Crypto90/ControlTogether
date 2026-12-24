@@ -18,6 +18,9 @@ adb shell wm size "$size"
 adb shell wm density "$density"
 # The session's voice chat asks for the microphone, and full screen explains itself once: not in the pictures
 adb shell pm grant $app android.permission.RECORD_AUDIO
+adb shell pm grant $app android.permission.POST_NOTIFICATIONS
+# The invite is opened from outside the app: no question first
+adb shell setprop debug.controltogether.join 1
 adb shell settings put secure immersive_mode_confirmations confirmed
 tv=false
 [ "$input" = remote ] && tv=true

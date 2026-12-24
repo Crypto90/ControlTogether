@@ -19,7 +19,8 @@ import kotlin.concurrent.thread
  * - The command line (`join <invite>`, `share`, `stream <console>`, `list`) as intents any app or
  *   shortcut can send to the app, and as its shortcuts (a long press on its icon): Join, This
  *   device, Play each of one's consoles and game computers, a recent session again.
- *     am start -a net.gamernova.controltogether.action.JOIN --es invite "controltogether://…" (or a room code)
+ *     am start -a net.gamernova.controltogether.action.JOIN --es invite "controltogether://…" (or a room code;
+ *       the app asks before it joins, as for every invite from outside: OutsideInvite.kt)
  *     am start -a net.gamernova.controltogether.action.SHARE                (this device's screen)
  *     am start -a net.gamernova.controltogether.action.PLAY --es console "PS5-123"  (its name or address)
  * - The local automation (Settings › Automation, off until switched on): broadcasts to
@@ -40,7 +41,8 @@ object Automation {
     class Hooks(
         val host: () -> HostShare?,
         val clip: () -> Unit,
-        val join: (String) -> Unit,
+        /** Joins; `asked`: from another app, so the player is asked first. */
+        val join: (invite: String, asked: Boolean) -> Unit,
         val shareDevice: () -> Unit,
         val playConsole: (MyConsole) -> Unit,
         val playComputer: (MyGameComputer) -> Unit,
@@ -66,6 +68,11 @@ object Automation {
         return k
     }
 
+    /** What marks the app's own shortcuts: made once, in their intents, which Android shows to no other app. */
+    private fun own(context: Context): String = prefs(context).getString("shortcut_mark", null)
+        ?: ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            .also { prefs(context).edit().putString("shortcut_mark", it).apply() }
+
     /**
      * An intent MainActivity got (at its start or later): true when it was one of the command line's,
      * now under way. Also brings the shortcuts up to date with what is kept here.
@@ -83,16 +90,18 @@ object Automation {
             JOIN -> {
                 val text = intent.getStringExtra("invite")?.trim().orEmpty()
                 intent.removeExtra("invite")
+                // The app's own shortcut (Join again) carries what no other app knows
+                val asked = intent.getStringExtra("own") != own(activity)
                 if (text.isEmpty()) return true // the shortcut: the start page, its Join at the top
                 if (Rooms.isRoomCode(text)) {
                     thread(name = "ct-room-code") {
                         val r = runCatching { Rooms.resolveCode(text) }
                         activity.runOnUiThread {
-                            r.onSuccess { h.join(it) }.onFailure { h.problem(it.message ?: "The room code could not be looked up.") }
+                            r.onSuccess { h.join(it, asked) }.onFailure { h.problem(it.message ?: "The room code could not be looked up.") }
                         }
                     }
                 } else if (Native.readInvite(text) != null) {
-                    activity.window.decorView.post { h.join(Rooms.shown(text)) }
+                    activity.window.decorView.post { h.join(Rooms.shown(text), asked) }
                 } else {
                     h.problem("That is neither an invite link nor a room code (twelve digits).")
                 }
@@ -137,7 +146,7 @@ object Automation {
         Keep(context).recent().firstOrNull()?.let { r ->
             val label = if (r.host.isBlank()) "Join again" else "${r.host}'s session"
             list += ShortcutInfoCompat.Builder(context, "recent").setShortLabel(label.take(25)).setLongLabel("Join again: $label")
-                .setIcon(icon).setIntent(open(JOIN).putExtra("invite", r.invite)).build()
+                .setIcon(icon).setIntent(open(JOIN).putExtra("invite", r.invite).putExtra("own", own(context))).build()
         }
         val room = (ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) - 2).coerceAtLeast(0) // two fixed ones
         ShortcutManagerCompat.setDynamicShortcuts(context, list.take(room))

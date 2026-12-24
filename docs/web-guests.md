@@ -470,7 +470,8 @@ or a room link that the page shows with Join also gets **Open in the app**, afte
 options: the same invite as the apps for phones open it (`mobile/`), `controltogether://-/KEY`
 for the page's link (with `?meet=` for a meeting point other than the default; the host is found
 there, as for a public room), an invite of the app as it is under the new scheme, and
-`controltogether://r/<name>` for a supporter's room link, which the app looks up itself. Joining
+`controltogether://r/<name>` for a supporter's room link, which the app looks up itself. The app
+asks before it joins, with the microphone off unless the player says otherwise. Joining
 in the browser stays first and as it was. Without the app on the device the browser does nothing
 or says it cannot open the address, so a line under it leads to **Get the app**, as the page's
 foot does there: `https://controltogether.com/app`, the apps' page, instead of the download for

@@ -18,7 +18,8 @@ final class Automation: ObservableObject {
     static let shared = Automation()
 
     enum Action: Equatable {
-        case join(String)
+        /// `asked`: from Shortcuts or Siri, so the player is asked first (OutsideInvite); not from the icon's own actions.
+        case join(String, asked: Bool)
         case shareDevice
         case play(String)
     }
@@ -59,7 +60,7 @@ final class Automation: ObservableObject {
     /// A quick action of the icon; true when it was one of the app's.
     func quickAction(_ item: UIApplicationShortcutItem) -> Bool {
         switch item.type {
-        case "join": pending = .join(item.userInfo?["invite"] as? String ?? "")
+        case "join": pending = .join(item.userInfo?["invite"] as? String ?? "", asked: false)
         case "share-device": pending = .shareDevice
         case "play": pending = .play(item.userInfo?["console"] as? String ?? "")
         default: return false
@@ -148,20 +149,20 @@ struct AutomationHook: ViewModifier {
     private func run(_ a: Automation.Action) {
         automation.pending = nil
         switch a {
-        case .join(let text):
+        case .join(let text, let asked):
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !t.isEmpty else { return } // the quick action: the start page, its Join at the top
             if Rooms.isRoomCode(t) {
                 Task { @MainActor in
                     do {
                         let invite = try await Rooms.resolve(code: t)
-                        join(invite)
+                        join(invite, asked: asked)
                     } catch {
                         model.notice = error.localizedDescription
                     }
                 }
             } else if Rooms.isInvite(t) {
-                join(t)
+                join(t, asked: asked)
             } else {
                 model.notice = "That is neither an invite link nor a room code (twelve digits)."
             }
@@ -179,7 +180,8 @@ struct AutomationHook: ViewModifier {
         }
     }
 
-    private func join(_ invite: String) {
+    private func join(_ invite: String, asked: Bool) {
+        if asked { return model.open(Rooms.shown(invite)) }
         if model.session != nil { model.leave() }
         model.join(Rooms.shown(invite))
     }
@@ -233,12 +235,12 @@ struct ConsoleQuery: EntityQuery {
 
 struct JoinSessionIntent: AppIntent {
     static var title: LocalizedStringResource = "Join a session"
-    static var description = IntentDescription("Joins a friend's session with the invite link they sent, or the room code from their screen.")
+    static var description = IntentDescription("Joins a friend's session with the invite link they sent, or the room code from their screen. The app asks first.")
     static var openAppWhenRun = true
     @Parameter(title: "Invite link or room code") var invite: String
 
     @MainActor func perform() async throws -> some IntentResult {
-        Automation.shared.pending = .join(invite)
+        Automation.shared.pending = .join(invite, asked: true)
         return .result()
     }
 }

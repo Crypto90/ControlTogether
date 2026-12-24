@@ -612,7 +612,7 @@ class MainActivity : ComponentActivity() {
 
     /** Plays the console chosen to start right away as soon as it shows up on the network, once after the app opened (as the desktop's). */
     private fun startRightAway(map: Map<String, FoundConsole>) {
-        if (startedRightAway || session != null || consoleSession != null || SystemClock.uptimeMillis() - openedAt > 60_000) return
+        if (startedRightAway || session != null || consoleSession != null || outside != null || SystemClock.uptimeMillis() - openedAt > 60_000) return
         val id = own.startRightAway
         if (id.isEmpty()) return
         val c = myConsoles.firstOrNull { it.id.ifEmpty { it.host } == id } ?: return
@@ -2134,6 +2134,8 @@ class MainActivity : ComponentActivity() {
                     net.gamernova.controltogether.ui.GameNightSheet(n, androidx.compose.runtime.remember(n) { nightCards(n) }, onClose = { nightSheet = null })
                 }
                 // ---- end of your game night
+                // An invite from a link or another app: whose it is, and whether to join
+                OutsideQuestion()
                 // Somebody opened the companion's code, and its page is not there any more: what may they do?
                 net.gamernova.controltogether.ui.CompanionAsk()
               }
@@ -2214,15 +2216,53 @@ class MainActivity : ComponentActivity() {
         Updater.get(this).checkDaily { v ->
             android.widget.Toast.makeText(this, "ControlTogether $v is out: Settings › Updates", android.widget.Toast.LENGTH_LONG).show()
         }
-        // Opened with an invite link: straight into the session, as when the app was running already
-        if (link.isNotEmpty()) join(link)
+        // Opened with an invite link: asked first, as when the app was running already
+        if (link.isNotEmpty()) joinFromOutside(link)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readLink(intent)
-        if (session == null && link.isNotEmpty())
-            join(link)
+        if (link.isNotEmpty()) joinFromOutside(link)
+    }
+
+    /** An invite from outside the app, while the player is asked about it (OutsideInvite). */
+    private var outside by mutableStateOf<OutsideInvite?>(null)
+    /** This session or place in a line was joined from outside with the microphone and the webcam off: also once more after a drop. */
+    private var joinedQuiet = false
+
+    /** A link, a QR code or another app's invite: whose it is, and whether to join. The tests' computer joins without the question. */
+    private fun joinFromOutside(invite: String) {
+        link = ""
+        if (LiveStream.testsJoin()) {
+            if (session == null) join(invite)
+            return
+        }
+        AppLog.i("An invite from outside the app: asked first")
+        val room = if (Native.readInvite(invite) == null) RoomLinks.nameIn(invite) else ""
+        outside = when {
+            QueueWait.inLink(invite).isNotEmpty() -> OutsideInvite(invite, queue = true)
+            room.isNotEmpty() -> OutsideInvite(invite, room = room)
+            else -> OutsideInvite.of(invite, net.gamernova.controltogether.ui.inviteHost(invite), recent)
+        }
+    }
+
+    /** The answer: in, with what is played here over first. */
+    private fun joinOutside(quiet: Boolean) {
+        val invite = outside?.text ?: return
+        outside = null
+        if (session != null) leave() else leaveQueue()
+        if (consoleSession != null) leaveConsole()
+        join(invite, quiet = quiet)
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun OutsideQuestion() {
+        val invite = outside ?: return
+        net.gamernova.controltogether.ui.OutsideInviteDialog(invite,
+            microphone = keep.voiceOn && !keep.voiceStartMuted, webcam = keep.camOnStart && hasCamera,
+            playing = consoleSession != null, session = session != null,
+            onJoin = { joinOutside(it) }, onClose = { outside = null })
     }
 
     /** The UI pictures: the card for whoever hosts over a game, "friend-waiting" or "friend-failed" ("" none); with a controller in use. */
@@ -2234,7 +2274,13 @@ class MainActivity : ComponentActivity() {
         Automation.Hooks(
             host = { hostShare },
             clip = { saveClip() },
-            join = { invite -> if (session != null) leave(); join(invite) },
+            join = { invite, asked ->
+                if (asked) joinFromOutside(invite)
+                else {
+                    if (session != null) leave()
+                    join(invite)
+                }
+            },
             shareDevice = { if (hostShare == null && consoleSession == null) shareAsk = 2 },
             playConsole = { c -> if (session == null && consoleSession == null) playConsole(c) },
             playComputer = { g -> if (session == null && consoleSession == null) playComputer(g) },
@@ -2277,9 +2323,11 @@ class MainActivity : ComponentActivity() {
     /**
      * `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
      * keep the invite itself, as the desktop's, so that Open now can look for its host. `again`: Join again or Try
-     * again on the session's own screen, the same session to the card after it (SupportTally goes on).
+     * again on the session's own screen, the same session to the card after it (SupportTally goes on). `quiet`: with
+     * the microphone and the webcam off, whatever Settings start (an invite from outside the app).
      */
-    private fun join(invite: String, remembered: String = invite, fromPage: Boolean = false, again: Boolean = false, ticket: String = "") {
+    private fun join(invite: String, remembered: String = invite, fromPage: Boolean = false, again: Boolean = false, ticket: String = "",
+        quiet: Boolean = false) {
         if (invite.isBlank()) {
             if (again) supportGuestOver()
             return
@@ -2288,7 +2336,7 @@ class MainActivity : ComponentActivity() {
         val queue = QueueWait.inLink(invite)
         if (queue.isNotEmpty()) {
             link = ""
-            openQueue(queue, RoomLinks.nameIn(remembered))
+            openQueue(queue, RoomLinks.nameIn(remembered), quiet)
             return
         }
         // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
@@ -2297,7 +2345,7 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
                     // Its streamer's viewer queue is on: "#q=<id>", in line by the line above
-                    .onSuccess { join(it, remembered = invite.trim(), fromPage = fromPage, again = again) }
+                    .onSuccess { join(it, remembered = invite.trim(), fromPage = fromPage, again = again, quiet = quiet) }
                     .onFailure {
                         if (again) supportGuestOver()
                         android.widget.Toast.makeText(this@MainActivity, it.message ?: "The room link could not be looked up.", android.widget.Toast.LENGTH_LONG).show()
@@ -2307,6 +2355,7 @@ class MainActivity : ComponentActivity() {
         }
         session?.close()
         lastInvite = remembered
+        joinedQuiet = quiet
         link = ""
         pads.reset()
         touchPad = PadState()
@@ -2347,14 +2396,15 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val p = s.phase.first { it is Phase.Playing || it is Phase.Failed || it is Phase.Ended }
             if (p !is Phase.Playing || session !== s) return@launch
-            val camToo = keep.camOnStart && hasCamera
-            if (keep.voiceOn) {
+            val camToo = keep.camOnStart && hasCamera && !quiet
+            if (keep.voiceOn && !quiet) {
                 if (keep.voiceStartMuted) s.mute(true)
                 val asks = ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
                 camAfterMic = camToo && asks
                 talk(true)
                 if (camToo && !asks) camera(true)
             } else if (camToo) camera(true)
+            askNotificationsOnce { if (session === s) true else null }
         }
         stopFinder()
         session = s
@@ -2405,11 +2455,11 @@ class MainActivity : ComponentActivity() {
     /**
      * Gets in line in a streamer's viewer queue (docs/viewer-queue.md): its card instead of the start page, a sound
      * when we are next and when it is our turn; then the room with the queue's ticket, at once. `linkName`: the
-            askNotificationsOnce { if (session === s) true else null }
-     * room link that led here ("" for a "#q=" link).
+     * room link that led here ("" for a "#q=" link). `quiet`: the room then too, as join().
      */
-    private fun openQueue(id: String, linkName: String) {
+    private fun openQueue(id: String, linkName: String, quiet: Boolean = false) {
         if (session != null) leave()
+        joinedQuiet = quiet
         queueWait?.leave()
         queueLinkName = linkName
         queueTicket = ""
@@ -2424,9 +2474,11 @@ class MainActivity : ComponentActivity() {
     /** Join again after a drop: a turn of the queue with its ticket (the host keeps it for us until the turn is over). */
     private fun joinAgain() {
         val ticket = if (queueWait != null) queueTicket else ""
+        // Joined from outside with the microphone off: off again, unless it was switched on meanwhile
+        val quiet = joinedQuiet && session?.talking?.value != true
         leave(again = true)
-        if (ticket.isNotEmpty()) join(queueInvite, remembered = lastInvite, again = true, ticket = ticket)
-        else join(lastInvite, again = true)
+        if (ticket.isNotEmpty()) join(queueInvite, remembered = lastInvite, again = true, ticket = ticket, quiet = quiet)
+        else join(lastInvite, again = true, quiet = quiet)
     }
 
     /** Our turn: into the room with the invite and the ticket, at once (the queue's card stays while it joins). */
@@ -2436,7 +2488,8 @@ class MainActivity : ComponentActivity() {
         queueTicket = ticket
         queueInvite = invite
         joinProblem = ""
-        join(invite, remembered = if (queueLinkName.isNotEmpty()) RoomLinks.url(queueLinkName) else "#q=${q.queue}", fromPage = true, ticket = ticket)
+        join(invite, remembered = if (queueLinkName.isNotEmpty()) RoomLinks.url(queueLinkName) else "#q=${q.queue}", fromPage = true, ticket = ticket,
+            quiet = joinedQuiet)
     }
 
     /** Out of the line (or a turn that is over forgotten). */
@@ -2450,8 +2503,9 @@ class MainActivity : ComponentActivity() {
     private fun lineAgain() {
         val id = queueWait?.queue ?: QueueWait.inLink(lastInvite).ifEmpty { null } ?: return
         val linkName = queueLinkName
+        val quiet = joinedQuiet && session?.talking?.value != true
         leave(keepQueue = true)
-        openQueue(id, linkName)
+        openQueue(id, linkName, quiet)
     }
 
     override fun onResume() {
@@ -2462,6 +2516,8 @@ class MainActivity : ComponentActivity() {
         if (session == null && consoleSession == null && finder == null) startFinder()
         // Voice chat switched on from the companion while the app was behind another one: Android lets the service have the microphone now
         if (hostShare?.talking?.value == true) HostingService.voice(true)
+        // ... and one it did not let begin there (our turn in a viewer queue came), or without the microphone
+        HostingService.playAgain(this)
         // At the start and back in front: the supporter's proof for the heart, when the key is valid and the
         // proof older than six hours (LiveLooks, off the main thread)
         LiveLooks.refreshSupporterProof(this)
@@ -2478,6 +2534,7 @@ class MainActivity : ComponentActivity() {
         LooksWeb.onLookChanged = null
         LooksWeb.onEmotePack = null
         HostingService.onStop = null
+        HostingService.onLeave = null
         DualSense.end()
         pads.stopSensors()
         pads.onExtras = null
@@ -2492,6 +2549,7 @@ class MainActivity : ComponentActivity() {
         stopSharing()
         consoleSession?.close()
         session?.close()
+        HostingService.play(this, null, false)
         displays.unregisterDisplayListener(displayListener)
         second?.dismiss()
         LiveWebPages.left(findViewById(android.R.id.content))
@@ -2517,8 +2575,6 @@ class MainActivity : ComponentActivity() {
     /**
      * The other built-in screen (a dual-screen handheld such as the AYN Thor), always while there is one: a
      * friend's session and one's own console or game computer with the game on one screen and everything
-        // ... and one it did not let begin there (our turn in a viewer queue came), or without the microphone
-        HostingService.playAgain(this)
      * around it on the other (Swap screens), sharing this device with its room, the start page with one's
      * consoles and recent sessions (on the smaller one only).
      */
@@ -2535,7 +2591,6 @@ class MainActivity : ComponentActivity() {
         fun area(d: Display): Long {
             val m = android.util.DisplayMetrics()
             @Suppress("DEPRECATION") d.getRealMetrics(m)
-        HostingService.onLeave = null
             return m.widthPixels.toLong() * m.heightPixels
         }
         val mine = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
@@ -2550,7 +2605,6 @@ class MainActivity : ComponentActivity() {
             consoleSession != null -> "own"
             hostShare?.device == true -> "device"
             else -> "home"
-        HostingService.play(this, null, false)
         }
         if (now != secondFor) {
             secondFor = now

@@ -37,6 +37,9 @@ invite=$(grep -oE '(psrpt|controltogether)://[^ ]+' build/host-clips.log | head 
 [ -n "$invite" ] || fail "no host to join"
 
 adb shell pm grant $app android.permission.RECORD_AUDIO
+adb shell pm grant $app android.permission.POST_NOTIFICATIONS
+# The invite is opened from outside the app: no question first
+adb shell setprop debug.controltogether.join 1
 adb shell am force-stop $app
 adb logcat -c
 adb shell am start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true > /dev/null

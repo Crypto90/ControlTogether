@@ -46,6 +46,9 @@ log "invite: $invite"
 adb shell wm size 1080x1920
 adb shell wm density 420
 adb shell pm grant $app android.permission.RECORD_AUDIO
+adb shell pm grant $app android.permission.POST_NOTIFICATIONS
+# The invite is opened from outside the app: no question first
+adb shell setprop debug.controltogether.join 1
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell am force-stop $app
 adb shell am start -n $app/.MainActivity --ez remote_test true --es settings_page profile > /dev/null

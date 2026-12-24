@@ -671,9 +671,31 @@ jobs:
             # crash on their drawings, while the iOS simulator draws them (ios-skins-2.png); a real
             # Android device's GPU is what to check them on
             adb logcat -d -b crash > dist/android-crash.txt || true
+            # An invite from outside the app (OutsideInvite.kt): whose it is, and nothing joined before the answer
+            adb logcat -c
+            adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
+            sleep 12
+            adb exec-out screencap -p > dist/android-invite-asked.png
+            adb logcat -d -s ControlTogether:* | grep -E "An invite from outside|decoder started" | tee dist/android-invite-asked.txt
+            grep -q "An invite from outside the app: asked first" dist/android-invite-asked.txt
+            ! grep -q "decoder started" dist/android-invite-asked.txt
+            adb shell am force-stop net.gamernova.controltogether
+            # The sessions below join without it
+            adb shell setprop debug.controltogether.join 1
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20
             adb exec-out screencap -p > dist/android-playing.png
+            # A friend's session behind another app: the service says that it plays sound and uses the microphone, and the
+            # session goes on (HostingService.play)
+            adb shell input keyevent KEYCODE_HOME
+            sleep 5
+            adb shell dumpsys activity services net.gamernova.controltogether > dist/android-behind.txt
+            adb logcat -d -s ControlTogether:* | grep -E "Playing:|The session ended" | tee -a dist/android-behind.txt
+            grep -q "HostingService" dist/android-behind.txt
+            grep -q "Playing: the microphone stays on" dist/android-behind.txt
+            ! grep -q "The session ended" dist/android-behind.txt
+            adb shell am start -n net.gamernova.controltogether/.MainActivity
+            sleep 3
             # Going live from the session to two places at once, the wide and the upright picture: FFmpeg on this
             # machine keeps both, and each is checked and decoded; with a browser source on both (live-check.sh and it)
             bash mobile/android/scripts/sources-check.sh

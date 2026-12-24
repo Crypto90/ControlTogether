@@ -166,6 +166,10 @@ the last session):
 | `stream <console>` | `am start -a net.gamernova.controltogether.action.PLAY --es console "<its name or address>"` | **Play my console** |
 | `list` | `LIST` below | the consoles **Play my console** offers |
 
+`join` asks on the screen before it joins, as for every invite from outside the app:
+whose session it is, and whether the microphone is on. The icon's own shortcut to the
+last session does not.
+
 **The local automation** is off until it is switched on: **Settings → Automation →
 Local automation**.
 
