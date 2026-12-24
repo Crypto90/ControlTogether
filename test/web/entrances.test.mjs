@@ -57,6 +57,65 @@ test('the app moves its entrances with the page\'s own functions', () => {
   assert.match(read('gui/src/qml/controls/qmldir'), /^EntranceView 1\.0 EntranceView\.qml$/m);
 });
 
+/** A canvas that only notes what is drawn on it, and how: enough for drawEntrance(). */
+function notedCanvas() {
+  const ink = { globalAlpha: 1, shadowColor: 'transparent', shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0, font: '', fillStyle: '' };
+  const kept = [];
+  const plain = () => {};
+  const gradient = () => ({ addColorStop: plain });
+  const canvas = { width: 1, height: 1, drawn: [], rects: [] };
+  const ctx = new Proxy(Object.assign(ink, {
+    save() { kept.push(Object.assign({}, ink)); },
+    restore() { Object.assign(ink, kept.pop()); },
+    drawImage(what, x, y) { canvas.drawn.push({ what, x, y, blur: ink.shadowBlur, off: ink.shadowOffsetX, colour: ink.shadowColor }); },
+    rect(x, y, w, h) { canvas.rects.push([x, y, w, h]); },
+    measureText: (t) => ({ width: 10 * t.length }),
+    createLinearGradient: gradient, createRadialGradient: gradient,
+  }), { get: (o, k) => (k in o ? o[k] : plain) });
+  canvas.getContext = () => ctx;
+  return canvas;
+}
+
+test('the name\'s glow stays with the name, however its banner tilts or grows', async () => {
+  const D = await import(path.join(web, 'entrancedraw.js'));
+  global.Path2D = global.Path2D || class {};
+  D.setCanvasMaker(notedCanvas);
+  const picture = notedCanvas();
+  const f = M.entranceFrame('hello', 1.6, 4, 'Mika', '#8c52ff');
+  f.group.r = 3;
+  f.group.s = 0.8;
+  f.title.glow = { c: '#9d8bff', o: 0.5, r: 0.16 };
+  D.drawEntrance(picture.getContext(), f, { w: 1280, h: 720, u: 50, name: 'Mika', art: () => null, picture: null });
+  // a shadow's offset knows no transform: on the picture itself nothing is drawn far off to be brought back by one
+  assert.deepEqual(picture.drawn.filter((d) => d.off || Math.abs(d.x) > 5000), []);
+  // the glow is a layer of its own, made far off and brought back in there, and laid where the letters are
+  const halo = picture.drawn.find((d) => d.what.drawn && d.what.drawn.some((x) => x.off === 10000));
+  assert.ok(halo, 'the glow is drawn');
+  assert.ok(halo.what.drawn.every((d) => d.x === -10000 && d.off === 10000 && d.blur === 8 && d.colour === '#9d8bff'));
+  const letters = picture.drawn[picture.drawn.length - 1];
+  assert.deepEqual([halo.x, halo.y], [letters.x, letters.y]);
+});
+
+test('a banner shown whole has room for its shadow at both ends', async () => {
+  const D = await import(path.join(web, 'entrancedraw.js'));
+  D.setCanvasMaker(notedCanvas);
+  for (const from of ['left', 'center']) {
+    const f = M.entranceFrame('hello', 1.6, 4, 'Mika', '#8c52ff');
+    const half = f.plate.w * 50 / 2;
+    const ends = (reveal) => {
+      const picture = notedCanvas();
+      Object.assign(f.plate, { from, reveal });
+      D.drawEntrance(picture.getContext(), f, { w: 1280, h: 720, u: 50, name: 'Mika', art: (a) => (a ? notedCanvas() : null), picture: null });
+      const [x, , w] = picture.rects.find((r) => r[3] > f.plate.h * 50);
+      return [x, x + w];
+    };
+    const [left, right] = ends(1);
+    assert.ok(left < -half - 20 && right > half + 20, `${from}: from ${left} to ${right}, half of it is ${half}`);
+    // while it is being shown, nothing past the edge it is shown to
+    assert.ok(ends(0.5)[1] <= half / 2 + 0.01 && ends(0.5)[1] <= (from === 'center' ? half / 2 : 0) + 0.01);
+  }
+});
+
 test('the apps know Pop in only; every other entrance comes as data, Kindred and what its file calls earned never sold', () => {
   assert.deepEqual(M.ENTRANCES.map((e) => e.id), ['hello']);
   assert.ok(M.entranceEarned('kindred') && !M.entranceEarned('royal') && !M.entranceEarned('nope'));

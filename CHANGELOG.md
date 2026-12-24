@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.4.7
+
+- **Fixed: the glow of a name in an entrance stays with the name.** In the browser, on phones and in clips it slipped away from the letters while the banner tilted or grew, and showed as a blurred second name beside it. The banner's shadow no longer ends in a hard edge at its right side.
+
 ## 1.4.6
 
 - **The companion: your phone or tablet as a control panel.** Put it beside the game, or a second window on your other monitor, and leave the stream menu closed: scenes, chat, players, turns, clips, alerts, sound, all live and one tap away. Under Settings, Companion, scan the QR code with its camera. There is nothing to install, it opens in the browser, and on the home screen it is like an app.

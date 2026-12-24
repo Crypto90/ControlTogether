@@ -332,8 +332,10 @@ function plate(ctx, f, u, art, pixelArt) {
     const margin = u * 0.6;
     ctx.save();
     ctx.beginPath();
-    if (P.from === 'center') ctx.rect(-pw * reveal / 2, -ph / 2 - margin, pw * reveal, ph + margin * 2);
-    else ctx.rect(-pw / 2 - margin, -ph / 2 - margin, pw * reveal + margin, ph + margin * 2);
+    // shown whole, it has room for its shadow at every end
+    const past = reveal < 1 ? 0 : margin;
+    if (P.from === 'center') ctx.rect(-pw * reveal / 2 - past, -ph / 2 - margin, pw * reveal + past * 2, ph + margin * 2);
+    else ctx.rect(-pw / 2 - margin, -ph / 2 - margin, pw * reveal + margin + past, ph + margin * 2);
     ctx.clip();
     ctx.shadowColor = 'rgba(0,0,0,0.6)';
     ctx.shadowBlur = 30;
@@ -550,18 +552,22 @@ function title(ctx, f, u, name, lookFont) {
     g.globalCompositeOperation = 'source-over';
     return c;
   };
-  // its glow: the letters' shadow alone, far off and brought back
+  // its glow: the letters' shadow alone, far off and brought back, in a layer of its own. A shadow's offset and blur know
+  // no transform: straight on the picture, a banner that tilts or grows would leave its name's glow behind
   const G = T.glow;
   if (G && G.o > 0) {
     const c = tinted('glow', G.c);
-    ctx.save();
-    ctx.globalAlpha *= Math.min(1, G.o);
-    ctx.shadowColor = G.c;
-    ctx.shadowBlur = Math.max(1, G.r * u);
-    ctx.shadowOffsetX = 10000;
-    ctx.drawImage(c, ox - 10000, oy);
-    ctx.drawImage(c, ox - 10000, oy);
-    ctx.restore();
+    const halo = canvasFor('halo', letters.width, letters.height);
+    const hc = halo.getContext('2d');
+    hc.save();
+    hc.globalAlpha = Math.min(1, G.o);
+    hc.shadowColor = G.c;
+    hc.shadowBlur = Math.max(1, G.r * u);
+    hc.shadowOffsetX = 10000;
+    hc.drawImage(c, -10000, 0);
+    hc.drawImage(c, -10000, 0);
+    hc.restore();
+    ctx.drawImage(halo, ox, oy);
   }
   // its shadow
   const Sh = T.shadow;
