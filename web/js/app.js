@@ -2275,6 +2275,8 @@ async function join(from = {}) {
   // Cancelled while the browser asked for the microphone, which cancelJoin() has stopped
   if (seq !== joinSeq) return;
 
+  // Our turn from a queue lets us in as often as it takes, not only at the first try
+  if (invite.turn && !queueTicket && !afterTurn && queueWait && !queueWait.stopped && queueWait.turn) queueTicket = queueWait.turn.ticket;
   session = makeSession();
   const mine = session;
   try {

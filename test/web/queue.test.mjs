@@ -432,3 +432,29 @@ test('the page: out of the room while our turn goes on, its card has the way bac
   p.press('Join again');
   assert.deepEqual(p.item.joined, [['the-room', 'ticket-1'], ['the-room', 'ticket-1']]);
 });
+
+test('the page: Join tries again with the ticket of our turn when the first way in did not work', async () => {
+  const s = server();
+  const p = page(s, {});
+  await p.open('#q=0123456789abcdef');
+  const from = APP.indexOf('async function join(');
+  const code = APP.slice(from, APP.indexOf('\n}\n', from) + 2);
+  const tickets = [];
+  Object.assign(p.item, { controllerOff: false, controllerOnly: false, voiceOn: false, micMuted: false, leaving: false, reconnecting: '',
+    RTCPeerConnection: function () {}, JoinError: class extends Error {}, remember() {}, Sound: { supported: () => false }, sound: { start: async () => true, stopMic() {} },
+    $: () => ({ value: '', checked: false }),
+    makeSession: () => { tickets.push(p.item.queueTicket); p.item.queueTicket = ''; return { connect: async () => { throw new Error('The meeting point could not be reached.'); } }; } });
+  // eslint-disable-next-line no-new-func
+  p.item.join = new Function('scope', `with (scope) { return (${code}); }`)(p.item);
+  s.word[p.item.queueWait.entry] = { s: 'called', t: 'ticket-1', i: 'the-room' };
+  await p.poll();
+  await p.settle();
+  assert.deepEqual([tickets, p.item.session, p.card], [['ticket-1'], null, 'join']);
+  await p.item.join();
+  assert.deepEqual(tickets, ['ticket-1', 'ticket-1']);
+  // Over: nothing to come in with
+  s.word[p.item.queueWait.entry] = { s: 'missed' };
+  await p.poll();
+  await p.item.join();
+  assert.deepEqual(tickets, ['ticket-1', 'ticket-1', '']);
+});
