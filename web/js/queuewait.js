@@ -58,6 +58,8 @@ export class QueueWait {
     this.state = { state: 'joining' };
     this.timer = null;
     this.stopped = false;
+    /** The queue has taken our join: before that there is no place to ask for. */
+    this.inLine = false;
     this.called = '';
     /** What the queue called us with, {invite, ticket}, or null: leads back in until the turn is over, also after a reload. */
     this.turn = null;
@@ -121,6 +123,7 @@ export class QueueWait {
       this.over(a);
       return;
     }
+    this.inLine = true;
     this.change({ ...this.state, state: 'wait', code: a.code, error: '' });
     await this.poll();
   }
@@ -129,12 +132,13 @@ export class QueueWait {
     this.ready = !!ready;
   }
 
+  /** Asks again in `ms`: for our place, or for one while the queue has not taken our join (not reached, or too many tries). */
   schedule(ms) {
     if (this.stopped) return;
     if (this.timer !== null) this.clearTimer(this.timer);
     this.timer = this.setTimer(() => {
       this.timer = null;
-      return this.poll();
+      return this.inLine ? this.poll() : this.start(this.ready);
     }, ms);
   }
 

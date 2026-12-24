@@ -235,6 +235,33 @@ test('a queue that is gone, closed, full, or that took us out', async () => {
   assert.equal(w.state.state, 'done');
 });
 
+test('a queue that cannot be reached at first, or has us wait, is asked for a place again', async () => {
+  const s = server();
+  const timers = [];
+  const answers = [() => { throw new Error('offline'); }, () => ({ json: async () => ({ v: 1, ok: false, code: 'rate_limited', error: 'why' }) }), null];
+  const w = new Q.QueueWait({ queue: '0123456789abcdef', name: 'x', fetcher: async (...a) => (answers[0] ? answers.shift()() : s.fetcher(...a)),
+    random: (k) => new Uint8Array(k).fill(4), setTimer: (f, ms) => timers.push([f, ms]), clearTimer: () => {} }, {});
+  await w.start(true);
+  assert.equal(w.state.state, 'joining');
+  assert.match(w.state.error, /cannot be reached/);
+  let [f, ms] = timers.pop();
+  assert.equal(ms, 5000);
+  await f();
+  assert.equal(w.state.state, 'joining');
+  assert.match(w.state.error, /once more in a minute/);
+  [f, ms] = timers.pop();
+  assert.equal(ms, 60000);
+  await f();
+  assert.deepEqual([w.state.state, w.state.code, w.state.error], ['wait', 'K7P1', '']);
+  assert.deepEqual(s.calls, ['join', 'poll']);
+  assert.equal([...s.entries.values()][0].ready, true);
+  // In line: asked for the place from now on, also after an answer that did not come
+  answers.unshift(() => { throw new Error('offline'); });
+  await timers.pop()[0]();
+  await timers.pop()[0]();
+  assert.deepEqual(s.calls, ['join', 'poll', 'poll']);
+});
+
 test('leaving the line tells the server and stops asking', async () => {
   const s = server();
   const timers = [];
