@@ -901,6 +901,13 @@ FocusScope {
                                                                            : qsTr("The code proves your name in the chat; without it you wait as \"%1\".").arg(queueCard.q.name || Chiaki.settings.coplayName))
                               + " " + qsTr("Keep the app open: you hear a sound when you're next, and it joins by itself when it's your turn.")
                     }
+                    C.PillButton {
+                        visible: !queueCard.over && !!queueCard.q.twitch && !!queueCard.q.newCode
+                        small: true
+                        kind: "ghost"
+                        text: qsTr("Not you? Get a new code")
+                        onClicked: Chiaki.coplayQueueNewCode()
+                    }
                     Label {
                         visible: !queueCard.over && ((queueCard.q.playing || []).length > 0 || (queueCard.q.next || []).length > 0)
                         Layout.fillWidth: true

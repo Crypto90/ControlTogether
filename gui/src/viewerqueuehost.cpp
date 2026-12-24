@@ -266,6 +266,8 @@ QByteArray ViewerQueueHost::Word() const
 		o[QStringLiteral("n")] = QString::fromStdString(e.Shown());
 		if(!e.twitch_id.empty())
 			o[QStringLiteral("tw")] = true;
+		// The code we know it by: the server gives it a new one only to an app that says so
+		o[QStringLiteral("c")] = QString::fromStdString(e.code);
 		o[QStringLiteral("r")] = RightsWord(queue.RightsOf(e));
 		// Only a called one gets the way in, and only while the room has an invite to give
 		if(e.state == coplay::QueueState::Called && !room.invite.isEmpty())
@@ -557,6 +559,7 @@ void ViewerQueueGuest::Join(const QString &q, const QString &n, bool r)
 	name = n.trimmed().left(32);
 	ready = r;
 	called_ticket.clear();
+	want_code = false;
 	state.clear();
 	state[QStringLiteral("state")] = QStringLiteral("joining");
 	emit Changed();
@@ -589,6 +592,21 @@ void ViewerQueueGuest::SetReady(bool r)
 	ready = r;
 }
 
+void ViewerQueueGuest::NewCode()
+{
+	if(!Waiting() || !state.value(QStringLiteral("newCode")).toBool())
+		return;
+	state[QStringLiteral("newCode")] = false;
+	emit Changed();
+	// After what is being asked right now, whose answer still has the code before
+	want_code = asking;
+	if(!asking)
+	{
+		timer->stop();
+		Post(QStringLiteral("code"), false);
+	}
+}
+
 void ViewerQueueGuest::Post(const QString &action, bool first)
 {
 	if(!Waiting() || asking)
@@ -611,11 +629,18 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 	request.setTransferTimeout(10000);
 	const QString sent_queue = queue;
 	QNetworkReply *reply = network->post(request, body);
-	connect(reply, &QNetworkReply::finished, this, [this, reply, sent_queue, first] {
+	const bool new_code = action == QLatin1String("code");
+	connect(reply, &QNetworkReply::finished, this, [this, reply, sent_queue, first, new_code] {
 		reply->deleteLater();
 		asking = false;
 		if(sent_queue != queue || !Waiting())
 			return;
+		if(want_code)
+		{
+			want_code = false;
+			Post(QStringLiteral("code"), false);
+			return;
+		}
 		const QJsonObject a = QJsonDocument::fromJson(reply->readAll()).object();
 		int poll = qBound(1000, a.value(QStringLiteral("poll")).toInt(3000), 15000);
 		if(a.isEmpty())
@@ -627,6 +652,19 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 			return;
 		}
 		state.remove(QStringLiteral("error"));
+		if(new_code)
+		{
+			// Without one the place is as it was: the next look says how
+			if(a.value(QStringLiteral("ok")).toBool())
+			{
+				state[QStringLiteral("code")] = a.value(QStringLiteral("code")).toString();
+				state[QStringLiteral("twitch")] = false;
+				state[QStringLiteral("name")] = name;
+				emit Changed();
+			}
+			timer->start(poll);
+			return;
+		}
 		if(!a.value(QStringLiteral("ok")).toBool())
 		{
 			const QString code = a.value(QStringLiteral("code")).toString();
@@ -657,6 +695,7 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 		state[QStringLiteral("place")] = you.value(QStringLiteral("place")).toInt();
 		state[QStringLiteral("name")] = you.value(QStringLiteral("name")).toString();
 		state[QStringLiteral("twitch")] = you.value(QStringLiteral("twitch")).toBool();
+		state[QStringLiteral("newCode")] = you.value(QStringLiteral("new_code")).toBool();
 		state[QStringLiteral("rights")] = you.value(QStringLiteral("rights")).toString();
 		for(const QString &key : { QStringLiteral("host"), QStringLiteral("title"), QStringLiteral("twitch") })
 			state[QStringLiteral("q_") + key] = about.value(key).toString();

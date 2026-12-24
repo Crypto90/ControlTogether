@@ -3433,7 +3433,7 @@ static void ViewerQueueManager()
 		raw.SendQueueControl(proof);
 		CHECK(WaitFor([&] {
 			const std::string e = ObjectOf(hs.Field("action=sync", "state"), "e6e6e6e6e6e6e6e6");
-			return e.find("\"tw\":true") != std::string::npos;
+			return e.find("\"tw\":true,\"c\":\"Z9TT\"") != std::string::npos;
 		}, 6000));
 		CHECK(WaitFor([&] { return ObjectOf(hs.State(), "queue").find("\"twitch\":true,\"sub\":true") != std::string::npos; }, 3000));
 		ct_host_queue_manager(h, 0);

@@ -449,6 +449,12 @@ QVariantMap QmlBackend::coplayQueue() const
     return m;
 }
 
+void QmlBackend::coplayQueueNewCode()
+{
+    if (coplay_queue)
+        coplay_queue->NewCode();
+}
+
 void QmlBackend::coplayQueueLeave()
 {
     if (coplay_queue)

@@ -14,7 +14,8 @@ or in the app, wait outside your room, and come in by themselves when it is thei
 4. Viewers type `!join` and the code their page shows in your chat: that ties their place to their name there. The app
    reads Twitch's chat while you are logged in to Twitch in Settings, and since 1.4.5 every chat under Settings, *Chat*
    ([one chat for every platform](live-streaming.md#one-chat-for-every-platform); *!join from every chat* there). Subscribers,
-   VIPs and moderators can go first; with *Only with a name from the chat* nobody else is called.
+   VIPs and moderators can go first; with *Only with a name from the chat* nobody else is called. The place itself
+   belongs to the viewer's page or app: the first one to type its code gives it a name, and nobody after that.
 5. The first ones are called at once. With a time limit (5, 15 or 30 minutes) a round ends by itself; with *No limit*
    it ends when you press *Round over* (the window's button, the key you choose there, a Stream Deck button or the
    [local automation](automation.md)'s `round-over`). Everybody from the queue leaves and the next ones come in.
@@ -63,6 +64,10 @@ code in the streamer's chat. Keep the page open: it shows your place and who pla
 are next, and it joins by itself when it is your turn. Connect your controller meanwhile. When the turn is over,
 *Get in line again* puts you back in line.
 
+Your place belongs to the page or app you wait with. If it shows somebody else's name, press *Not you? Get a new code*
+(since 1.4.7, where the streamer's app has it too): you keep your place, and type the new code. Your name is on one place
+at a time: with `!join` and the code of a second one it moves there, and the first one waits without it.
+
 ## How it is made
 
 A streamer's viewers line up and play with the streamer, in turns. The viewers wait **outside** the room:
@@ -91,10 +96,22 @@ queue (`"queue": "<id>"`) and **without** the room's invite: nobody gets into th
 A streamer without a room link (own relay, no membership) gets `play.controltogether.com/#q=<id>`.
 
 The page shows a code (4 characters, no look-alikes). The viewer types `!join K7P2` in the streamer's
-Twitch chat; the streamer's app, reading chat already (`user:read:chat`), ties that entry to the Twitch
-account (id, login, display name, badges). Only the holder of the page knows the code and only that
-account could write the message, so the name is proven without a Twitch login for viewers and without the
-app writing in chat. "Only with a name from the chat" calls nobody without one; otherwise a typed name works too.
+Twitch chat; the streamer's app, reading chat already (`user:read:chat`), gives that place the name and the
+badges of the Twitch account (id, login, display name). Only that account could write the message, so the name is
+its own without a Twitch login for viewers and without the app writing in chat. "Only with a name from the chat"
+calls nobody without one; otherwise a typed name works too.
+
+The place is not the account's but the device's, which holds it with its token at the queue server. The chat is open to
+everybody, so a code typed there gives a place a name and nothing more:
+
+- The first account that types a code names that place; another account after it changes nothing.
+- One name is on one place in line. An account that types the code of a second place takes its name there; the first one
+  stays where it is, under the name typed on its page, and its code can be used again.
+- A device whose place shows a name that is not its own gets a new code from the server (`action=code`): the streamer's
+  app sees another code on that place at the next sync and drops the name, the place stays. The app says in its word
+  which code it knows each place by (`c`); the server gives out new ones only to an app that does, so that with an
+  older one the code on the page stays the one that works.
+
 An account of another platform goes the same way in the same field: `UC…` for YouTube, `t` and the number for TikTok
 (`coplay::QueueAccountFrom()`), so older apps and the server need no change.
 
@@ -164,6 +181,7 @@ same kind. The host enforces them itself, so a modified app cannot get round the
 | `close` | streamer | `queue`, `token` | |
 | `join` | viewer | `queue`, `entry`, `token`, `name`, `kind`, `ready` | `code` |
 | `poll` | viewer | `queue`, `entry`, `token`, `ready` | `you`, `line`, `call` |
+| `code` | viewer | `queue`, `entry`, `token` | `code` (a new one, from 1.4.7) |
 | `leave` | viewer | `queue`, `entry`, `token` | |
 
 `state` is the streamer's word as JSON: title, host name, seats, round, round end, open (new entries

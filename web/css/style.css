@@ -5282,6 +5282,12 @@ kbd {
   color: var(--text-soft);
 }
 
+.queue-new-code {
+  margin-left: 6px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
 .queue-foot {
   display: flex;
   justify-content: flex-end;

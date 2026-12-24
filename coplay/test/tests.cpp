@@ -7481,13 +7481,13 @@ TEST(viewer_queue_puts_subscribers_first_and_waits_for_twitch_names)
 	CHECK(t.LineIds() == (std::vector<std::string>{ "c", "a", "b" }));
 	CHECK(t.q.Find("c")->Shown() == "sunny_k" && t.q.Find("a")->Shown() == "name-a");
 
-	// The same account from another page: the older place goes
+	// The same account from another page: its name and badges are on that place now, the older one stays in line
 	t.now += 5;
 	t.Seen({ "a", "b", "c", "d" });
 	QueueActions again;
 	CHECK(t.q.Proven("Cd", "id-c", "sunny_k", "sunny_k", kBadgeSubscriber, t.now, again));
-	CHECK(t.State("c") == "removed");
-	CHECK(t.LineIds() == (std::vector<std::string>{ "d", "a", "b" }));
+	CHECK(t.State("c") == "wait" && t.q.Find("c")->twitch_id.empty() && t.q.Find("c")->Shown() == "name-c");
+	CHECK(t.LineIds() == (std::vector<std::string>{ "d", "a", "b", "c" }));
 
 	// Only with a Twitch name: the others wait behind, and nobody of them is called
 	QueueSettings only = s;
@@ -7502,6 +7502,66 @@ TEST(viewer_queue_puts_subscribers_first_and_waits_for_twitch_names)
 	t.q.RoundOver(t.now, over);
 	CHECK(over.calls.empty());
 	CHECK(t.State("a") == "wait");
+}
+
+TEST(viewer_queue_a_place_is_its_devices_and_the_first_account_names_it)
+{
+	TestQueue t;
+	QueueSettings s;
+	s.seats = 1;
+	s.subscribers_first = true;
+	QueueActions a;
+	t.q.SetSettings(s, t.now, a);
+	t.Seen({ "a", "b", "c", "d" });
+	const auto proven = [&t](const char *code, const char *who, uint8_t badges) {
+		QueueActions p;
+		const std::string name = who;
+		return t.q.Proven(code, "id-" + name, name, name, badges, t.now, p);
+	};
+	const auto name = [&t](const char *id) { return t.q.Find(id)->Shown(); };
+
+	// After it: the place, its name and its badges stay, waiting, called and playing
+	CHECK(proven("Cb", "luna", kBadgeSubscriber));
+	CHECK(!proven("Cb", "somebody", 0));
+	CHECK(name("b") == "luna" && t.q.Find("b")->badges == kBadgeSubscriber);
+	CHECK(t.LineIds() == (std::vector<std::string>{ "b", "a", "c", "d" }));
+	const QueueActions first = t.Tick();
+	CHECK(first.calls.size() == 1 && first.calls[0].entry == "b");
+	CHECK(!proven("Cb", "somebody", 0) && name("b") == "luna" && t.State("b") == "called");
+	QueueActions in;
+	t.q.InRoom({ { first.calls[0].ticket, 2 } }, t.now, in);
+	CHECK(!proven("Cb", "somebody", 0) && name("b") == "luna" && t.State("b") == "playing");
+	// The same account again: its badges as they are now
+	CHECK(proven("Cb", "luna", kBadgeSubscriber | kBadgeVip) && t.q.Find("b")->badges == (kBadgeSubscriber | kBadgeVip));
+
+	// Before it: the name is the first one's, the place is not. It goes to that account's own place, and the
+	// one before is in line as it was, for its own name
+	CHECK(proven("Ca", "somebody", 0) && name("a") == "somebody");
+	CHECK(!proven("Ca", "tobi", kBadgeSubscriber));
+	CHECK(proven("Cd", "somebody", 0) && name("d") == "somebody");
+	CHECK(t.q.Find("a")->InLine() && name("a") == "name-a");
+	CHECK(proven("Ca", "tobi", kBadgeSubscriber) && name("a") == "tobi" && t.q.PlaceOf(*t.q.Find("a")) == 1);
+
+	// Its device asked for a new code: the same place, without that name; the code before proves nothing any more
+	CHECK(proven("Cc", "somebody", kBadgeVip) && t.q.PlaceOf(*t.q.Find("c")) == 2);
+	QueueActions fresh;
+	std::vector<QueueSeen> line;
+	for(const char *id : { "a", "b", "c", "d" })
+		line.push_back({ id, std::string(id) == "c" ? "NEWC" : std::string("C") + id, std::string("name-") + id, "browser", true, false });
+	t.q.Seen(line, t.now, fresh);
+	CHECK(fresh.changed && fresh.drop_tickets.empty() && fresh.end_turns.empty());
+	CHECK(t.q.Find("c")->InLine() && name("c") == "name-c" && t.q.Find("c")->badges == 0);
+	CHECK(name("a") == "tobi" && name("b") == "luna");
+	CHECK(!proven("Cc", "somebody", 0));
+	CHECK(proven("NEWC", "mika", 0) && name("c") == "mika");
+
+	// Only with a name from the chat: a place without one waits, and is called again once it has one
+	QueueSettings only = s;
+	only.twitch_only = true;
+	QueueActions o;
+	t.q.SetSettings(only, t.now, o);
+	CHECK(proven("Cd", "tobi", kBadgeSubscriber) && t.State("a") == "wait" && t.State("d") == "next");
+	CHECK(proven("Ca", "tobi", kBadgeSubscriber) && t.State("a") == "next" && t.State("d") == "wait");
 }
 
 TEST(viewer_queue_rights_for_everybody_and_for_one)

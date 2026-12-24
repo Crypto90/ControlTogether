@@ -1689,6 +1689,7 @@ class MainActivity : ComponentActivity() {
                     val view by q.state.collectAsState()
                     net.gamernova.controltogether.ui.QueueWaitScreen(view, name, joinProblem,
                         onLeave = { joinProblem = ""; if (s != null) leave() else leaveQueue() },
+                        onNewCode = { q.askNewCode() },
                         onBack = { moveTaskToBack(true) })
                 } else if (s == null || waitingInPage(s)) {
                     // Joined from the Join page: it stays while the host is looked for and lets us in (as the desktop's)

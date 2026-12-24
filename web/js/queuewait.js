@@ -57,6 +57,8 @@ export class QueueWait {
     this.timer = null;
     this.stopped = false;
     this.called = '';
+    /** New codes asked for: an answer to what was asked before one says nothing any more. */
+    this.codes = 0;
     // Our place, kept for the tab: a reload keeps it
     const key = `psrpt.queue.${this.queue}`;
     let kept = null;
@@ -140,17 +142,40 @@ export class QueueWait {
     this.change({ ...this.state, state: code === 'out' ? 'removed' : code, error: a && typeof a.error === 'string' ? a.error : '' });
   }
 
+  /**
+   * The name from the chat on our place is not ours: a new code to type, and the place stays (state.newCode says
+   * whether the queue server and the streamer's app can).
+   */
+  async askNewCode() {
+    if (this.stopped || !this.state.newCode) return;
+    this.codes++;
+    this.change({ ...this.state, newCode: false });
+    let a;
+    try {
+      a = await this.post('code');
+    } catch (e) {
+      a = null;
+    }
+    if (this.stopped) return;
+    if (a && a.ok === true && typeof a.code === 'string') {
+      this.change({ ...this.state, code: a.code, twitch: false, name: this.name, error: '' });
+    }
+    this.schedule(3000);
+  }
+
   async poll() {
     if (this.stopped) return;
+    const codes = this.codes;
     let a;
     try {
       a = await this.post('poll', { ready: this.ready ? '1' : '0' });
     } catch (e) {
+      if (codes !== this.codes) return;
       this.change({ ...this.state, error: 'The queue cannot be reached right now. Trying again…' });
       this.schedule(5000);
       return;
     }
-    if (this.stopped) return;
+    if (this.stopped || codes !== this.codes) return; // askNewCode() asks again
     if (!a || a.ok !== true) {
       // Not in line any more while we have been called or played: the turn is over
       if (a && a.code === 'out' && (this.state.state === 'playing' || this.state.state === 'called')) {
@@ -170,6 +195,7 @@ export class QueueWait {
       place: Number.isInteger(you.place) ? you.place : 0,
       name: typeof you.name === 'string' ? you.name : this.name,
       twitch: !!you.twitch,
+      newCode: !!you.new_code,
       rights: readRights(you.rights),
       host: typeof about.host === 'string' ? about.host : '',
       title: typeof about.title === 'string' ? about.title : '',

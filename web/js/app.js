@@ -1485,7 +1485,14 @@ function renderQueue(problem = '') {
         : `The code shows the queue which name in the chat is yours, so nobody can take your place. Without it you wait as "${q.name || 'Viewer'}".`));
       card.append(step);
     } else if (q.twitch) {
-      card.append(el('p', 'queue-note', `In line as ${q.name}, proven in the chat.`));
+      const proven = el('p', 'queue-note', `In line as ${q.name}, proven in the chat.`);
+      if (q.newCode) {
+        const other = el('button', 'queue-new-code', 'Not you? Get a new code');
+        other.type = 'button';
+        other.addEventListener('click', () => queueWait && queueWait.askNewCode());
+        proven.append(' ', other);
+      }
+      card.append(proven);
     }
     if ((q.playing || []).length || (q.next || []).length) {
       card.append(el('p', 'queue-line', `Playing: ${(q.playing || []).join(', ') || '–'}   ·   Next: ${(q.next || []).join(', ') || '–'}`));

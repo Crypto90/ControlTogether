@@ -143,11 +143,13 @@ class ViewerQueueGuest : public QObject
 		/** Leaves the line (or forgets a turn that is over). */
 		void Leave();
 		void SetReady(bool ready);
+		/** The name from the chat on our place is not ours: a new code to type, and the place stays ("newCode" in State()). */
+		void NewCode();
 		bool Waiting() const { return !queue.isEmpty(); }
 		/**
 		 * What the waiting card shows: code, state ("wait", "next", "called", "playing", "missed",
-		 * "done", "removed", "closed", "gone"), place, name, twitch (proven), host, title, seats, round,
-		 * endsMs, playing, next, count, error.
+		 * "done", "removed", "closed", "gone"), place, name, twitch (proven), newCode (NewCode() works),
+		 * host, title, seats, round, endsMs, playing, next, count, error.
 		 */
 		QVariantMap State() const { return state; }
 
@@ -166,6 +168,7 @@ class ViewerQueueGuest : public QObject
 		QString name;
 		bool ready = false;
 		bool asking = false;
+		bool want_code = false;
 		QString called_ticket;
 		QVariantMap state;
 };

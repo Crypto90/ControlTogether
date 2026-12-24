@@ -25,6 +25,8 @@ data class QueueView(
     val name: String = "",
     /** Our Twitch name is proven (the streamer's app heard !join with our code). */
     val twitch: Boolean = false,
+    /** That name can go for a new code (askNewCode()): the queue server and the streamer's app know how. */
+    val newCode: Boolean = false,
     /** What we may use while playing, as the streamer said ("" not said yet). */
     val rights: String = "",
     val host: String = "",
@@ -103,6 +105,8 @@ class QueueWait(
     @Volatile var ready = false
     @Volatile private var stopped = false
     private var called = ""
+    /** New codes asked for: an answer to what was asked before one says nothing any more. */
+    @Volatile private var codes = 0
     private var job: Job? = null
 
     init {
@@ -189,11 +193,27 @@ class QueueWait(
         return 0
     }
 
+    /** The name from the chat on our place is not ours: a new code to type, and the place stays (QueueView.newCode). */
+    fun askNewCode() {
+        if (stopped || !_state.value.newCode) return
+        codes++
+        change(_state.value.copy(newCode = false))
+        scope.launch {
+            val a = post("code")
+            val code = a?.optString("code").orEmpty()
+            if (stopped || a?.optBoolean("ok") != true || code.isEmpty()) return@launch
+            codes++
+            change(_state.value.copy(code = code, twitch = false, name = name, error = ""))
+        }
+    }
+
     /** One look at our place: the next wait in ms (0: over). */
     private suspend fun poll(): Long {
         if (stopped) return 0
+        val asked = codes
         val a = post("poll", "ready" to if (ready) "1" else "0")
         if (stopped) return 0
+        if (asked != codes) return 1000L
         if (a == null) {
             change(_state.value.copy(error = "The queue cannot be reached right now. Trying again…"))
             return 5000L
@@ -215,6 +235,7 @@ class QueueWait(
             place = you.optInt("place"),
             name = if (you.has("name")) you.optString("name") else name,
             twitch = you.optBoolean("twitch"),
+            newCode = you.optBoolean("new_code"),
             rights = you.optString("rights"),
             host = about.optString("host"),
             title = about.optString("title"),

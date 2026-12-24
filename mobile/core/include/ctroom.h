@@ -374,7 +374,7 @@ void ct_host_queue_own(ct_host *host, const char *entry, int which, int on);
 void ct_host_queue_chat(ct_host *host, const char *twitch_login, int reads);
 /*
  * A viewer typed "!join CODE" in one of them (live.html's {type:'queue-join', "code","account","login","name",
- * "badges":["sub","vip","mod","broadcaster"]}, passed on as it is): that place in line is that account's.
+ * "badges":["sub","vip","mod","broadcaster"]}, passed on as it is): that place in line gets that account's name.
  */
 void ct_host_queue_join(ct_host *host, const char *json);
 /*

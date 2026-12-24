@@ -46,6 +46,14 @@ std::string QueueEntry::Shown() const
 	return "Viewer";
 }
 
+void QueueEntry::Unname()
+{
+	twitch_id.clear();
+	twitch_login.clear();
+	twitch_name.clear();
+	badges = 0;
+}
+
 const char *QueueStateName(QueueState state)
 {
 	switch(state)
@@ -308,6 +316,13 @@ void ViewerQueue::Seen(const std::vector<QueueSeen> &line, uint64_t now_ms, Queu
 			e.ready = it->ready;
 			e.name = it->name;
 			e.kind = it->kind;
+			// Its device got a new code: the name that came with the one before goes with it
+			if(!it->code.empty() && it->code != e.code)
+			{
+				e.code = it->code;
+				e.Unname();
+				a.changed = true;
+			}
 		}
 		if(!gone)
 			continue;
@@ -350,13 +365,14 @@ bool ViewerQueue::Proven(const std::string &code, const std::string &id, const s
 		if(e.code == code && (e.InLine() || e.Plays()))
 			proven = &e;
 	}
-	if(!proven)
+	// The place is its device's: the first account that types its code gives it a name, no other after it
+	if(!proven || (!proven->twitch_id.empty() && proven->twitch_id != id))
 		return false;
-	// One place for each account: an older one of it leaves the line
+	// A name is on one place in line: an older one stays in line with the name typed there
 	for(QueueEntry &e : entries)
 	{
 		if(&e != proven && e.twitch_id == id && e.InLine())
-			Finish(e, QueueState::Removed, a);
+			e.Unname();
 	}
 	proven->twitch_id = id;
 	proven->twitch_login = login;

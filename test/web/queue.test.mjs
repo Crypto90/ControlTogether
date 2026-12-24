@@ -96,9 +96,16 @@ function server() {
       return json({ ok: true });
     }
     if (!mine) return json({ ok: false, code: 'out', error: 'you are not in this line (any more)' });
-    mine.ready = f.get('ready') === '1';
     const w = s.word[id] || {};
+    if (f.get('action') === 'code') {
+      if (w.tw && w.c === mine.code) mine.code = 'K7P' + ++s.codes;
+      return json({ ok: true, code: mine.code, poll: 3000 });
+    }
+    mine.ready = f.get('ready') === '1';
+    if (s.late) await s.late;
     const you = { code: mine.code, state: w.s || 'wait', place: w.p || 0, name: w.n || mine.name, twitch: !!w.tw, rights: w.r || '' };
+    if (w.c) you.new_code = !!w.tw && w.c === mine.code;
+    if (you.new_code === false) Object.assign(you, { twitch: false, name: mine.name });
     if (you.state === 'called') Object.assign(you, { ticket: w.t, invite: w.i });
     return json({ ok: true, you, line: { playing: ['luna_plays'], next: ['sunny_k'] }, queue: { host: 'Nova', seats: 2, round: 1, ends: 0, count: 3 }, poll: 3000 });
   };
@@ -162,6 +169,47 @@ test('waiting in line: the code, the place, the sounds, the ticket once, and the
   const before = timers.length;
   await w.poll();
   assert.equal(timers.length, before, 'nothing more is asked');
+});
+
+test('a name from the chat that is not ours: a new code, and the place stays', async () => {
+  const s = server();
+  const timers = [];
+  const w = new Q.QueueWait({ queue: '0123456789abcdef', name: 'tobi_rx', fetcher: s.fetcher, random: (k) => new Uint8Array(k).fill(5),
+    setTimer: (f) => timers.push(f), clearTimer: () => {} }, {});
+  await w.start();
+  // A queue server or a streamer's app from before says nothing of new codes: none is asked for
+  s.word[w.entry] = { p: 4, n: 'somebody', tw: true };
+  await timers.pop()();
+  assert.deepEqual([w.state.twitch, w.state.newCode], [true, false]);
+  await w.askNewCode();
+  assert.ok(!s.calls.includes('code'));
+
+  s.word[w.entry].c = 'K7P1';
+  await timers.pop()();
+  assert.deepEqual([w.state.name, w.state.newCode], ['somebody', true]);
+  // While an answer to a question from before is still on its way: that one says nothing any more
+  let answer;
+  s.late = new Promise((r) => (answer = r));
+  const before = timers.pop()();
+  await w.askNewCode();
+  const shown = [w.state.code, w.state.twitch, w.state.name, w.state.place, w.state.state];
+  assert.deepEqual(shown, ['K7P2', false, 'tobi_rx', 4, 'wait']);
+  answer();
+  await before;
+  s.late = null;
+  assert.equal(timers.length, 1, 'asked again once');
+  assert.deepEqual([w.state.code, w.state.twitch], ['K7P2', false]);
+  s.word[w.entry] = { p: 4, n: 'tobi_rx', tw: true, c: 'K7P2' };
+  await timers.pop()();
+  assert.deepEqual([w.state.name, w.state.twitch, w.state.newCode], ['tobi_rx', true, true]);
+  // The server does not answer: the place is as it was, and asked for again
+  const fetcher = w.fetcher;
+  w.fetcher = async () => { throw new Error('offline'); };
+  await w.askNewCode();
+  w.fetcher = fetcher;
+  assert.equal(w.state.code, 'K7P2');
+  await timers.pop()();
+  assert.equal(w.state.newCode, true);
 });
 
 test('a queue that is gone, closed, full, or that took us out', async () => {

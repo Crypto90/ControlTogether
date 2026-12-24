@@ -596,6 +596,8 @@ std::string Word(Queue &q, uint64_t now_ms)
 		w += ",\"s\":\"" + std::string(QueueStateName(e.state)) + "\",\"n\":" + Js(e.Shown());
 		if(!e.twitch_id.empty())
 			w += ",\"tw\":true";
+		// The code we know it by: the server gives it a new one only to an app that says so
+		w += ",\"c\":" + Js(e.code);
 		w += ",\"r\":\"" + RightsWord(queue.RightsOf(e)) + "\"";
 		// Only a called one gets the way in, and only while the relay is there and the room has an invite to give
 		if(e.state == QueueState::Called && (q.room.relay || q.any_relay) && !q.room.invite.empty())

@@ -15,6 +15,9 @@ BackendBase {
     // The new private invites asked for, and whom without (test/qml/tst_newinvite.qml)
     property var newInvites: []
     function coplayNewInvite(fp, name) { newInvites = newInvites.concat([[fp || "", name || ""]]); }
+    // How often a new code for the place in a viewer queue was asked for (test/qml/tst_queuecard.qml)
+    property int newCodesAsked: 0
+    function coplayQueueNewCode() { newCodesAsked++; }
     readonly property url people: Qt.resolvedUrl("../../../../data/people/")
     readonly property url rooms: Qt.resolvedUrl("../../../../data/rooms/")
     readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")

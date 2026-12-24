@@ -420,6 +420,8 @@ public:
      * removed or blocked, and who leaves that session first, if they are in.
      */
     Q_INVOKABLE void coplayNewInvite(const QString &fp = QString(), const QString &name = QString());
+    /** The name from the chat on our place there is not ours: a new code to type, and the place stays. */
+    Q_INVOKABLE void coplayQueueNewCode();
     /** The turn's sounds of the page and the phones: when we are next, and when it is our turn. */
     Q_INVOKABLE void playTurnSound(bool now);
     /**
