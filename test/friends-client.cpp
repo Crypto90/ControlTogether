@@ -280,6 +280,153 @@ static void GiftVectors()
 #endif
 }
 
+/** x asks y, y says yes: friends on both sides. */
+static void Befriend(FriendsClient &x, FriendsClient &y, const QString &link = QString())
+{
+	x.sendRequest(link.isEmpty() ? y.Link() : link, QString());
+	Settle({ &x });
+	Refresh({ &y });
+	y.accept(x.Fingerprint());
+	Settle({ &y });
+	Refresh({ &x, &y });
+	CHECK(!Entry(x.Friends(), QStringLiteral("fp"), y.Fingerprint()).isEmpty() && !Entry(y.Friends(), QStringLiteral("fp"), x.Fingerprint()).isEmpty());
+}
+
+/** The devices on a player's own card as this client last had it from the server, sorted. */
+static QStringList DeviceIds(const FriendsClient &c)
+{
+	QStringList out;
+	for(const QVariant &d : c.Devices())
+		out.append(d.toMap().value(QStringLiteral("id")).toString());
+	out.sort();
+	return out;
+}
+
+/**
+ * The friends server as one client reaches it, in the web server's folder: an op with a file
+ * "instead-<op>" there gets what is in it (its first line the status) in place of an answer.
+ */
+struct Unsteady
+{
+	QDir www;
+	QString url;
+	explicit Unsteady(const QString &server, const QString &folder) : www(folder), url(QString(server).replace(QStringLiteral("psrpt_friends.php"), QStringLiteral("unsteady.php")))
+	{
+		QFile f(www.filePath(QStringLiteral("unsteady.php")));
+		CHECK(f.open(QIODevice::WriteOnly));
+		f.write("<?php\n$f = __DIR__ . '/instead-' . preg_replace('/[^a-z_]/', '', (string) ($_POST['op'] ?? ''));\n"
+			"if (is_file($f)) {\n\t[$status, $body] = explode(\"\\n\", (string) file_get_contents($f), 2);\n"
+			"\thttp_response_code((int) $status);\n\techo $body;\n\texit;\n}\nrequire __DIR__ . '/psrpt_friends.php';\n");
+	}
+	void Instead(const QString &op, const QByteArray &answer)
+	{
+		const QString path = www.filePath(QStringLiteral("instead-") + op);
+		QFile::remove(path);
+		if(answer.isEmpty())
+			return;
+		QFile f(path);
+		CHECK(f.open(QIODevice::WriteOnly) && f.write(answer) == answer.size());
+	}
+};
+
+// The card is put only when the server said what is on it: no answer never takes the other own
+// devices off, and what was not put is put at a later poll
+static void CardWithoutAnswer(const QString &server, const QString &www, const QTemporaryDir &dir)
+{
+	Unsteady unsteady(server, www);
+	const QString get = QStringLiteral("card_get"), put = QStringLiteral("card_put");
+	const QByteArray overloaded("503\nService Unavailable");
+	FriendsClient a, a2, b;
+	a.SetStorage(dir.filePath(QStringLiteral("steady-a")), QString());
+	a.SetServer(unsteady.url);
+	a.SetProfile(QStringLiteral("Alice"), QByteArray());
+	b.SetStorage(dir.filePath(QStringLiteral("steady-b")), QString());
+	b.SetServer(server);
+	b.SetProfile(QStringLiteral("Bob"), QByteArray());
+	b.enable();
+	Settle({ &b });
+	// Not even the first card without an answer; the next poll puts it
+	unsteady.Instead(get, overloaded);
+	a.enable();
+	Settle({ &a });
+	// Bob asks the same server by its own address
+	const QString link = a.Link().section(QLatin1Char('?'), 0, 0) + QStringLiteral("?at=") + QString::fromLatin1(QUrl::toPercentEncoding(server));
+	CHECK(LookUp(b, link).error == QLatin1String("Nobody uses this link any more."));
+	unsteady.Instead(get, QByteArray());
+	Refresh({ &a });
+	CHECK(LookUp(b, link).name == QLatin1String("Alice"));
+	Befriend(b, a, link);
+	const QString fa = a.Fingerprint(), fb = b.Fingerprint();
+
+	const QString backup = dir.filePath(QStringLiteral("steady.psrpt-backup"));
+	CHECK(a.saveBackup(backup, QStringLiteral("correct horse battery")));
+	a2.SetStorage(dir.filePath(QStringLiteral("steady-a2")), QString());
+	a2.SetServer(server);
+	a2.SetProfile(QStringLiteral("Alice"), QByteArray());
+	CHECK(a2.restoreBackup(backup, QStringLiteral("correct horse battery")));
+	Settle({ &a2 });
+	Refresh({ &a, &b });
+	const QStringList both = DeviceIds(a);
+	CHECK(both.size() == 2);
+	// The first device is the last to put the card, so nothing but the answer stands in its way
+	a.SetProfile(QStringLiteral("Alice A"), QByteArray());
+	Settle({ &a });
+	const QList<QByteArray> answers{ overloaded, QByteArray("200\n<html>Sign in to this network</html>"),
+		QByteArray("503\n{\"ok\":false,\"error\":\"cannot_write\"}"), QByteArray("200\n{\"ok\":true,\"poll\":30000}") };
+	for(int i = 0; i < answers.size(); i++)
+	{
+		// A message waits for the second device, whose inbox the server empties when it leaves the card
+		const QString text = QStringLiteral("for both of you, %1").arg(i), name = QStringLiteral("Alice %1").arg(i);
+		b.send(fa, text);
+		Settle({ &b });
+		unsteady.Instead(get, answers[i]);
+		a.SetProfile(name, QByteArray());
+		Settle({ &a });
+		CHECK(LookUp(b, link).name != name);
+		unsteady.Instead(get, QByteArray());
+		Refresh({ &a2 });
+		CHECK(Texts(a2, fb, false).contains(text));
+		Refresh({ &a });
+		CHECK(LookUp(b, link).name == name);
+		CHECK(DeviceIds(a) == both);
+	}
+	// A card the server did not take is put again too
+	unsteady.Instead(put, overloaded);
+	a.SetProfile(QStringLiteral("Alice again"), QByteArray());
+	Settle({ &a });
+	unsteady.Instead(put, QByteArray());
+	CHECK(LookUp(b, link).name != QLatin1String("Alice again"));
+	Refresh({ &a });
+	CHECK(LookUp(b, link).name == QLatin1String("Alice again"));
+	CHECK(DeviceIds(a) == both);
+
+	// A device taken off while the server does not answer: later, and not forgotten
+	QString second;
+	for(const QVariant &d : a.Devices())
+	{
+		if(!d.toMap().value(QStringLiteral("me")).toBool())
+			second = d.toMap().value(QStringLiteral("id")).toString();
+	}
+	unsteady.Instead(get, overloaded);
+	a.removeDevice(second);
+	Settle({ &a });
+	CHECK(DeviceIds(a) == both);
+	b.send(fa, QStringLiteral("still for both"));
+	Settle({ &b });
+	Refresh({ &a2 });
+	CHECK(Texts(a2, fb, false).contains(QStringLiteral("still for both")));
+	unsteady.Instead(get, QByteArray());
+	Refresh({ &a });
+	CHECK(DeviceIds(a).size() == 1 && !DeviceIds(a).contains(second));
+
+	// Switched off while the server does not answer: what is here goes all the same
+	unsteady.Instead(get, overloaded);
+	a.disable();
+	Settle({ &a });
+	CHECK(!QFile::exists(dir.filePath(QStringLiteral("steady-a/friends.dat"))));
+	unsteady.Instead(get, QByteArray());
+}
+
 static int Peer(const QString &server, const QString &folder, const QString &name, int seconds)
 {
 	FriendsClient peer;
@@ -1268,6 +1415,9 @@ int main(int argc, char **argv)
 	// Off the card first, then the folder is emptied
 	Settle({ &a2 });
 	CHECK(!QFile::exists(dir.filePath(QStringLiteral("a2/friends.dat"))));
+
+	if(!www.isEmpty())
+		CardWithoutAnswer(server, www, dir);
 
 	std::printf("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

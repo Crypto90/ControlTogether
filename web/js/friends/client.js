@@ -65,6 +65,8 @@ const CODE_REFRESH_MS = 3 * DAY_MS;
 const CODE_RETRY_MS = 10 * 60 * 1000;
 const MESSAGES_KEPT = 500;
 const CARD_CACHE_MS = 10 * 60 * 1000;
+/** Why the server never takes a card: it is not put again by itself. */
+const CARD_REFUSED = ['banned', 'bad_card', 'bad_signature', 'malformed', 'version', 'unknown_op', 'too_big'];
 const POLL_VISIBLE_MS = 30000;
 const POLL_HIDDEN_MS = 120000;
 const CALL_TIMEOUT_MS = 15000;
@@ -598,6 +600,8 @@ export class FriendsClient extends EventTarget {
   #statusHidden = false;
   #publishing = null;
   #publishAgain = false;
+  /** The card is not on the server as it should be: put again at the next poll. */
+  #cardDue = false;
   #toppingUp = false;
   #polling = null;
   #pollAgain = false;
@@ -1319,7 +1323,7 @@ export class FriendsClient extends EventTarget {
     this.#pushSub = null;
     this.#changed();
     return this.#task(async () => {
-      if (own) await withTimeout(this.#publishOnce(own), DISABLE_WAIT_MS);
+      if (own) await withTimeout(this.#publishOnce(true), DISABLE_WAIT_MS);
       // Never over an identity made since
       if (generation !== this.#generation) return;
       this.#state = {};
@@ -1355,7 +1359,10 @@ export class FriendsClient extends EventTarget {
   removeDevice(id) {
     if (!this.#enabled || !id || id === str(isObject(this.#state.device) ? this.#state.device.id : '')) return Promise.resolve();
     return this.#task(async () => {
-      await this.#publishCard(id);
+      // Kept with this device until the server has the card without it
+      const dev = this.#state.device;
+      dev.off = [...(Array.isArray(dev.off) ? dev.off : []).filter((d) => d !== id), id];
+      await this.#publishCard();
       this.#changed();
     });
   }
@@ -3399,6 +3406,8 @@ export class FriendsClient extends EventTarget {
 
   async #pollOnce() {
     if (!this.#enabled) return;
+    // The card, when the server did not take it (or did not answer) the last time
+    if (this.#cardDue && !this.#publishing) this.#publishCard();
     // The friend code's alias, when it is due
     this.#spawn(this.#putCode());
     const device = b64(this.#ownDevice() || new Uint8Array(0));
@@ -3501,16 +3510,10 @@ export class FriendsClient extends EventTarget {
   }
 
   /**
-   * Puts the card with this device on the server; one at a time, once more if asked meanwhile.
-   * With `without` (a device id, hex): the card without that device, after any put under way.
+   * Puts the card with this device on the server, without the devices taken off it (removeDevice);
+   * one at a time, once more if asked meanwhile.
    */
-  #publishCard(without = '') {
-    if (without) {
-      return this.#task(async () => {
-        if (this.#publishing) await this.#publishing;
-        await this.#publishOnce(without);
-      });
-    }
+  #publishCard() {
     if (this.#publishing) {
       this.#publishAgain = true;
       return this.#publishing;
@@ -3528,10 +3531,12 @@ export class FriendsClient extends EventTarget {
     return this.#publishing;
   }
 
-  async #publishOnce(without = '') {
+  /** The card once; `leaving`: without this device (friends switched off here). */
+  async #publishOnce(leaving = false) {
     const id = this.#identity();
     const dev = this.#state.device;
     if (!id || !isObject(dev)) return;
+    this.#cardDue = true;
     await this.#ensureSignedPrekey(dev);
     await this.#save();
     // The card on the server lists the other own devices too: they stay
@@ -3543,16 +3548,19 @@ export class FriendsClient extends EventTarget {
     if (current && bytesEqual(current.fp, id.fp)) {
       seq = Math.max(seq, current.seq);
       devices = current.devices;
+    } else if (answer.error !== 'unknown') {
+      // Only the server's "unknown" means that there is none yet: without an answer nobody knows
+      // which devices are on it, and nothing is put until the next poll
+      return;
     }
     const mineId = this.#ownDevice();
     if (!mineId || !dev.spk) return;
     // A device the card did not list yet: the friends hear of it, so they write to it too
     const newDevice = !devices.some((d) => bytesEqual(d.id, mineId));
-    // This device leaves the card when it is the one taken off (friends switched off here)
-    const leaving = hex(mineId) === without;
+    const off = Array.isArray(dev.off) ? dev.off : [];
     const spkId = num(dev.spk_id);
     const mine = { id: mineId, kind: DEVICE_KIND_WEB, spkId, spk: dev.spk.pub, spkSig: await fc.signPrekey(id, mineId, spkId, dev.spk.pub) };
-    devices = devices.filter((d) => !bytesEqual(d.id, mineId) && hex(d.id) !== without);
+    devices = devices.filter((d) => !bytesEqual(d.id, mineId) && !off.includes(hex(d.id)));
     if (!leaving) devices.unshift(mine);
     if (!devices.length) {
       // The last device goes: its friend code with it (the card runs out by itself)
@@ -3574,7 +3582,12 @@ export class FriendsClient extends EventTarget {
     await this.#save();
     const put = await this.#call('card_put', { card: b64(out) }, true);
     if (put.ok) this.#spawn(this.#refreshDevices());
+    if (put.ok || CARD_REFUSED.includes(put.answer.error)) this.#cardDue = false;
     if (!put.ok || leaving || this.#identity() !== id) return;
+    if (off.length) {
+      dev.off = dev.off.filter((d) => !off.includes(d));
+      await this.#save();
+    }
     this.#cardFetched.delete(this.#state.fp);
     if (newDevice) {
       for (const [fp, f] of Object.entries(this.#friendsObj())) {

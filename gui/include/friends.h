@@ -339,8 +339,11 @@ class FriendsClient : public QObject
 		/** A request to the server; signed ones are made again once when the server says this computer's clock is off. */
 		void Call(const QString &op, const QMap<QString, QString> &fields, bool sign, Reply done, bool again = false);
 		void Poll();
-		/** The card with this device on it (and the other own devices), or without the device `without`. */
-		void PublishCard(const QString &without = QString(), std::function<void()> after = nullptr);
+		/**
+		 * The card with this device on it and the other own devices, without the ones taken off it (removeDevice);
+		 * leaving: without this device (friends switched off here). Again at the next poll until the server took it.
+		 */
+		void PublishCard(std::function<void()> after = nullptr, bool leaving = false);
 		void TopUpPrekeys();
 		void PutStatus();
 		/** Puts the own friend code's alias when the link key changed, or it was put days ago; force: also right after a failure. */
@@ -479,6 +482,10 @@ class FriendsClient : public QObject
 		bool switching_off = false;
 		bool link_previews = true;
 		int pending_calls = 0;
+		/** How often the card was to be put, and up to which of them the server has it (or refused it for good); how many are under way. */
+		int card_asked = 0;
+		int card_done = 0;
+		int publishing = 0;
 		/** Seconds this computer's clock is behind the server's, once the server said so. */
 		qint64 clock_offset = 0;
 		/** One status note on its way at a time: two could arrive the wrong way round. */

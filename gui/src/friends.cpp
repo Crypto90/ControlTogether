@@ -660,7 +660,7 @@ void FriendsClient::SetPad(const QVariantMap &pad)
 	// On the card, and the friends told once for each change (not for each start of the app): the
 	// last one told is kept (docs/friends.md "Their controller")
 	QPointer<FriendsClient> self(this);
-	PublishCard(QString(), [self, p] {
+	PublishCard([self, p] {
 		if(!self || !self->enabled)
 			return;
 		const QJsonValue told = self->state.value(QStringLiteral("pad"));
@@ -761,7 +761,7 @@ void FriendsClient::SetPlate(const QString &id)
 		return;
 	// Like the controller: on the card, and the friends told once for each change
 	QPointer<FriendsClient> self(this);
-	PublishCard(QString(), [self, p] {
+	PublishCard([self, p] {
 		if(!self || !self->enabled || self->state.value(QStringLiteral("plate")).toString() == p)
 			return;
 		if(p.isEmpty())
@@ -1134,7 +1134,7 @@ void FriendsClient::disable()
 	enabled = false;
 	switching_off = true;
 	emit changed();
-	PublishCard(state.value(QStringLiteral("device")).toObject().value(QStringLiteral("id")).toString(), wipe);
+	PublishCard(wipe, true);
 	QTimer::singleShot(10000, this, wipe);
 }
 
@@ -1142,7 +1142,14 @@ void FriendsClient::removeDevice(const QString &id)
 {
 	if(!enabled || id == state.value(QStringLiteral("device")).toObject().value(QStringLiteral("id")).toString())
 		return;
-	PublishCard(id, [this]() { emit changed(); });
+	// Kept with this device until the server has the card without it
+	QJsonObject dev = state.value(QStringLiteral("device")).toObject();
+	QJsonArray off = dev.value(QStringLiteral("off")).toArray();
+	if(!off.contains(id))
+		off.append(id);
+	dev[QStringLiteral("off")] = off;
+	state[QStringLiteral("device")] = dev;
+	PublishCard([this]() { emit changed(); });
 }
 
 QVariantList FriendsClient::Devices() const
@@ -1188,7 +1195,15 @@ static bool EnsureSignedPrekey(QJsonObject &dev)
 	return true;
 }
 
-void FriendsClient::PublishCard(const QString &without, std::function<void()> after)
+/** Why the server never takes a card: it is not put again by itself. */
+static bool CardRefused(const QString &error)
+{
+	static const QStringList reasons{ QStringLiteral("banned"), QStringLiteral("bad_card"), QStringLiteral("bad_signature"),
+		QStringLiteral("malformed"), QStringLiteral("version"), QStringLiteral("unknown_op"), QStringLiteral("too_big") };
+	return reasons.contains(error);
+}
+
+void FriendsClient::PublishCard(std::function<void()> after, bool leaving)
 {
 	fc::Identity id;
 	if(!Identity(id))
@@ -1197,12 +1212,20 @@ void FriendsClient::PublishCard(const QString &without, std::function<void()> af
 			after();
 		return;
 	}
+	card_asked++;
+	// Counted until the last answer of this one is here
+	publishing++;
+	QPointer<FriendsClient> self(this);
+	const std::shared_ptr<void> under_way(nullptr, [self](void *) {
+		if(self)
+			self->publishing--;
+	});
 	QJsonObject dev = state.value(QStringLiteral("device")).toObject();
 	EnsureSignedPrekey(dev);
 	state[QStringLiteral("device")] = dev;
 	Save();
 	// The card on the server lists the other own devices too: they stay
-	Call(QStringLiteral("card_get"), { { QStringLiteral("fp"), B64(id.fp) } }, false, [this, without, after](bool ok, const QJsonObject &answer) {
+	Call(QStringLiteral("card_get"), { { QStringLiteral("fp"), B64(id.fp) } }, false, [this, leaving, after, under_way](bool ok, const QJsonObject &answer) {
 		fc::Identity id;
 		if(!Identity(id))
 		{
@@ -1219,6 +1242,14 @@ void FriendsClient::PublishCard(const QString &without, std::function<void()> af
 			seq = std::max(seq, current.seq);
 			card.devices = current.devices;
 		}
+		else if(answer.value(QStringLiteral("error")).toString() != QLatin1String("unknown"))
+		{
+			// Only the server's "unknown" means that there is none yet: without an answer nobody knows
+			// which devices are on it, and nothing is put until the next poll
+			if(after)
+				after();
+			return;
+		}
 		const QJsonObject dev = state.value(QStringLiteral("device")).toObject();
 		fc::CardDevice mine;
 		fc::KeyPair spk;
@@ -1230,10 +1261,10 @@ void FriendsClient::PublishCard(const QString &without, std::function<void()> af
 		mine.spk_id = static_cast<uint32_t>(dev.value(QStringLiteral("spk_id")).toInt());
 		mine.spk = spk.pub;
 		fc::SignPrekey(id, mine.id, mine.spk_id, mine.spk, mine.spk_sig);
+		const QJsonArray off = dev.value(QStringLiteral("off")).toArray();
 		card.devices.erase(std::remove_if(card.devices.begin(), card.devices.end(),
-			[&](const fc::CardDevice &d) { return d.id == mine.id || Hex(d.id) == without; }), card.devices.end());
-		// This device leaves the card when it is the one taken off (friends switched off here)
-		const bool leaving = Hex(mine.id) == without;
+			[&](const fc::CardDevice &d) { return d.id == mine.id || off.contains(Hex(d.id)); }), card.devices.end());
+		// Friends switched off here: this device leaves the card
 		if(!leaving)
 			card.devices.insert(card.devices.begin(), mine);
 		if(card.devices.empty())
@@ -1273,11 +1304,27 @@ void FriendsClient::PublishCard(const QString &without, std::function<void()> af
 		state[QStringLiteral("seq")] = static_cast<int>(card.seq);
 		state[QStringLiteral("card")] = B64(out);
 		Save();
-		Call(QStringLiteral("card_put"), { { QStringLiteral("card"), B64(out) } }, true, [this, new_device, leaving, after](bool put_ok, const QJsonObject &) {
+		const int asked = card_asked;
+		Call(QStringLiteral("card_put"), { { QStringLiteral("card"), B64(out) } }, true, [this, new_device, leaving, off, asked, after, under_way](bool put_ok, const QJsonObject &put_answer) {
+			if(put_ok || CardRefused(put_answer.value(QStringLiteral("error")).toString()))
+				card_done = std::max(card_done, asked);
 			if(after)
 				after();
 			if(!put_ok || leaving)
 				return;
+			if(!off.isEmpty())
+			{
+				QJsonObject dev = state.value(QStringLiteral("device")).toObject();
+				QJsonArray left;
+				for(const QJsonValue &d : dev.value(QStringLiteral("off")).toArray())
+				{
+					if(!off.contains(d))
+						left.append(d);
+				}
+				dev[QStringLiteral("off")] = left;
+				state[QStringLiteral("device")] = dev;
+				Save();
+			}
 			card_fetched.remove(OwnFp(state));
 			if(new_device)
 			{
@@ -1421,6 +1468,9 @@ void FriendsClient::Poll()
 {
 	if(!enabled)
 		return;
+	// The card, when the server did not take it (or did not answer) the last time
+	if(card_done != card_asked && !publishing)
+		PublishCard();
 	// The friend code's alias, when it is due
 	PutCode();
 	const QJsonObject dev = state.value(QStringLiteral("device")).toObject();

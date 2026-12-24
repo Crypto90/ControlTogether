@@ -151,8 +151,8 @@ function checkedFetch(store, early) {
 
 const early = [];
 
-async function makeClient(url, name, store = new RecordingStore()) {
-  const c = new FriendsClient({ timers: false, fetch: checkedFetch(store, early) });
+async function makeClient(url, name, store = new RecordingStore(), fetchOver = (f) => f) {
+  const c = new FriendsClient({ timers: false, fetch: fetchOver(checkedFetch(store, early)) });
   c.store = store;
   await c.setStorage(store);
   await c.setServer(url);
@@ -1738,6 +1738,139 @@ test('friends in a session: the page answers a friend who hosts, nobody else, an
     await settle(a, b);
     assert.equal(await b.answerFriendAsk(await fc.makeFriendAsk(alice, challenge, nonce), nonce), null);
   });
+
+test('the card is put only when the server said what is on it: no answer never takes the other devices off', { timeout: 180000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  // The server as one device reaches it: answers in place of the real ones, for the ops named
+  const instead = {};
+  const over = (f) => (address, init) => {
+    const op = new URLSearchParams(init.body).get('op');
+    return instead[op] ? instead[op]() : f(address, init);
+  };
+  const failures = {
+    'no connection': () => Promise.reject(new TypeError('fetch failed')),
+    'a server that is overloaded': () => Promise.resolve(new Response('Service Unavailable', { status: 503 })),
+    'a page in between': () => Promise.resolve(new Response('<html>Sign in to this network</html>', { status: 200 })),
+    'a refusal': () => Promise.resolve(new Response('{"ok":false,"error":"cannot_write"}', { status: 503 })),
+    'an answer without the card': () => Promise.resolve(new Response('{"ok":true,"poll":30000}', { status: 200 })),
+  };
+  const onCard = async (c) => (await serverCard(url, c.fingerprint)).devices.map((d) => hex(d.id)).sort();
+  const nameOn = async (friend, c) => {
+    // A friend who looks for the first time in a while
+    return (await friend.lookUp(c.link)).name;
+  };
+
+  // Not even the first card without an answer; the next look at the server puts it
+  instead.card_get = failures['no connection'];
+  const a = await makeClient(url, 'Alice', new RecordingStore(), over);
+  await a.enable();
+  await settle(a);
+  assert.equal(await serverCard(url, a.fingerprint), null);
+  await refresh(a);
+  assert.equal(await serverCard(url, a.fingerprint), null);
+  delete instead.card_get;
+  await refresh(a);
+  assert.equal((await onCard(a)).length, 1);
+
+  const b = await makeClient(url, 'Bob');
+  await b.enable();
+  await settle(b);
+  await befriend(b, a);
+  const fa = a.fingerprint;
+  const fb = b.fingerprint;
+  const a2 = await makeClient(url, 'Alice');
+  assert.equal(await a2.restoreBackup(await a.saveBackup('correct horse battery'), 'correct horse battery'), true);
+  await settle(a2);
+  await refresh(a, b);
+  const both = await onCard(a);
+  assert.equal(both.length, 2);
+  // The first device is the last to put the card, so nothing but the answer stands in its way
+  await a.setProfile('Alice A');
+  await settle(a);
+
+  let n = 0;
+  for (const [what, answer] of Object.entries(failures)) {
+    // A message waits for the second device, whose inbox the server empties when it leaves the card
+    const text = `for both of you, ${what}`;
+    await b.send(fa, text);
+    await settle(b);
+    const before = (await serverCard(url, fa)).seq;
+    instead.card_get = answer;
+    const name = `Alice ${++n}`;
+    await a.setProfile(name);
+    await settle(a);
+    assert.equal((await serverCard(url, fa)).seq, before, what);
+    assert.deepEqual(await onCard(a), both, what);
+    delete instead.card_get;
+    // Later by itself, with both devices on it
+    await refresh(a);
+    assert.equal((await serverCard(url, fa)).seq, before + 1, what);
+    assert.deepEqual(await onCard(a), both, what);
+    assert.equal(await nameOn(b, a), name, what);
+    // And put once: the next look at the server puts nothing more
+    await refresh(a);
+    assert.equal((await serverCard(url, fa)).seq, before + 1, what);
+    await refresh(a2);
+    assert.ok(texts(a2, fb, false).includes(text), what);
+  }
+
+  // A card the server did not take is put again too
+  instead.card_put = failures['no connection'];
+  await a.setProfile('Alice again');
+  await settle(a);
+  delete instead.card_put;
+  assert.notEqual(await nameOn(b, a), 'Alice again');
+  await refresh(a);
+  assert.equal(await nameOn(b, a), 'Alice again');
+  assert.deepEqual(await onCard(a), both);
+  // Not one it refuses for good
+  let puts = 0;
+  instead.card_put = () => {
+    puts++;
+    return Promise.resolve(new Response('{"ok":false,"error":"banned"}', { status: 200 }));
+  };
+  await a.setProfile('Alice, banned');
+  await settle(a);
+  await refresh(a, a);
+  assert.equal(puts, 1);
+  delete instead.card_put;
+
+  // Switched off while the server does not answer: the others stay on the card, with the friend code
+  const a3 = await makeClient(url, 'Alice', new RecordingStore(), over);
+  await a3.restoreBackup(await a.saveBackup('correct horse battery'), 'correct horse battery');
+  await settle(a3);
+  const three = await onCard(a);
+  assert.equal(three.length, 3);
+  const code = a3.friendCode;
+  instead.card_get = failures['no connection'];
+  await a3.disable();
+  await settle(a3);
+  assert.ok(!a3.enabled);
+  assert.deepEqual(await onCard(a), three);
+  assert.equal((await b.lookUp(code)).fp, fa);
+  a3.close();
+
+  // A device taken off while the server does not answer: nothing at once, and it is not forgotten, not even
+  // after a restart
+  const second = both.find((id) => id !== a.devices.find((d) => d.me).id);
+  await a.removeDevice(second);
+  await settle(a);
+  assert.deepEqual(await onCard(a), three);
+  a.close();
+  delete instead.card_get;
+  const again = await makeClient(url, 'Alice', a.store, over);
+  await settle(again);
+  await again.setProfile('Alice after a restart');
+  await settle(again);
+  assert.deepEqual(await onCard(again), three.filter((id) => id !== second));
+  assert.ok(!again.devices.some((d) => d.id === second));
+  for (const x of [b, a2, again]) x.close();
+  assert.deepEqual(early, []);
+});
 
 test('a group: Alice (two devices), Bob, and Carol, who is no friend of Bob', { timeout: 300000 }, async (t) => {
   if (!PHP) {

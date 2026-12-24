@@ -591,6 +591,10 @@ Details:
 - `card_put` carries `fp` like every signed request; it has to be the card's own `FP`. The server
   checks the card as `DecodeCard` does, and refuses two devices with one `device_id`. When a card
   leaves out a device, its prekeys, inbox and push subscription go.
+  So a client puts a card only after `card_get` gave it the one that is there, whose other devices
+  stay on it, or answered `unknown` (there is none yet). With any other answer, or none, it puts
+  nothing and tries again at its next poll, as it does when `card_put` was not answered. A device the
+  player took off stays noted on the device that took it off until the server has the card without it.
 - `prekeys_put`: `opk_id` 0 is refused (it means "none" in a first message); when more than 100
   would be kept, the oldest go.
 - `requests_set` with an empty `box` leaves the identity without one. A box another identity has is
