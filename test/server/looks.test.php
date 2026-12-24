@@ -2081,6 +2081,48 @@ check('its code says what it is: the tier, the days, that they wait, and that no
 [$s, , $b] = $redeem((string) $code_a, $given_to);
 check('its days begin when the friend redeems it, not when it was bought', $s === 200 && ($b['member'] ?? '') === 'active' && $near($b['until'] ?? 0, time() + 93 * 86400), [$s, $b]);
 $until_a = (int) ($b['until'] ?? 0);
+
+// ---- One of a batch: many codes an operator makes at once to be handed out, with a last day for redeeming
+$batch_id = bin2hex(random_bytes(16));
+$batch_code = fn (int $no, string $by, string $member = '') => $lib('return psrpt_looks_code_create($codes, $in[0] === "" ? ["neon-night"] : [], "batch-" . $in[1], $in[0], "", [], 0, [], [], [], [], 0, "hand",
+    ["id" => $in[2], "no" => $in[1], "redeem_by" => $in[3]]);', [$member, $no, $batch_id, $by])[0];
+$batch_record = fn (string $c) => json_decode((string) file_get_contents($work . '/looks/codes/' . hash('sha256', $c) . '.json'), true);
+$day_in = fn (int $days): string => gmdate('Y-m-d', time() + $days * 86400);
+$in_time = $batch_code(7, $day_in(3));
+check('a code of a batch knows its batch, its number and its last day', array_intersect_key($batch_record($in_time), ['batch' => 0, 'no' => 0, 'redeem_by' => 0, 'redeemed' => 0])
+    === ['batch' => $batch_id, 'no' => 7, 'redeem_by' => $day_in(3)], $batch_record($in_time));
+$batch_owner = $b64(random_bytes(32));
+[$s, , $b] = $redeem($in_time, $batch_owner);
+$batch_first = $batch_record($in_time)['redeemed'] ?? 0;
+check('redeemed in time it works as any code, and it is noted when', $s === 200 && ($b['looks'] ?? []) === ['neon-night'] && $near($batch_first, time()), [$s, $b]);
+$kept_batch = $batch_record($in_time);
+$kept_batch['redeem_by'] = $day_in(-5);
+$kept_batch['redeemed'] = $batch_first - 6 * 86400;
+file_put_contents($work . '/looks/codes/' . hash('sha256', $in_time) . '.json', json_encode($kept_batch));
+[$s, , $b] = $redeem($in_time, $b64(random_bytes(32)));
+check('another computer of theirs comes in after the last day, and the first time stays', $s === 200 && ($batch_record($in_time)['redeemed'] ?? 0) === $batch_first - 6 * 86400, [$s, $b]);
+$call_release = call($url, 'POST', ['v' => '1', 'action' => 'release', 'owner' => $batch_owner]);
+[$s] = $redeem($in_time, $b64(random_bytes(32)));
+check('nor does it end for them once a computer gave up its place', $s === 200, $s);
+$too_late = $batch_code(8, $day_in(-2));
+$late_was = $batch_record($too_late);
+[$s, , $b] = $redeem($too_late, $b64(random_bytes(32)));
+[$s2, , $b2] = $look_at($too_late);
+check('a code nobody redeemed by its last day is refused and says the day, looked at and redeemed', [$s, $s2, $b['code'] ?? '', $b2['code'] ?? ''] === [410, 410, 'late', 'late']
+    && strpos((string) ($b['error'] ?? ''), $day_in(-2)) !== false && $batch_record($too_late) === $late_was, [$s, $b, $s2, $b2]);
+$late_said = $lib('$r = ["batch" => $in[0], "no" => 1, "redeem_by" => "2027-01-31"]; $at = fn ($t) => psrpt_looks_code_late($r, strtotime($t)) !== null;
+    return [$at("2027-01-31 23:59:59 UTC"), $at("2027-02-01 11:59:59 UTC"), $at("2027-02-01 12:00:00 UTC"), psrpt_looks_code_late(["redeem_by" => "2027-01-31"], strtotime("2028-01-01")),
+        psrpt_looks_code_late(["batch" => $in[0], "redeem_by" => "soon"], strtotime("2028-01-01")), psrpt_looks_code_late(["batch" => $in[0]], strtotime("2028-01-01"))];', [$batch_id])[0];
+check('the day ends when it is over everywhere, and only a batch\'s code with a day has an end', $late_said === [false, false, true, null, null, null], $late_said);
+$plain_code = $lib('return psrpt_looks_code_create($codes, ["neon-night"], "no-batch");', [])[0];
+$redeem($plain_code, $b64(random_bytes(32)));
+check('a code of no batch keeps nothing of this', !array_intersect_key($batch_record($plain_code), ['batch' => 0, 'no' => 0, 'redeem_by' => 0, 'redeemed' => 0]), $batch_record($plain_code));
+// A month of Supporter each, handed out over weeks: the month of each begins with its own redeeming
+$gift('batch-m', 'Supporter', 1, 31, $ago);
+$month_code = $batch_code(9, '', hash('sha256', 'a keyed hash of order batch-m'));
+[$s, , $b] = $redeem($month_code, $b64(random_bytes(32)));
+check('a membership of a batch runs from its redeeming on', $s === 200 && ($b['member'] ?? '') === 'active' && $near($b['until'] ?? 0, time() + 31 * 86400) && $near($batch_record($month_code)['redeemed'] ?? 0, time()), [$s, $b]);
+
 [$s, , $b] = $redeem((string) $code_a, $b64(random_bytes(32)));
 [$s2, , $b2] = $renew($given_to);
 check('a second computer and a renewal do not begin them anew', ($b['until'] ?? 0) === $until_a && ($b2['until'] ?? 0) === $until_a, [$b, $b2]);
