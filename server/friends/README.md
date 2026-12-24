@@ -107,7 +107,7 @@ over the file, the file over the constant). With the file, a newer
 | `PSRPT_FRIENDS_MAX_STATUS` | 2048 | Largest status note, bytes. |
 | `PSRPT_FRIENDS_GROUP_DAYS` | 30 | Days a group message stays, and a group box nobody uses. |
 | `PSRPT_FRIENDS_MAX_GROUP` | 2000 | Messages kept per group box; the oldest go. |
-| `PSRPT_FRIENDS_MAX_GROUP_ENVELOPES` | 33554432 | Bytes of the envelopes members send each other (sender keys, the group's changes) kept per group box, apart from its messages; the oldest go. Each counts as at least 4 KB, a file's place on most disks. In a group with 90 devices each one can give all others its sender key once. With the messages, a box takes 48 MB at most. |
+| `PSRPT_FRIENDS_MAX_GROUP_ENVELOPES` | 33554432 | Bytes of the envelopes members send each other (sender keys, the group's changes) kept per group box, apart from its messages; the oldest go. Each counts as whole blocks of 4 KB, as a file takes them on most disks. In a group with 90 devices each one can give all others its sender key once. With the messages, a box takes 48 MB at most. |
 | `PSRPT_FRIENDS_GROUPS_PER_HOUR` | 20 | New group boxes from one address in an hour. |
 | `PSRPT_FRIENDS_LINK_SECONDS` | 120 | Seconds a link box stays after its last write. |
 | `PSRPT_FRIENDS_MAX_LINK` | 4194304 | Largest link box, bytes. |

@@ -653,9 +653,9 @@ Details:
   `group_put` a group message whose writer (bytes 17 to 33) is banned. A write token is checked as
   `H(token)` over the token's bytes (not its base64url text).
 - `group_put` keeps the newest 2000 group messages and, apart from them, the newest 32 MB of envelopes
-  (each counts as at least 4 KB); the oldest go. A note whose byte 1 is 1 or 2 is an envelope (its
-  writer at bytes 2 to 18), any other a group message (its writer at bytes 17 to 33). A box's ids count
-  up by one, so a gap in them says that notes went.
+  (each counts as whole blocks of 4 KB); the oldest go. A note whose byte 1 is 1 or 2 is an envelope
+  (its writer at bytes 2 to 18), any other a group message (its writer at bytes 17 to 33). A box's ids
+  count up by one, so a gap in them says that notes went.
 - `report`: `text` is JSON: `why`, `by` (the reporter's FP), `group` (a group chat or not), and
   `messages`, each `from`, `at`, `text`, as the reporter's app shows them. Only what the player chose.
 - Link boxes: `side` is 1 (the old device) or 2 (the new one), `part` a number from 0 to 999 (the

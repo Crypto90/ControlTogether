@@ -118,8 +118,8 @@ const PSRPT_FRIENDS_GROUP_DAYS = 30;
 const PSRPT_FRIENDS_MAX_GROUP = 2000;
 /**
  * Bytes of the envelopes between members (sender keys, the group's changes) kept in one group box,
- * apart from its messages; the oldest go when more come. Each counts as at least 4 KB, what a file
- * takes on most disks: 8192 of the usual ones, more than every device of a group with 90 of them
+ * apart from its messages; the oldest go when more come. Each counts as whole blocks of 4 KB, what a
+ * file takes on most disks: 8192 of the usual ones, more than every device of a group with 90 of them
  * needs to give the others its sender key once.
  */
 const PSRPT_FRIENDS_MAX_GROUP_ENVELOPES = 33554432;
@@ -1037,7 +1037,7 @@ function psrpt_friends_group_trim(array $notes): void
     $envelopes = psrpt_friends_int('PSRPT_FRIENDS_MAX_GROUP_ENVELOPES');
     foreach (array_reverse($notes) as $path) {
         $size = (int) (explode('-', basename($path, '.note'))[2] ?? 0);
-        $left = $size > 0 ? ($envelopes -= max(4096, $size)) : --$messages;
+        $left = $size > 0 ? ($envelopes -= 4096 * intdiv($size + 4095, 4096)) : --$messages;
         if ($left < 0) {
             @unlink($path);
         }

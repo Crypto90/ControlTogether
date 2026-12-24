@@ -863,6 +863,10 @@ expect('a large envelope', group('group_put', $group_box, $token2, ['note' => b6
 check('counts with its size', $group_ids() === [3, 4, 5, 6, 7, 12, 13, 14, 15], $group_ids());
 group('group_put', $group_box, $token2, ['note' => b64($group_message)]);
 check('and a message takes no envelope\'s place', $group_ids() === [4, 5, 6, 7, 12, 13, 14, 15, 16], $group_ids());
+for ($i = 0; $i < 3; $i++) {
+    group('group_put', $group_box, $token2, ['note' => b64($envelope . random_bytes(4097 - strlen($envelope)))]);
+}
+check('an envelope just over 4 KB counts as the two blocks it takes on the disk', $group_ids() === [4, 5, 6, 7, 16, 18, 19], $group_ids());
 expect('a group message larger than 8 KB is too big', group('group_put', $group_box, $token2, ['note' => b64(random_bytes(8193))]), 'too_big');
 for ($i = 0; $i < 3; $i++) {
     post(['op' => 'group_new', 'box' => b64(random_bytes(16)), 'owner' => b64($owner['pub']), 'hash' => b64(random_bytes(32))]);
