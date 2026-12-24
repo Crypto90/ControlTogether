@@ -85,3 +85,8 @@ test('a room link ends what is on here only once it is known that it leads somew
   assert.match(look, /let target = try await RoomLinks\.lookup\(name: roomLink\)\s*if consoleSession != nil \{ leaveConsole\(\) \}\s*switch target/);
   assert.match(look, /case \.invite\(let resolved\):[^\n]*\n[^\n]*\n\s*if session != nil \{ leave\(\) \}\s*if queueWait != nil \{ leaveQueue\(\) \}\s*join\(resolved, /);
 });
+
+test('Join again in a turn from a viewer queue goes back into it with its ticket', () => {
+  assert.match(part(android('MainActivity.kt'), 'private fun joinAgain('), /val ticket = if \(queueWait != null\) queueTicket else ""[\s\S]*if \(ticket\.isNotEmpty\(\)\) join\(queueInvite, .*ticket = ticket/);
+  assert.match(part(ios('App.swift'), 'func again('), /if let t = queueTurn, let q = queueWait, q\.now\.state == "called" \|\| q\.now\.state == "playing" \{[\s\S]*join\(t\.invite, .*ticket: t\.ticket/);
+});

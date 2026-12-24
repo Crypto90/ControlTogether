@@ -789,7 +789,7 @@ final class AppModel: ObservableObject {
     @Published var queueWait: QueueWait?
     /// The queue our session came from (its id and the room link it came through): "Get in line again" after the turn.
     private(set) var queueFrom: (id: String, link: String)?
-    /// Our turn's invite and ticket: Try again with them while the queue still calls us.
+    /// Our turn's invite and ticket: Try again and Join again with them until the turn is over.
     private var queueTurn: (invite: String, ticket: String)?
     private var queueReady: AnyCancellable?
 
@@ -1701,8 +1701,9 @@ final class AppModel: ObservableObject {
     func again() {
         // Joined from outside with the microphone off: off again, unless it was switched on meanwhile
         let quiet = joinedQuiet && session?.talking != true
-        // Our turn from a viewer queue that could not join: once more with its ticket, while the queue still calls us
-        if let t = queueTurn, queueWait?.now.state == "called" {
+        // Our turn from a viewer queue that could not join, or lost its connection: once more with its ticket, for as
+        // long as the queue still calls us or the turn goes on
+        if let t = queueTurn, let q = queueWait, q.now.state == "called" || q.now.state == "playing" {
             let back = lastInvite
             let recentAs = queueFrom?.link
             leave(rejoining: true)
