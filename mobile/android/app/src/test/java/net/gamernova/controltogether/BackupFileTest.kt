@@ -2,8 +2,11 @@
 package net.gamernova.controltogether
 
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,5 +52,23 @@ class BackupFileTest {
         assertFalse(write(null, null) { null })
         assertFalse(BackupFile.write(null, { null }, { throw IOException("offline") }, { deleted++ }))
         assertEquals(0, deleted)
+    }
+
+    @Test
+    fun nothingOfALongerOneStaysBehindIt() {
+        val file = File.createTempFile("backup", null)
+        try {
+            file.writeText("an older and longer backup")
+            // Opened where it begins, as it is: a place that does not know to write a file anew
+            RandomAccessFile(file, "rw").use { f -> assertTrue(write("sealed", file.length()) { FileOutputStream(f.fd) }) }
+            assertEquals("sealed", file.readText())
+            // One that cannot be made empty stays as it was
+            file.writeText("an older and longer backup")
+            RandomAccessFile(file, "r").use { f -> assertFalse(write("sealed", file.length()) { FileOutputStream(f.fd) }) }
+            assertEquals("an older and longer backup", file.readText())
+            assertEquals(0, deleted)
+        } finally {
+            file.delete()
+        }
     }
 }

@@ -1464,7 +1464,7 @@ class MainActivity : ComponentActivity() {
         if (uri == null) saving?.second?.invoke("cancelled")
         else thread(name = "ct-backup") {
             val done = BackupFile.write(saving?.first,
-                // "wt": a file chosen again is written anew as a whole; not every place knows it
+                // "wt": a file chosen again is written anew as a whole; not every place knows it (BackupFile empties the file then)
                 open = { runCatching { contentResolver.openOutputStream(uri, "wt") }.getOrNull() ?: contentResolver.openOutputStream(uri) },
                 size = {
                     contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)
