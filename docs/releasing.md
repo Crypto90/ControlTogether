@@ -18,7 +18,7 @@ machine.
 | The relay, Windows and macOS | a step of the Windows and of the macOS job | `controltogether-relay-<version>-windows-x64.exe`, `controltogether-relay-<version>-macos-arm64`: OpenSSL and the C++ runtime linked in |
 | The relay's container image | "Publish the relay's container image", for a tag only, after the release | `ghcr.io/crypto90/controltogether-relay:<version>` and `:latest`, for amd64 and arm64, made of the two Linux files |
 | Android: phones, tablets, Android TV, Fire TV, the AYN Thor ([mobile/README.md](../mobile/README.md)) | "Android APK and iOS IPA", for a tag only: `.github/workflows/mobile.yml`'s Android job, called with `release: true` (every push to `mobile` and `main` builds it in the Mobile workflow) | `ControlTogether-<version>-android.apk`, signed with the project's key from the repository's secrets |
-| iPhone and iPad | the same job: `mobile.yml`'s iOS job, on a macOS 15 runner | `ControlTogether-<version>-ios-unsigned.ipa`, unsigned (AltStore or Sideloadly sign it with the user's Apple ID) |
+| iPhone and iPad | the same job: `mobile.yml`'s iOS job, on a macOS 15 runner | `ControlTogether-<version>-ios-unsigned.ipa`, signed ad hoc only, to carry its entitlements (AltStore or Sideloadly sign it with the user's Apple ID) |
 
 Every file comes with a `.sha256` next to it. The install command's script has a fixed name, so
 that `releases/latest/download/install-controltogether-host.sh` is always the latest release's; it only

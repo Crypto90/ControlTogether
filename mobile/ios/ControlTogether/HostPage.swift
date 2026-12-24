@@ -194,7 +194,7 @@ private struct HostPageBody: View {
         }
         let device = HostSourceCard(id: "device", source: .device, title: "This device",
                                     line: model.deviceShare.host != nil ? "Shared now: its room is on the start page"
-                                        : !model.deviceShare.possible ? "This copy of the app is signed without its app group, so it cannot share its screen."
+                                        : !model.deviceShare.possible ? ShareChannel.noGroup
                                         : "Its own screen and sound: friends watch what you play here and talk with you",
                                     lineColor: Ct.textSoft, art: AnyView(HostArt(glow: pc) { DeviceArt() }),
                                     enabled: model.deviceShare.possible && model.deviceShare.host == nil)

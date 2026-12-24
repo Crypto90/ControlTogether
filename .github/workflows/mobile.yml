@@ -242,7 +242,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: The core and the project
         uses: ./.github/actions/ios-core
-      - name: App for devices (unsigned)
+      - name: App for devices (without a signing identity)
         working-directory: mobile/ios
         run: |
           v=$(sed -nE 's/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' ../../CMakeLists.txt | paste -sd. -)
@@ -254,6 +254,14 @@ jobs:
             > build/device.log 2>&1 || { grep -E "error:|warning: .*Swift" build/device.log | head -60; tail -30 build/device.log; exit 1; }
           rm -rf Payload && mkdir Payload
           cp -R build/Release-iphoneos/ControlTogether.app Payload/
+          # Signed ad hoc, nobody's signature, only to carry the entitlements: whoever signs the copy again (AltStore)
+          # reads there that the app and its broadcast extension share an app group. The extension first, it is inside
+          app=Payload/ControlTogether.app
+          appex=$app/PlugIns/ControlTogetherBroadcast.appex
+          codesign -f -s - --entitlements Entitlements/Broadcast.entitlements "$appex"
+          codesign -f -s - --entitlements Entitlements/ControlTogether.entitlements "$app"
+          codesign --verify --deep --strict "$app"
+          for signed in "$appex" "$app"; do codesign -d --entitlements - "$signed" 2>/dev/null | grep group.net.gamernova.controltogether > /dev/null; done
           mkdir -p ../../dist
           ipa="ControlTogether-$v-ios-unsigned.ipa"
           zip -qry "../../dist/$ipa" Payload

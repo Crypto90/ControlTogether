@@ -7,8 +7,14 @@
 import Foundation
 
 enum ShareChannel {
-    static let group = "group.net.gamernova.controltogether"
-    static let extensionId = "net.gamernova.controltogether.broadcast"
+    /// The app group as the project names it (Entitlements/). A copy signed again has its own name for it: AltStore puts
+    /// the team's id behind it, as behind the app's and the extension's own.
+    private static let named = "group.net.gamernova.controltogether"
+    /// The broadcast extension's id, as this copy has it (seen from the app).
+    static let extensionId: String = {
+        let inside = Bundle.main.builtInPlugInsURL.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
+        return inside.first { $0.pathExtension == "appex" }.flatMap { Bundle(url: $0)?.bundleIdentifier } ?? "net.gamernova.controltogether.broadcast"
+    }()
     /// The extension wrote the state or the chat anew.
     static let stateNote = "net.gamernova.controltogether.share.state"
     /// The app wrote a command.
@@ -19,8 +25,26 @@ enum ShareChannel {
     static let chatFile = "share-chat.json"
     static let commandsFile = "share-commands.json"
 
+    /// The names the group may have in this copy, the app's and the extension's alike: what AltStore wrote into
+    /// Info.plist, the project's, what the copy's own provisioning profile allows.
+    private static var groups: [String] {
+        let info = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
+        return info.filter { $0.hasPrefix(named + ".") }.sorted() + [named] + profileGroups().filter { $0.hasPrefix(named + ".") }.sorted()
+    }
+
+    /// The app groups of embedded.mobileprovision: a property list inside its signature.
+    private static func profileGroups() -> [String] {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"), let data = try? Data(contentsOf: url),
+              let from = data.range(of: Data("<plist".utf8)), let to = data.range(of: Data("</plist>".utf8), in: from.lowerBound..<data.endIndex),
+              let o = try? PropertyListSerialization.propertyList(from: data.subdata(in: from.lowerBound..<to.upperBound), format: nil) as? [String: Any],
+              let entitlements = o["Entitlements"] as? [String: Any] else { return [] }
+        return entitlements["com.apple.security.application-groups"] as? [String] ?? []
+    }
+
     /// The group's folder; nil where the app is signed without the app group.
-    static let folder: URL? = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+    static let folder: URL? = groups.lazy.compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }.first
+    /// What is said then.
+    static let noGroup = "This copy of the app is signed without its app group, so it cannot share its screen. AltStore signs it with the group."
 
     static func url(_ name: String) -> URL? { folder?.appendingPathComponent(name) }
 

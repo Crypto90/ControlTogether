@@ -67,7 +67,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         guard ShareChannel.folder != nil else {
-            end("This copy of ControlTogether cannot share its screen: it is signed without its app group.")
+            end(ShareChannel.noGroup)
             return
         }
         guard let setup = ShareChannel.read(ShareChannel.setupFile) as? [String: Any] else {

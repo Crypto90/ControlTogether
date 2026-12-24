@@ -688,7 +688,7 @@ private struct DeviceCard: View {
                     .padding(.top, 6)
             }
             if !share.possible {
-                Text("This copy of the app is signed without its app group, so it cannot share its screen.")
+                Text(ShareChannel.noGroup)
                     .font(Ct.font(12)).foregroundColor(Ct.textDim)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(idealWidth: 240, maxWidth: .infinity, alignment: .leading)
