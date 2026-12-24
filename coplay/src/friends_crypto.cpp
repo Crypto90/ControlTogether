@@ -1094,7 +1094,7 @@ bool GroupOpen(SenderChain &theirs, const GroupMessage &m, Bytes &plain)
 	}
 	else
 	{
-		if(m.iter < s.iter || m.iter - s.iter > 2000)
+		if(m.iter < s.iter || m.iter - s.iter > kMaxGroupSkippedKeys)
 			return false;
 		while(s.iter < m.iter)
 		{
@@ -1105,7 +1105,7 @@ bool GroupOpen(SenderChain &theirs, const GroupMessage &m, Bytes &plain)
 		}
 		ChainStep(s.ck, mk);
 		s.iter++;
-		while(s.skipped.size() > 2000)
+		while(s.skipped.size() > kMaxGroupSkippedKeys)
 			s.skipped.erase(s.skipped.begin());
 	}
 	uint8_t key[32], nonce[12];

@@ -35,6 +35,7 @@ using DeviceId = std::array<uint8_t, 8>;
 constexpr uint8_t kProtocolVersion = 1;
 constexpr size_t kMaxDevices = 10;
 constexpr size_t kMaxSkippedKeys = 1000;
+constexpr size_t kMaxGroupSkippedKeys = 2000;
 constexpr uint64_t kSkippedKeyMaxAgeMs = 30ull * 24 * 3600 * 1000;
 constexpr uint32_t kBackupIterations = 600000;
 /** The most a payload may be: the envelope gives the sealed text (16 bytes more) two length bytes. */

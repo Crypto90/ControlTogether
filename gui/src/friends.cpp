@@ -4740,11 +4740,16 @@ bool FriendsClient::TakeKey(const QString &gid, const QString &device, const QJs
 	QJsonObject chains = g.value(QStringLiteral("chains")).toObject();
 	const QJsonObject known = chains.value(device).toObject();
 	const double chain = c.value(QStringLiteral("chain")).toDouble(), known_chain = known.value(QStringLiteral("chain")).toDouble();
-	// The same key once more: the one here opens what was written before this one, too
-	if(!known.isEmpty() && ((known_chain == chain && known.value(QStringLiteral("pub")).toString() == B64(pub)) || (handed && known_chain >= chain)))
+	const double iter = c.value(QStringLiteral("iter")).toDouble();
+	// The same key once more counts only where it reaches further back: what was written in between opens, too
+	const bool same = !known.isEmpty() && known_chain == chain && known.value(QStringLiteral("pub")).toString() == B64(pub);
+	const double further = same ? known.value(QStringLiteral("iter")).toDouble() - iter : 0;
+	if(same ? further <= 0 || further > fc::kMaxGroupSkippedKeys : !known.isEmpty() && handed && known_chain >= chain)
 		return false;
-	chains[device] = QJsonObject{ { QStringLiteral("chain"), chain }, { QStringLiteral("iter"), c.value(QStringLiteral("iter")).toDouble() },
-		{ QStringLiteral("ck"), Hex(ck) }, { QStringLiteral("pub"), B64(pub) } };
+	QJsonObject taken{ { QStringLiteral("chain"), chain }, { QStringLiteral("iter"), iter }, { QStringLiteral("ck"), Hex(ck) }, { QStringLiteral("pub"), B64(pub) } };
+	if(same)
+		taken[QStringLiteral("skipped")] = known.value(QStringLiteral("skipped")).toObject();
+	chains[device] = taken;
 	g[QStringLiteral("chains")] = chains;
 	PutGroup(state, gid, g);
 	sender_keys_taken++;

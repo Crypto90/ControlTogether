@@ -2630,6 +2630,44 @@ test('a device from a backup is told of again until the server answered that it 
   assert.deepEqual(early, []);
 });
 
+test('the same sender key once more is taken only where it reaches further back', { timeout: 240000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const { a, b, c, gid } = await threeInAGroup(url);
+  // The new device's group box answers later than its inbox: what Alice's other device hands on is there first
+  const a2 = await makeClient(url, 'Alice', new RecordingStore(), (f) => async (address, init) => {
+    if (new URLSearchParams(init.body).get('op') === 'group_get') await sleep(300);
+    return f(address, init);
+  });
+  assert.equal(await a2.restoreBackup(await a.saveBackup('correct horse battery'), 'correct horse battery'), true);
+  await settle(a2);
+  // Bob's app gives it his key, and he writes; Alice's other device reads that, and answers it with the key as it is by then
+  await refresh(b);
+  const said = ['one', 'two', 'three'];
+  for (const text of said) {
+    await b.send(gid, text);
+    await settle(b);
+  }
+  await refresh(a);
+  await b.send(gid, 'four');
+  await settle(b);
+  for (let round = 0; round < 2; round++) await refresh(a2, a, b);
+  const bob = `${b.fingerprint}:${deviceOf(b)}`;
+  const written = (x) => groupTexts(x, gid).filter((text) => [...said, 'four'].includes(text));
+  assert.deepEqual(written(a), [...said, 'four'].sort());
+  assert.deepEqual(written(a2), [...said, 'four'].sort());
+  // Further on, it changes nothing: neither the place it is at nor the keys of messages that did not come yet
+  const kept = async (x) => (await x.store.load()).groups[gid].chains[bob];
+  const now = await kept(a2);
+  assert.ok(now.iter >= 4);
+  for (const x of [a, a2]) assert.deepEqual((await kept(x)).iter, now.iter);
+  for (const x of [a, a2, b, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
 test('a new member of a group gets nothing written before, a member taken out nothing written after', { timeout: 240000 }, async (t) => {
   if (!PHP) {
     t.skip('php is not installed');

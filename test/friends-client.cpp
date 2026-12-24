@@ -850,7 +850,7 @@ static QString OwnDevice(const FriendsClient &c)
 }
 
 // A device taken off the card reads nothing more of a group, whoever was away and whatever got
-// lost; a new one is told of until the server answered that it has the card with it
+// lost; a new one is told of until the server answered that it has the card with it; and a sender key that comes twice
 static void TakenOff(const QString &server, const QString &www, const QTemporaryDir &dir)
 {
 	// The server as Alice's devices and as Bob's reach it
@@ -1032,6 +1032,26 @@ static void TakenOff(const QString &server, const QString &www, const QTemporary
 	Refresh({ a(), &gone->client });
 	for(FriendsClient *x : { a(), &gone->client })
 		CHECK(Texts(*x, b()->Fingerprint(), false).contains(QStringLiteral("to both of you")));
+
+	// The same sender key once more counts where it reaches further back: what Alice's other device hands on is
+	// there before Bob's own, by which it reads what he wrote in between
+	Unsteady tablets(server, www, QStringLiteral("tablets"));
+	Player tablet(QStringLiteral("Alice"), folder(QStringLiteral("tablet")), tablets.url);
+	const QString backup = folder(QStringLiteral("tablet.psrpt-backup"));
+	CHECK(a()->saveBackup(backup, QStringLiteral("correct horse battery")) && tablet.client.restoreBackup(backup, QStringLiteral("correct horse battery")));
+	Settle({ &tablet.client });
+	Refresh({ b() });
+	QStringList said;
+	for(const char *text : { "one", "two", "three" })
+		said << say(b(), QLatin1String(text));
+	Refresh({ a() });
+	said << say(b(), QStringLiteral("four"));
+	tablets.Instead(QStringLiteral("group_get"), overloaded);
+	Refresh({ &tablet.client });
+	tablets.Instead(QStringLiteral("group_get"), works);
+	Refresh({ &tablet.client });
+	const QStringList read = Written(tablet.client, gid);
+	CHECK(std::all_of(said.constBegin(), said.constEnd(), [&](const QString &text) { return read.contains(text); }));
 }
 
 static int Peer(const QString &server, const QString &folder, const QString &name, int seconds, bool device)

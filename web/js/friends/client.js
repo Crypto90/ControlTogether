@@ -2796,9 +2796,12 @@ export class FriendsClient extends EventTarget {
     if (!isObject(g.chains)) g.chains = {};
     const chain = num(c.chain) >>> 0;
     const known = isObject(g.chains[device]) ? g.chains[device] : null;
-    // The same key once more: the one here opens what was written before this one, too
-    if (known && ((num(known.chain) === chain && known.pub === b64(pub)) || (handed && num(known.chain) >= chain))) return false;
-    g.chains[device] = { chain, iter: num(c.iter) >>> 0, ck: hex(ck), pub: b64(pub), skipped: {} };
+    const iter = num(c.iter) >>> 0;
+    // The same key once more counts only where it reaches further back: what was written in between opens, too
+    const same = known && num(known.chain) === chain && known.pub === b64(pub);
+    const further = same ? num(known.iter) - iter : 0;
+    if (same ? further <= 0 || further > fc.MAX_GROUP_SKIPPED_KEYS : known && handed && num(known.chain) >= chain) return false;
+    g.chains[device] = { chain, iter, ck: hex(ck), pub: b64(pub), skipped: same && isObject(known.skipped) ? known.skipped : {} };
     this.#keysCame++;
     return true;
   }

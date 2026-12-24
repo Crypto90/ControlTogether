@@ -387,8 +387,8 @@ and told by the friends panel of the same app).
     `senderkey`; an own other device also hands on others' keys as they are there (`senderkeys`,
     about 20 in one note), which count only from an own device and never replace a newer chain. An
     answer goes only to a device that is on its card, fetched again for it.
-  - The same key once more (the same `chain` and `pub`) changes nothing: the one there opens what was
-    written before, too.
+  - The same key once more (the same `chain` and `pub`) counts only where it reaches further back (a
+    smaller `iter`): then what was written in between opens, too.
   - An app before 1.4.7 does none of this and ignores both payloads: its sender key reaches a later
     device with the next new one, a week later at the latest.
 - **Devices taken off** a card: the sender keys such a device may have, from the members' devices or
