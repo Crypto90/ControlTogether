@@ -930,7 +930,8 @@ final class AppModel: ObservableObject {
 
     /// Plays the console chosen to start right away as soon as it shows up on the network, once after the app opened (as the desktop's).
     private func startRightAway(_ map: [String: FoundConsole]) {
-        guard !startedRightAway, session == nil, consoleSession == nil, outside == nil, Date().timeIntervalSince(openedAt) < 60 else { return }
+        guard !startedRightAway, session == nil, consoleSession == nil, outside == nil, queueWait == nil,
+              Date().timeIntervalSince(openedAt) < 60 else { return }
         let key = own.startRightAway
         guard !key.isEmpty, let c = myConsoles.first(where: { OwnSettings.consoleKey($0) == key }),
               map.values.contains(where: { (!$0.consoleId.isEmpty && $0.consoleId == c.consoleId) || $0.host == c.host }) else { return }
@@ -1532,6 +1533,7 @@ final class AppModel: ObservableObject {
     func joinOutside(quiet: Bool) {
         guard let invite = outside else { return }
         outside = nil
+        startedRightAway = true // one's own console does not start in between
         if invite.room.isEmpty {
             // To a line: openQueue() keeps the place where it is the one we are in
             if !invite.queue {

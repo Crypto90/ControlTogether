@@ -90,3 +90,13 @@ test('Join again in a turn from a viewer queue goes back into it with its ticket
   assert.match(part(android('MainActivity.kt'), 'private fun joinAgain('), /val ticket = if \(queueWait != null\) queueTicket else ""[\s\S]*if \(ticket\.isNotEmpty\(\)\) join\(queueInvite, .*ticket = ticket/);
   assert.match(part(ios('App.swift'), 'func again('), /if let t = queueTurn, let q = queueWait, q\.now\.state == "called" \|\| q\.now\.state == "playing" \{[\s\S]*join\(t\.invite, .*ticket: t\.ticket/);
 });
+
+test('Start right away leaves alone who joins by a link or waits in a line', () => {
+  const main = android('MainActivity.kt');
+  const app = ios('App.swift');
+  assert.match(part(main, 'private fun startRightAway('), /if \(startedRightAway \|\| session != null \|\| consoleSession != null \|\| outside != null \|\| queueWait != null \|\|/);
+  assert.match(part(app, 'private func startRightAway('), /guard !startedRightAway, session == nil, consoleSession == nil, outside == nil, queueWait == nil,/);
+  // Nor while a room link is looked up
+  assert.match(part(main, 'private fun joinOutside('), /outside = null\s*startedRightAway = true/);
+  assert.match(part(app, 'func joinOutside('), /outside = nil\s*startedRightAway = true/);
+});

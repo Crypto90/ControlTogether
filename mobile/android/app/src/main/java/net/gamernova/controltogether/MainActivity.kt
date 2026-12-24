@@ -612,7 +612,8 @@ class MainActivity : ComponentActivity() {
 
     /** Plays the console chosen to start right away as soon as it shows up on the network, once after the app opened (as the desktop's). */
     private fun startRightAway(map: Map<String, FoundConsole>) {
-        if (startedRightAway || session != null || consoleSession != null || outside != null || SystemClock.uptimeMillis() - openedAt > 60_000) return
+        if (startedRightAway || session != null || consoleSession != null || outside != null || queueWait != null ||
+            SystemClock.uptimeMillis() - openedAt > 60_000) return
         val id = own.startRightAway
         if (id.isEmpty()) return
         val c = myConsoles.firstOrNull { it.id.ifEmpty { it.host } == id } ?: return
@@ -2256,6 +2257,7 @@ class MainActivity : ComponentActivity() {
     private fun joinOutside(quiet: Boolean) {
         val invite = outside ?: return
         outside = null
+        startedRightAway = true // one's own console does not start in between
         if (invite.room.isEmpty()) {
             // To a line: join() keeps the place where it is the one we are in
             if (!invite.queue) { if (session != null) leave() else leaveQueue() }
