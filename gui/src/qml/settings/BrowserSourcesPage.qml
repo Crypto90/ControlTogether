@@ -115,6 +115,16 @@ C.SettingsPage {
         }
     }
 
+    C.SettingsGroup {
+        visible: page.sources.engineFixesUntil.length > 0
+
+        C.SettingsRow {
+            title: qsTr("Only pages you trust")
+            subtitle: qsTr("This version of the app draws web pages with an engine that has security fixes up to about %1. Add only pages you know.").arg(page.sources.engineFixesUntil)
+            textMinimum: 200
+        }
+    }
+
     // ------------------------------------------------ where they are
 
     ColumnLayout {

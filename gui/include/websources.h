@@ -5,6 +5,7 @@
 
 #include <QAbstractListModel>
 #include <QByteArray>
+#include <QDate>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -41,6 +42,8 @@ class WebSources : public QAbstractListModel
 	Q_PROPERTY(int count READ count NOTIFY countChanged)
 	/** What draws pages here: "webengine", "webview2" or "" (this build has nothing for it). */
 	Q_PROPERTY(QString engine READ engine CONSTANT)
+	/** The month up to which the app's own web engine (Linux) has Chromium's security fixes, once that is over a year ago. */
+	Q_PROPERTY(QString engineFixesUntil READ engineFixesUntil CONSTANT)
 	/** The script every page gets before its own ones. */
 	Q_PROPERTY(QString script READ script CONSTANT)
 	/** Whether one that is on shows on this picture, so that it has to be drawn. */
@@ -96,6 +99,9 @@ class WebSources : public QAbstractListModel
 
 		int count() const { return static_cast<int>(sources.size()); }
 		QString engine() const;
+		QString engineFixesUntil() const;
+		/** "September 2025" for the Chromium version whose security fixes an engine has; empty: within the last year, or none. */
+		static QString FixesUntil(const QString &chromium, const QDate &today);
 		QString script() const { return page_script; }
 		bool onWide() const { return shown_wide; }
 		bool onUpright() const { return shown_upright; }

@@ -90,6 +90,10 @@ On Windows the pages are drawn by Microsoft Edge WebView2, which Windows 11 has 
 always. If it is missing, the page's card says so; Microsoft has it for free
 ([WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)).
 
+On Linux the app brings its own web engine, Qt WebEngine. Its security fixes come with new versions of
+the app, later than a browser gets them. When they are more than a year old, the page says up to when they
+go: then add only pages you know. What it takes to bring a newer engine is in [later.md](later.md).
+
 A page's address can hold a secret of yours (StreamElements' and others' do). It is hidden in streamer
 mode, never written into a log, and shows nowhere in the stream.
 

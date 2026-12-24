@@ -99,6 +99,14 @@ int main(int argc, char **argv)
 			"chrome://settings", "https://", "http:///x", "ftp://example.com/x" })
 		CHECK(WebSources::Address(QString::fromLatin1(bad)).isEmpty());
 
+	std::printf("how old the web engine's security fixes are\n");
+	CHECK(WebSources::FixesUntil("140.0.7339.207", QDate(2026, 12, 24)) == "September 2025");
+	CHECK(WebSources::FixesUntil("140.0.7339.207", QDate(2026, 8, 1)).isEmpty());
+	CHECK(WebSources::FixesUntil("155.0.8059.85", QDate(2026, 12, 24)).isEmpty());
+	CHECK(WebSources::FixesUntil("155.0.8059.85", QDate(2027, 12, 24)) == "October 2026");
+	CHECK(WebSources::FixesUntil("130.0.6723.192", QDate(2026, 12, 24)) == "November 2024");
+	CHECK(WebSources::FixesUntil("", QDate(2026, 12, 24)).isEmpty() && WebSources::FixesUntil("unknown", QDate(2026, 12, 24)).isEmpty());
+
 	QByteArray kept;
 	int saves = 0;
 	const WebSources::Keep keep{ [&] { return kept; }, [&](const QByteArray &now) { kept = now; saves++; } };

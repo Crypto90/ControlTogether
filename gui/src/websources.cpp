@@ -5,12 +5,16 @@
 #include <QDesktopServices>
 #include <QFile>
 #include <QJsonDocument>
+#include <QLocale>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QUrl>
 #include <QUrlQuery>
+#ifdef CHIAKI_HAVE_WEBENGINE
+#include <qtwebenginecoreglobal.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -85,6 +89,26 @@ QString WebSources::engine() const
 #else
 	return QString();
 #endif
+}
+
+QString WebSources::engineFixesUntil() const
+{
+#if defined(CHIAKI_HAVE_WEBENGINE)
+	return FixesUntil(QString::fromLatin1(qWebEngineChromiumSecurityPatchVersion()), QDate::currentDate());
+#else
+	return QString();
+#endif
+}
+
+QString WebSources::FixesUntil(const QString &chromium, const QDate &today)
+{
+	// Qt says a version, not a day. Chromium has a new number every four weeks (140 came on 2 September 2025), from 153
+	// (8 September 2026) on every two: right to a few weeks, which is enough here
+	const int number = chromium.section(QLatin1Char('.'), 0, 0).toInt();
+	if(number <= 0)
+		return QString();
+	const QDate day = number < 153 ? QDate(2025, 9, 2).addDays((number - 140) * 28) : QDate(2026, 9, 8).addDays((number - 153) * 14);
+	return day.addYears(1) < today ? QLocale(QLocale::English).toString(day, QStringLiteral("MMMM yyyy")) : QString();
 }
 
 // ------------------------------------------------------------------ the list
