@@ -248,3 +248,106 @@ test('leaving the line tells the server and stops asking', async () => {
   await w.poll();
   assert.equal(s.calls.length, asked);
 });
+
+// ---- The page itself (web/js/app.js): its functions around the queue, read from the file as they are and run with
+// a stand-in for the rest of the page
+
+const APP = fs.readFileSync(path.join(root, 'web', 'js', 'app.js'), 'utf8');
+
+/** The page as far as a queue goes: `card` is what it shows, `open(hash)` a link opened in its tab. */
+function page(s, links) {
+  const cut = (from, to) => {
+    const a = APP.indexOf(from);
+    assert.ok(a >= 0, from);
+    return APP.slice(a, APP.indexOf(to, a) + to.length);
+  };
+  const code = ['function openQueue(', 'function rememberQueue(', 'function stillInLine(', 'function queueCalled(', 'function endQueue(', 'function leaveQueue(',
+    'function renderQueue(', 'async function openRoomLink(', 'function cancelJoin('].map((f) => cut(f, '\n}\n')).join('\n')
+    + cut("window.addEventListener('hashchange', () => {", '\n  });');
+  const node = (tag, cls, text) => ({ tag, cls, text: text || '', kids: [], on: {}, set textContent(t) { this.text = t; this.kids = []; },
+    append(...k) { this.kids.push(...k); }, addEventListener(type, f) { this.on[type] = f; } });
+  const buttons = (n) => (n.tag === 'button' ? [n] : (n.kids || []).flatMap(buttons));
+  const storage = memoryStorage();
+  const timers = [];
+  let hash = '';
+  const item = {
+    ui: Object.fromEntries(['landing', 'join', 'message', 'queue', 'stage'].map((n) => [n, Object.assign(node('section'), { hidden: n !== 'landing' })])),
+    queueWait: null, queueId: '', queueLinkName: '', queueTicket: '', afterTurn: '', joining: null, joinSeq: 0, session: null, invite: null,
+    joined: [], said: [], LOCAL: false, LOCAL_MEET: '', LOCAL_LINKS: '', LOCAL_QUEUE: '', PAGE_TITLE: '', TURN_NOW: '', TURN_SOON: '',
+    document: { title: '', activeElement: null }, location: { origin: 'https://play.controltogether.com', pathname: '/' },
+    window: { sessionStorage: storage, addEventListener: (type, f) => (item[type] = f) }, sessionStorage: storage, Audio: class { async play() {} },
+    pad: { kind: 1, read() {} }, sound: { stopMic() {} }, DOOR_ICON: { cloneNode: () => node('svg') }, QUEUE_OVER: Q.OVER,
+    $: () => ({ value: '', focus() {} }), recall: () => '', onPhoneOrTablet: () => false, el: node, placeYou() {}, syncControllerOff() {},
+    showJoining() {}, focusJoinCancel() {}, frontError: (t) => t && item.said.push(t), info: (title, t) => item.said.push(t), showBroken() {},
+    openFriendsFromAddress: () => false, parseInvite: (text) => ({ secret: text }),
+    showJoin: () => item.show(item.ui.join),
+    show: (card) => { for (const c of ['landing', 'join', 'message', 'queue']) item.ui[c].hidden = item.ui[c] !== card; },
+    join: () => { item.joined.push([item.invite.secret, item.queueTicket]); item.queueTicket = ''; item.session = {}; },
+    readInvite: () => (hash.startsWith('#q=') ? { queue: hash.slice(3) } : hash.startsWith('#r=') ? { roomLinkName: hash.slice(3) } : { secret: hash }),
+    resolveRoomLink: async (name) => links[name] || { ok: false, error: 'The room link could not be looked up.' },
+    QueueWait: class extends Q.QueueWait {
+      constructor(o, on) {
+        super({ ...o, fetcher: s.fetcher, setTimer: (f) => timers.push(f), clearTimer: () => {} }, on);
+      }
+    },
+  };
+  // eslint-disable-next-line no-new-func
+  Object.assign(item, new Function('scope', `with (scope) {${code}; return { openQueue, stillInLine, renderQueue, queueCalled, openRoomLink, cancelJoin };}`)(item));
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  return { item, storage, settle,
+    get card() { return Object.keys(item.ui).find((n) => !item.ui[n].hidden && n !== 'stage'); },
+    get buttons() { return buttons(item.ui.queue).map((b) => b.text); },
+    press: (text) => buttons(item.ui.queue).find((b) => b.text === text).on.click(),
+    open: async (h) => { hash = h; item.hashchange(); await settle(); },
+    poll: async () => { await timers.pop()(); await settle(); } };
+}
+
+test('the page: a link to the line it waits in keeps the place, and so does one that leads nowhere', async () => {
+  const id = '0123456789abcdef';
+  const s = server();
+  const p = page(s, { nova: { ok: true, live: false, queue: id }, luna: { ok: true, live: false, queue: 'fedcba9876543210' },
+    empty: { ok: true, live: false, error: 'Nobody hosts on the room link "empty" right now.' }, mika: { ok: true, live: true, invite: 'mikas-room' } });
+  await p.open('#q=' + id);
+  const place = p.item.queueWait;
+  assert.deepEqual(s.calls, ['join', 'poll']);
+  for (const link of ['#q=' + id, '#r=nova', '#r=empty', '#r=offline']) {
+    await p.open(link);
+    assert.equal(p.item.queueWait, place, link);
+    assert.equal(p.card, 'queue', link);
+    // A reload goes on in the same line, too
+    assert.equal(p.storage.getItem('psrpt.invite'), '#q=' + id, link);
+  }
+  assert.deepEqual(p.item.said, ['Nobody hosts on the room link "empty" right now.', 'The room link could not be looked up.']);
+  assert.deepEqual(s.calls, ['join', 'poll'], 'neither left nor joined again');
+  // Into a room: the place is there until one is in that room (join())
+  await p.open('#r=mika');
+  assert.deepEqual([p.card, p.item.queueWait === place, place.stopped], ['join', true, false]);
+  assert.match(APP, /\n  joining = null;\n[^\n]*\n  if \(queueWait && !invite\.turn\) endQueue\(\);\n/);
+  // Another line: out of this one
+  await p.open('#r=luna');
+  assert.equal(place.stopped, true);
+  assert.equal(p.item.queueWait.queue, 'fedcba9876543210');
+  assert.ok(s.calls.includes('leave'));
+});
+
+test('the page: called while a link is looked up, it joins; a turn that is over is no place to keep', async () => {
+  const id = '0123456789abcdef';
+  const s = server();
+  let answer;
+  const p = page(s, { get nova() { return new Promise((r) => (answer = r)); } });
+  await p.open('#q=' + id);
+  const entry = p.item.queueWait.entry;
+  await p.open('#r=nova');
+  assert.ok(p.item.joining);
+  s.word[entry] = { s: 'called', t: 'ticket-1', i: 'the-room' };
+  await p.poll();
+  assert.deepEqual(p.item.joined, [['the-room', 'ticket-1']]);
+  answer({ ok: true, live: false, queue: id });
+  await p.settle();
+  assert.deepEqual([p.item.queueWait.entry, p.item.joined.length], [entry, 1]);
+  // The host ended the turn (onClosed()): the same link makes a new place
+  p.item.session = null;
+  p.item.afterTurn = id;
+  await p.open('#q=' + id);
+  assert.notEqual(p.item.queueWait.entry, entry);
+});

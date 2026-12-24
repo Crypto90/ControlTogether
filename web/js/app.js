@@ -1384,11 +1384,7 @@ function openQueue(id, linkName) {
   queueId = id;
   queueLinkName = linkName || '';
   afterTurn = '';
-  try {
-    sessionStorage.setItem('psrpt.invite', linkName ? '#r=' + linkName : '#q=' + id);
-  } catch (e) {
-    // only for this visit, then
-  }
+  rememberQueue();
   const name = ($('join-name').value || recall('psrpt.name') || '').trim();
   queueWait = new QueueWait({ queue: id, name, kind: onPhoneOrTablet() ? 'phone' : 'browser',
     url: LOCAL_QUEUE || undefined, storage: window.sessionStorage }, {
@@ -1405,8 +1401,29 @@ function openQueue(id, linkName) {
   show(ui.queue);
 }
 
+/** What a reload opens again: the queue, by the link we came with. */
+function rememberQueue() {
+  try {
+    sessionStorage.setItem('psrpt.invite', queueLinkName ? '#r=' + queueLinkName : '#q=' + queueId);
+  } catch (e) {
+    // only for this visit, then
+  }
+}
+
+/** Whether we are in the line of the queue `id` already, or in our turn from it: the place stays, and its card is there. */
+function stillInLine(id) {
+  if (!queueWait || queueId !== id || queueWait.stopped || afterTurn) return false;
+  rememberQueue();
+  renderQueue();
+  show(ui.queue);
+  return true;
+}
+
 /** Our turn: into the room with the invite and the ticket, at once. */
 function queueCalled(link, ticket) {
+  // A link opened meanwhile is still looked up: the turn goes first. Not before a room that is being joined
+  if (joining && joining.lookup) cancelJoin();
+  if (joining) return;
   let text = link;
   if (LOCAL_MEET && !text.includes('?meet=')) text += '?meet=' + LOCAL_MEET;
   const parsed = parseInvite(text, LOCAL);
@@ -1416,15 +1433,22 @@ function queueCalled(link, ticket) {
   }
   invite = parsed;
   invite.text = queueLinkName ? `#r=${queueLinkName}` : `#q=${queueId}`;
+  invite.turn = true;
   queueTicket = ticket;
   join();
 }
 
-function leaveQueue() {
+/** Out of the line (or a turn that is over forgotten). */
+function endQueue() {
   if (queueWait) queueWait.leave();
   queueWait = null;
   queueId = '';
+  afterTurn = '';
   document.title = PAGE_TITLE;
+}
+
+function leaveQueue() {
+  endQueue();
   try {
     sessionStorage.removeItem('psrpt.invite');
   } catch (e) {
@@ -1559,10 +1583,15 @@ async function openRoomLink(name, now = false) {
   showJoining();
   // Its streamer's viewer queue is on: in line first, the room with a ticket when it is our turn
   if (r.ok && r.queue) {
-    openQueue(r.queue, name);
+    if (!stillInLine(r.queue)) openQueue(r.queue, name);
     return;
   }
   if (!r.ok || !r.live) {
+    // It leads nowhere: still in the line we are in
+    if (stillInLine(queueId)) {
+      info('Room link', r.error);
+      return;
+    }
     frontError(r.error);
     // The way on: the same link in the field, so that Join tries again; or a room of the list
     if (!ui.landing.hidden) $('landing-invite').value = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}r/${name}`;
@@ -2155,6 +2184,7 @@ function focusJoinCancel() {
 function cancelJoin() {
   if (!joining) return;
   const hadFocus = document.activeElement && document.activeElement.classList.contains('join-cancel');
+  const lookup = !!joining.lookup;
   joinSeq++;
   joining = null;
   const s = session;
@@ -2163,6 +2193,8 @@ function cancelJoin() {
   if (s) s.close();
   sound.stopMic();
   showJoining();
+  // A link was looked up while we wait in a line: back to its card
+  if (lookup && stillInLine(queueId)) return;
   if (hadFocus) $(ui.join.hidden ? 'landing-invite' : 'join-button').focus();
 }
 
@@ -2253,6 +2285,8 @@ async function join(from = {}) {
     return;
   }
   joining = null;
+  // In another room than our turn's: out of the line, as in the apps
+  if (queueWait && !invite.turn) endQueue();
   // For the list of sessions joined before: who hosted it, and on what; a public room's title and
   // game also when it was joined with its invite rather than from the list, as the app does
   if (invite.text) {
@@ -4877,7 +4911,7 @@ function start() {
     const queue = queueInHash($('landing-invite').value.replace(/^[^#]*/, ''));
     if (queue) {
       $('landing-invite').value = '';
-      openQueue(queue, '');
+      if (!stillInLine(queue)) openQueue(queue, '');
       return;
     }
     // A supporter's room link: looked up, then joined at once, as the app's Join does
@@ -4937,7 +4971,7 @@ function start() {
     const next = readInvite();
     if (!next) return;
     if (next.queue) {
-      openQueue(next.queue, '');
+      if (!stillInLine(next.queue)) openQueue(next.queue, '');
       return;
     }
     if (next.roomLinkName) {
