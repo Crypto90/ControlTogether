@@ -75,6 +75,7 @@ static int g_failed = 0;
 		{ \
 			g_failed++; \
 			std::printf("    FAILED %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+			std::fflush(stdout); \
 		} \
 	} while(0)
 
@@ -2002,6 +2003,13 @@ struct TestGuest
 		return states.empty() ? SessionState() : states.back();
 	}
 
+	/** Waits until this guest's own last state lists count players, the host with them: each guest hears of the others by
+	 *  itself, one of them later than another. */
+	bool SeesPlayers(size_t count, int timeout_ms = 3000)
+	{
+		return WaitFor([&] { return LastState().participants.size() == count; }, timeout_ms);
+	}
+
 	/** The invites the host handed over (on_new_invite), oldest first. */
 	std::vector<Invite> NewInvites()
 	{
@@ -2953,6 +2961,7 @@ TEST(net_nameplates_everybody_sees_only_what_the_host_checked)
 		wearing("plate:kindred", "", fay_priv, proof_for(fay_pub, "supporter", kSupporterProofId, server_seed)));
 	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect() && e.Connect() && f.Connect());
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 6; }, 3000));
+	CHECK(a.SeesPlayers(7) && b.SeesPlayers(7) && e.SeesPlayers(7));
 	auto plate = [&](TestGuest &g, const std::string &name) {
 		for(const Participant &p : g.LastState().participants)
 		{
@@ -3131,6 +3140,7 @@ TEST(net_entrances_everybody_sees_only_what_the_host_checked)
 		wearing({ { "entrance:kindred", proof_for(gus.pub, "entrance", "kindred", server_seed) } }, gus.priv));
 	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect() && f.Connect() && g.Connect());
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 6; }, 3000));
+	CHECK(a.SeesPlayers(7) && b.SeesPlayers(7) && g.SeesPlayers(7));
 	auto worn = [&](TestGuest &guest, const std::string &name, const std::string &kind) {
 		for(const Participant &p : guest.LastState().participants)
 		{
@@ -4252,7 +4262,8 @@ TEST(net_remote_desktop_only_for_the_guest_allowed)
 	CHECK(a.Connect());
 	CHECK(b.Connect());
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
-	const uint8_t slot = a.LastState().your_slot;
+	CHECK(a.SeesPlayers(3) && b.SeesPlayers(3));
+	const uint8_t slot = a.client->Welcome().slot;
 	auto updates = [&] { std::lock_guard<std::mutex> lock(h.mutex); return h.key_mouse; };
 
 	KeyMouseState s;
@@ -4269,7 +4280,10 @@ TEST(net_remote_desktop_only_for_the_guest_allowed)
 	CHECK(WaitFor([&] { return a.LastState().desktop; }, 1000));
 	std::this_thread::sleep_for(std::chrono::milliseconds(100));
 	CHECK(!b.LastState().desktop);
-	CHECK(h.host->Guests()[0].desktop || h.host->Guests()[1].desktop);
+	int allowed = 0;
+	for(const GuestInfo &guest : h.host->Guests())
+		allowed += guest.desktop ? 1 : 0;
+	CHECK(allowed == 1);
 	s.x = 40000;
 	a.client->SetKeyMouse(s);
 	CHECK(WaitFor([&] {
@@ -4308,7 +4322,7 @@ TEST(net_remote_desktop_only_for_the_guest_allowed)
 	}, 1000));
 	{
 		const auto all = updates();
-		CHECK(all[before_back].gone && !all[before_back].desktop);
+		CHECK(all.size() > before_back && all[before_back].gone && !all[before_back].desktop);
 	}
 
 	// Taken back: let go of everything
