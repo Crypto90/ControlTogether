@@ -402,6 +402,8 @@ export class Session {
     const videoOn = (want & P.WANT_VIDEO) && !(this.want & P.WANT_VIDEO);
     this.want = want;
     if (videoOn) {
+      // The host sends its parameter sets again, for the player made anew: also when they are the same ones
+      this.haveVideoConfig = false;
       this.assembler.reset();
       this.report = newReport();
     }

@@ -29,14 +29,15 @@ const H265 = new Uint8Array([0, 0, 0, 1, 0x40, 0x01, 0x0c, 0, 0, 0, 1, 0x42, 0x0
 
 function guest() {
   const frames = [];
+  const configs = [];
   const sent = [];
   const s = new Session({ secret: new Uint8Array(16), meetUrl: '', name: 'Web', playerId: new Uint8Array(8) },
-    { onVideoFrame: (f) => frames.push(f) });
+    { onVideoFrame: (f) => frames.push(f), onVideoConfig: (sets) => configs.push(sets) });
   s.connected = true;
   s.welcome = { slot: 1 };
   s.lastRxMs = clock;
   s.dc = { readyState: 'open', send: (b) => sent.push(b[0]) };
-  const g = { s, frames, asked: () => sent.filter((t) => t === P.PT.KeyframeRequest).length };
+  const g = { s, frames, configs, asked: () => sent.filter((t) => t === P.PT.KeyframeRequest).length };
   g.config = (id) => s.onMessage(new Uint8Array([P.PT.VideoConfig, id >> 8, id & 255, ...H264]));
   g.frame = (seq, key = false) => {
     const w = new Writer(64);
@@ -147,6 +148,25 @@ test('one request may get lost: asked again, after a few tries only now and then
   g.s.requestKeyframe();
   g.play(seq, 1300);
   assert.equal(g.asked(), asked + 1);
+});
+
+test('the picture switched off and on again: the same parameter sets count anew', () => {
+  const g = playing();
+  const all = g.s.want;
+  g.config(1);
+  assert.equal(g.configs.length, 1, 'while the picture runs they say nothing new');
+  g.s.setWant(all & ~P.WANT_VIDEO);
+  g.play(g.next, 500);
+  g.s.setWant(all);
+  // The host sends them again with a key frame, and for each key frame after it
+  g.config(1);
+  g.config(1);
+  assert.equal(g.configs.length, 2, 'the new player has them, once');
+  assert.deepEqual([...g.configs[1]], [...H264]);
+  const shown = g.frames.length;
+  g.frame(200, true);
+  g.play(201, 200);
+  assert.ok(g.frames.length > shown + 10);
 });
 
 // ------------------------------------------------------------------ the decoder
