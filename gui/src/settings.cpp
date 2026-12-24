@@ -2853,6 +2853,8 @@ static bool HadStrangers(const QSettings &set, const QSettings &all)
 
 bool Settings::RenewCoPlaySecretAfterStrangers()
 {
+	// Another one of the app on this computer may have hosted since this one read its settings
+	settings.sync();
 	// Nothing noted in this set yet: once, what else is in it says whether strangers may have the invite
 	if(!settings.contains("coplay/secret_with_strangers"))
 		SetCoPlaySecretWithStrangers(HadStrangers(settings, default_settings) ? GetCoPlaySecret() : QString());

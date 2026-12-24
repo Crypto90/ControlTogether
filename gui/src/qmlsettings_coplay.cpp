@@ -1761,10 +1761,12 @@ void QmlSettings::coplayNewKey()
 
 bool QmlSettings::coplayRenewKeyAfterStrangers()
 {
-    if (!settings->RenewCoPlaySecretAfterStrangers())
-        return false;
-    emit coplayChanged();
-    return true;
+    const QString before = settings->GetCoPlaySecret();
+    const bool renewed = settings->RenewCoPlaySecretAfterStrangers();
+    // (another one of the app on this computer may have made it new)
+    if (settings->GetCoPlaySecret() != before)
+        emit coplayChanged();
+    return renewed;
 }
 
 bool QmlSettings::coplayNewInviteUnsaid() const

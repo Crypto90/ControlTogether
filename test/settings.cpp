@@ -15,9 +15,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QTemporaryDir>
 
 #include <cstdio>
+#include <cstring>
 
 static int checks = 0;
 static int failed = 0;
@@ -357,19 +359,45 @@ static void InvitesNotNoted()
 	CHECK(s.RenewCoPlaySecretAfterStrangers());
 }
 
+/** Two of the app at once: the one that was open meanwhile does not host with the invite the other one's viewers had. */
+static void AnotherOneHosts()
+{
+	Settings open("two");
+	open.SetCoPlaySecret("friends");
+	CHECK(!open.RenewCoPlaySecretAfterStrangers());
+	open.Sync();
+	CHECK(QProcess::execute(QCoreApplication::applicationFilePath(), { "hosts with the queue on", "two" }) == 0);
+	CHECK(!open.RenewCoPlaySecretAfterStrangers());
+	CHECK(!open.GetCoPlaySecret().isEmpty() && open.GetCoPlaySecret() != "friends");
+	CHECK(open.GetCoPlayNewInviteUnsaid());
+}
+
+/** The other one of AnotherOneHosts(), a process of its own. */
+static int HostsWithTheQueueOn(const QString &set)
+{
+	Settings s(set);
+	s.SetCoPlaySecretWithStrangers(s.GetCoPlaySecret());
+	return s.GetCoPlaySecret() == "friends" && s.RenewCoPlaySecretAfterStrangers() ? 0 : 1;
+}
+
 int main(int argc, char *argv[])
 {
+	const bool other_one = argc == 3 && std::strcmp(argv[1], "hosts with the queue on") == 0;
 	QTemporaryDir dir;
 	CHECK(dir.isValid());
 	// Every store of the test in its own folder, never the app's; Windows and macOS have no folder to point elsewhere:
 	// there other names, and what an earlier run left is taken out
-	qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+	if(!other_one)
+		qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
 	QCoreApplication app(argc, argv);
 	QCoreApplication::setOrganizationName(QStringLiteral("ControlTogether test"));
 	QCoreApplication::setApplicationName(QStringLiteral("settings-unit"));
-	for(const char *set : { "", "-living room", "-sofa", "-attic", "-guest", "-friends", "-relay", "-queue", "-link", "-link given up", "-queue key" })
+	if(other_one)
+		return HostsWithTheQueueOn(argv[2]);
+	for(const char *set : { "", "-living room", "-sofa", "-attic", "-guest", "-friends", "-relay", "-queue", "-link", "-link given up", "-two", "-queue key" })
 		QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName() + set).clear();
 	NewInvites();
+	AnotherOneHosts();
 	InvitesNotNoted();
 	Renaming();
 	Opening(dir.path());

@@ -1916,7 +1916,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     // A room that goes on (coplay_memory) keeps its invite. Any other session begins without one strangers may have
     if (!session_info.coplay_memory && !session_info.coplay_public) {
         settings_qml->coplayRenewKeyAfterStrangers();
-        if (!session_info.coplay_secret.isEmpty() && session_info.coplay_secret == settings->GetCoPlaySecretWithStrangers())
+        if (!session_info.coplay_secret.isEmpty())
             session_info.coplay_secret = settings->GetCoPlaySecret();
     }
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
