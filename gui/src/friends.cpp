@@ -3690,8 +3690,15 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 					admins.append(id);
 			}
 			std::sort(admins.begin(), admins.end());
-			if(!own_device && !admins.isEmpty() && B64(admins.first()) == OwnFp(state) && ActingDevice())
-				removeFromGroup(gid, from, false);
+			if(own_device || admins.isEmpty() || B64(admins.first()) != OwnFp(state))
+				return;
+			// By the devices on the card now: nobody waits for one that has left
+			card_fetched.remove(OwnFp(state));
+			QPointer<FriendsClient> self(this);
+			WithCard(OwnFp(state), [self, gid, from](bool, const fc::Card &) {
+				if(self && self->ActingDevice() && Fps(GroupOf(self->state, gid).value(QStringLiteral("members"))).contains(from))
+					self->removeFromGroup(gid, from, false);
+			});
 			return;
 		}
 		if(from_device.isEmpty())

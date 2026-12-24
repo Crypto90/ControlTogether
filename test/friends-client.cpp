@@ -667,6 +667,25 @@ static void LateDevices(const QString &server, const QString &www, const QTempor
 		Refresh({ &later.client });
 		CHECK(Written(later.client, gid).contains(QStringLiteral("asked for")) && !Written(later.client, gid).contains(QStringLiteral("nobody has the key")));
 	}
+
+	// Of Alice's devices the one with the lowest id takes a member out who leaves. It is switched off: the
+	// other one does it, although nothing told it of that
+	auto id = [](const FriendsClient &x) {
+		for(const QVariant &d : x.Devices())
+		{
+			if(d.toMap().value(QStringLiteral("me")).toBool())
+				return d.toMap().value(QStringLiteral("id")).toString();
+		}
+		return QString();
+	};
+	FriendsClient &acts = id(a) < id(a2) ? a : a2, &other = &acts == &a ? a2 : a;
+	Refresh({ &acts, &other });
+	acts.disable();
+	Settle({ &acts });
+	bob->client.leaveGroup(gid);
+	Settle({ &bob->client });
+	Refresh({ &other });
+	CHECK(other.group(gid).value(QStringLiteral("members")).toList().size() == 2);
 }
 
 static int Peer(const QString &server, const QString &folder, const QString &name, int seconds, bool device)

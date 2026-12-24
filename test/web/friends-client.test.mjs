@@ -2403,6 +2403,30 @@ test('a sender key that never came is asked for: from the own other devices, who
   assert.deepEqual(early, []);
 });
 
+test('a member who leaves is taken out by a device that is on the admin\'s card, not left to one that has gone', { timeout: 240000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const { a, b, c, gid } = await threeInAGroup(url);
+  const a2 = await linkDevice(url, a, 'Alice');
+  await refresh(a, a2, b, c);
+  // Of Alice's two, the one with the lowest id does it; it is switched off, and nothing tells the other one
+  const [acts, other] = deviceOf(a) < deviceOf(a2) ? [a, a2] : [a2, a];
+  await acts.disable();
+  await settle(acts);
+  assert.equal(other.devices.length, 2);
+  await b.leaveGroup(gid);
+  await settle(b);
+  await refresh(other, c);
+  assert.deepEqual(other.group(gid).members.map((m) => m.name).sort(), ['Alice', 'Carol']);
+  assert.equal(c.group(gid).members.length, 2);
+  assert.equal(other.devices.length, 1);
+  for (const x of [a, a2, b, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
 test('a group\'s sender key from before its devices were noted is made anew with the next message', { timeout: 240000 }, async (t) => {
   if (!PHP) {
     t.skip('php is not installed');

@@ -4285,9 +4285,12 @@ export class FriendsClient extends EventTarget {
         // One admin takes them out (the one with the lowest fingerprint), on one of its devices:
         // two would each make a token of their own
         const admins = fpsOf(g.admins).map((a) => unb64(a, 16)).sort(fc.compareBytes);
-        if (!ownDevice && admins.length && b64(admins[0]) === this.#state.fp && this.#actingDevice()) {
-          await this.removeFromGroup(gid, from, false);
-        }
+        if (ownDevice || !admins.length || b64(admins[0]) !== this.#state.fp) return;
+        // By the devices on the card now: nobody waits for one that has left
+        this.#cardFetched.delete(this.#state.fp);
+        await this.#withCard(this.#state.fp);
+        await this.#refreshDevices();
+        if (this.#actingDevice() && fpsOf((this.#group(gid) || {}).members).includes(from)) await this.removeFromGroup(gid, from, false);
         return;
       }
       if (!fromDevice) return;

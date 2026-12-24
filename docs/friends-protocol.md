@@ -407,7 +407,8 @@ and told by the friends panel of the same app).
 - **Versions** count up by at most 16 at a time and stay below 2^31. A version's `token` and `owner`
   count only when `by` is an admin; a member who only adds somebody hands on neither.
 - **One device acts** where two would clash: a member's `leave` is carried out by the admin with the
-  lowest fingerprint, on that identity's device with the lowest id.
+  lowest fingerprint, on that identity's device with the lowest id, of the card as it is on the server
+  then.
 - **Owner key**: whenever an admin is taken out, stops being one or leaves, the remaining admins make
   a new one (`group_owner`, signed with the one before) before anything else.
 - **Removing or banning**: the admin makes a new write token (`group_token`), then a new version
