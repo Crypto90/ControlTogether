@@ -3651,11 +3651,12 @@ bool FriendsClient::HandleEnvelope(const QByteArray &note, bool from_request_box
 	StoreSessions(state, key, list);
 	if(e.kind == 1)
 		RememberEk(state, key, B64(e.ek));
-	Save();
 	const QJsonObject payload = QJsonDocument::fromJson(ToQ(plain)).object();
 	qCDebug(lcFriends) << "opened" << payload.value(QStringLiteral("t")).toString() << "from" << from.left(6) << Hex(e.from_device).left(4)
 		<< "kind" << e.kind << "conversation" << used;
+	// Stored with what was in it, in one: an app that ends in between opens the note again
 	HandlePayload(from, payload, own, Hex(e.from_device), group);
+	Save();
 	MeetDevice(from, e.from_device);
 	return true;
 }
@@ -4531,16 +4532,22 @@ void FriendsClient::AskForKeys(const QString &gid)
 	if(g.value(QStringLiteral("left")).toBool() || (waiting.isEmpty() && !g.contains(QStringLiteral("asked"))))
 		return;
 	const QStringList members = Fps(g.value(QStringLiteral("members")));
+	const QJsonObject chains = g.value(QStringLiteral("chains")).toObject();
 	QMap<QString, double> lacked;
+	bool here = false;
 	for(const QJsonValue &v : waiting)
 	{
 		fc::Bytes note;
 		fc::GroupMessage m;
 		if(!UnB64(v.toObject().value(QStringLiteral("note")).toString(), note) || !fc::GroupMessage::Decode(note, m) || B64(m.group) != gid
-			|| !members.contains(B64(m.fp)) || NowMs() - static_cast<qint64>(v.toObject().value(QStringLiteral("since")).toDouble()) < kKeyAskMs)
+			|| !members.contains(B64(m.fp)))
 			continue;
-		double &chain = lacked[SessionKey(B64(m.fp), m.device)];
-		chain = std::max(chain, static_cast<double>(m.chain));
+		const QString device = SessionKey(B64(m.fp), m.device);
+		const double known = chains.value(device).toObject().value(QStringLiteral("chain")).toDouble();
+		if(known > 0 && known >= m.chain)
+			here = true;
+		else if(NowMs() - static_cast<qint64>(v.toObject().value(QStringLiteral("since")).toDouble()) >= kKeyAskMs)
+			lacked[device] = std::max(lacked.value(device), static_cast<double>(m.chain));
 	}
 	const QJsonObject before = g.value(QStringLiteral("asked")).toObject();
 	QJsonObject asked;
@@ -4559,6 +4566,9 @@ void FriendsClient::AskForKeys(const QString &gid)
 	else
 		g[QStringLiteral("asked")] = asked;
 	PutGroup(state, gid, g);
+	// The key came, and the app was closed before the message was opened
+	if(here)
+		TakeGroupNotes(gid, waiting);
 	if(due.isEmpty())
 		return;
 	Save();
@@ -4645,13 +4655,8 @@ bool FriendsClient::TakeKey(const QString &gid, const QString &device, const QJs
 
 void FriendsClient::OpenWaiting(const QString &gid)
 {
-	QJsonObject g = GroupOf(state, gid);
-	const QJsonArray waiting = g.value(QStringLiteral("waiting")).toArray();
-	if(!waiting.isEmpty())
-	{
-		g[QStringLiteral("waiting")] = QJsonArray();
-		PutGroup(state, gid, g);
-	}
+	// Each waits until it is opened and stored
+	const QJsonArray waiting = GroupOf(state, gid).value(QStringLiteral("waiting")).toArray();
 	Save();
 	if(!waiting.isEmpty())
 		TakeGroupNotes(gid, waiting);
@@ -4830,8 +4835,17 @@ void FriendsClient::TakeGroupNotes(const QString &gid, const QJsonArray &notes)
 		if(g.isEmpty())
 			return;
 		g[QStringLiteral("after")] = after;
-		// What still waits for a sender key: a while, not for ever
-		QJsonArray candidates = g.value(QStringLiteral("waiting")).toArray();
+		// What still waits for a sender key (what waited before and was in this lot is in `wait`, or done):
+		// a while, not for ever
+		QSet<double> lot;
+		for(const QJsonValue &v : notes)
+			lot.insert(v.toObject().value(QStringLiteral("id")).toDouble());
+		QJsonArray candidates;
+		for(const QJsonValue &v : g.value(QStringLiteral("waiting")).toArray())
+		{
+			if(!lot.contains(v.toObject().value(QStringLiteral("id")).toDouble()))
+				candidates.append(v);
+		}
 		for(const QJsonValue &v : wait)
 			candidates.append(v); // each of them: "+" would put the whole list in as one
 		QJsonArray waiting;
@@ -4898,10 +4912,10 @@ bool FriendsClient::HandleGroupMessage(const QString &gid, const QByteArray &byt
 	fc::Bytes plain;
 	if(!fc::GroupOpen(chain, m, plain))
 		return true;
+	// Stored with what the message brings, in one
 	chains[key] = SaveChain(chain, false);
 	g[QStringLiteral("chains")] = chains;
 	PutGroup(state, gid, g);
-	Save();
 	const QJsonObject p = QJsonDocument::fromJson(ToQ(plain)).object();
 	const QString t = p.value(QStringLiteral("t")).toString();
 	const QString name = from == me ? profile_name

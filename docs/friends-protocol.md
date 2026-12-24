@@ -163,8 +163,9 @@ As in Signal's specification, with these choices:
   nonce `x[32..44]`; `Seal(key, nonce, AD || header, payload)`.
 - **Header**: `bytes ratchet.pub (65) || u32 pn || u32 n`.
 - At most 1000 skipped message keys per conversation, each kept at most 30 days.
-- The ratchet's state is saved before a message is sent, and after one is opened, so that a crash
-  never makes a device send twice with the same key.
+- The ratchet's state is saved before a message is sent, and after one is opened, together with what
+  the message brought, so that a crash never makes a device send twice with the same key, and never
+  loses a message.
 
 ## Envelopes
 

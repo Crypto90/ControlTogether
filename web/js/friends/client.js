@@ -2665,12 +2665,17 @@ export class FriendsClient extends EventTarget {
     if (!g || g.left === true || !Array.isArray(g.waiting) || (!g.waiting.length && !g.asked)) return;
     const members = fpsOf(g.members);
     const lacked = new Map();
+    let here = false;
     for (const w of g.waiting) {
       const m = fc.decodeGroupMessage(unb64(w.note) || new Uint8Array(0));
-      if (!m || b64(m.group) !== gid || !members.includes(b64(m.fp)) || Date.now() - num(w.since) < KEY_ASK_MS) continue;
+      if (!m || b64(m.group) !== gid || !members.includes(b64(m.fp))) continue;
       const device = sessionKey(b64(m.fp), m.device);
-      lacked.set(device, Math.max(lacked.get(device) || 0, m.chain));
+      const known = isObject(g.chains) && isObject(g.chains[device]) ? num(g.chains[device].chain) : 0;
+      if (known && known >= m.chain) here = true;
+      else if (Date.now() - num(w.since) >= KEY_ASK_MS) lacked.set(device, Math.max(lacked.get(device) || 0, m.chain));
     }
+    // The key came, and the page was closed before the message was opened
+    if (here) this.#spawn(this.#takeGroupNotes(gid, g.waiting));
     const before = isObject(g.asked) ? g.asked : {};
     const asked = {};
     const due = [];
@@ -2740,11 +2745,10 @@ export class FriendsClient extends EventTarget {
     return true;
   }
 
-  /** After sender keys came: the messages that waited for them. */
+  /** After sender keys came: the messages that waited for them (each waits until it is opened and stored). */
   async #openWaiting(gid) {
     const g = this.#group(gid);
     const waiting = g && Array.isArray(g.waiting) ? g.waiting : [];
-    if (g) g.waiting = [];
     await this.#save();
     if (waiting.length) this.#spawn(this.#takeGroupNotes(gid, waiting));
   }
@@ -2869,10 +2873,12 @@ export class FriendsClient extends EventTarget {
     const g = this.#group(gid);
     if (!g) return;
     g.after = after;
-    // What still waits for a sender key: a while, not for ever
+    // What still waits for a sender key (what waited before and was in this lot is in `wait`, or done):
+    // a while, not for ever
     const waiting = [];
     const ids = new Set();
-    for (const w of [...(Array.isArray(g.waiting) ? g.waiting : []), ...wait]) {
+    const lot = new Set(notes.map((n) => num(n.id)));
+    for (const w of [...(Array.isArray(g.waiting) ? g.waiting : []).filter((w) => !lot.has(num(w.id))), ...wait]) {
       const id = num(w.id);
       if (ids.has(id) || Date.now() - num(w.since) > WAITING_MS) continue;
       ids.add(id);
@@ -2903,11 +2909,9 @@ export class FriendsClient extends EventTarget {
       if (m.chain !== chain.chain) return m.chain < chain.chain;
       const plain = await fc.groupOpen(chain, m);
       if (!plain) return true;
+      // Stored with what the message brings, in one
       const now = this.#group(gid);
-      if (now && isObject(now.chains) && now.chains[key] === stored) {
-        now.chains[key] = saveTheirChain(chain);
-        await this.#save();
-      }
+      if (now && isObject(now.chains) && now.chains[key] === stored) now.chains[key] = saveTheirChain(chain);
       const p = parseObject(decoder.decode(plain));
       const t = str(p.t);
       const names = isObject(g.names) ? g.names : {};
@@ -4152,7 +4156,9 @@ export class FriendsClient extends EventTarget {
   async #handleEnvelope(bytes, fromRequestBox, group = '') {
     const opened = await this.#exclusive(() => this.#openEnvelope(bytes, fromRequestBox, group));
     if (opened.payload) {
+      // Stored with what was in it, in one: a page that goes away in between opens the note again
       await this.#handlePayload(opened.from, opened.payload, opened.own, opened.device, group);
+      await this.#save();
       this.#spawn(this.#meetDevice(opened.from, opened.device));
     }
     return opened.done;
@@ -4233,7 +4239,6 @@ export class FriendsClient extends EventTarget {
     list.unshift(session);
     this.#storeSessions(key, list);
     if (e.kind === 1) this.#rememberEk(key, ek);
-    await this.#save();
     return { done: true, payload: parseObject(decoder.decode(plain)), from, own, device: hex(e.fromDevice) };
   }
 

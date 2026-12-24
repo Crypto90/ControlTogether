@@ -1651,6 +1651,72 @@ test('replies, deleting, mentions and muting: two browsers and a second device',
   b.close();
 });
 
+test('a message that came is stored with the conversation it came in: closed after any write, nothing is lost', { timeout: 120000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const a = await makeClient(url, 'Alice');
+  const b = await makeClient(url, 'Bob');
+  await a.enable();
+  await b.enable();
+  await settle(a, b);
+  await befriend(a, b);
+  const fa = a.fingerprint;
+  const fb = b.fingerprint;
+  const gid = await a.createGroup('Two', [fb]);
+  await settle(a);
+  for (let round = 0; round < 2; round++) await refresh(b, a);
+  // Both sides have answered by now
+  for (const chat of [fa, gid]) await b.send(chat, 'before');
+  await settle(b);
+  await refresh(a);
+  a.close();
+  await settle(a);
+  // The store takes only this many writes more, then the browser has closed the page
+  for (const writes of [1, 2, 3]) {
+    for (const chat of [fa, gid]) {
+      await b.send(chat, `one ${writes}`);
+      await b.send(chat, `two ${writes}`);
+    }
+    await settle(b);
+    const state = await a.store.load();
+    const store = new (class extends RecordingStore {
+      left = Infinity;
+
+      async save(s) {
+        if (this.left-- > 0) await super.save(s);
+      }
+    })();
+    await store.save(state);
+    let acked = false;
+    const page = await makeClient(url, 'Alice', store, (f) => (address, init) => {
+      // It goes before it can tell the server
+      acked ||= new URLSearchParams(init.body).get('op') === 'inbox_ack';
+      return acked ? Promise.reject(new TypeError('fetch failed')) : f(address, init);
+    });
+    await settle(page);
+    store.left = writes;
+    await refresh(page);
+    page.close();
+    assert.ok(acked);
+    // Opened again over what it had stored
+    const again = await makeClient(url, 'Alice', store);
+    store.left = Infinity;
+    await settle(again);
+    await refresh(again);
+    for (const chat of [fb, gid]) {
+      assert.deepEqual(texts(again, chat, false).filter((x) => x.endsWith(` ${writes}`)), [`one ${writes}`, `two ${writes}`], `${writes} writes`);
+    }
+    again.close();
+    await settle(again);
+    await a.store.save(await store.load());
+  }
+  b.close();
+  assert.deepEqual(early, []);
+});
+
 test('linking stopped on the other device: the new device does not wait for ever', { timeout: 120000 }, async (t) => {
   if (!PHP) {
     t.skip('php is not installed');
@@ -2198,6 +2264,8 @@ function groupTexts(c, gid) {
   return c.messages(gid).filter((m) => !m.system).map((m) => m.text).sort();
 }
 
+const without = (list, gone) => list.filter((x) => !gone.includes(x));
+
 /** Everybody writes once and everybody looks: what each of the others then has of it. */
 async function everybodyWrites(writers, readers, gid, what) {
   for (const x of writers) await x.send(gid, `${what} from ${x.profileName}`);
@@ -2400,6 +2468,65 @@ test('a sender key that never came is asked for: from the own other devices, who
   assert.ok(groupTexts(a2, gid).includes('here it is') && !groupTexts(a2, gid).includes('nobody told you the key'));
   assert.equal((await store.load()).groups[gid].asked, undefined);
   for (const x of [a2, b2, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
+test('messages that waited for a sender key are kept until they are opened and stored', { timeout: 240000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const { a, b, c, gid } = await threeInAGroup(url);
+  // Bob's key is not here yet when his messages come
+  let bobs = null;
+  const mine = `${b.fingerprint}:${deviceOf(b)}`;
+  let page = await reopened(url, a, 'Alice', (state) => {
+    bobs = state.groups[gid].chains[mine];
+    delete state.groups[gid].chains[mine];
+  });
+  const said = ['one', 'two', 'three'];
+  for (const text of said) await b.send(gid, text);
+  await settle(b);
+  await refresh(page);
+  // Now it is, and a new one of Carol's has them looked at again; the store takes only so many writes more, then the
+  // browser has closed the page
+  const c2 = await reopened(url, c, 'Carol', (state) => {
+    state.groups[gid].mine.made -= 8 * 24 * 3600 * 1000;
+  });
+  await c2.send(gid, 'a new key');
+  await settle(c2);
+  page = await reopened(url, page, 'Alice', (state) => {
+    assert.equal(state.groups[gid].waiting.length, 3);
+    state.groups[gid].chains[mine] = bobs;
+  });
+  page.close();
+  await settle(page);
+  const state = await page.store.load();
+  for (let writes = 1; writes <= 8; writes++) {
+    const store = new (class extends RecordingStore {
+      left = Infinity;
+
+      async save(s) {
+        if (this.left-- > 0) await super.save(s);
+      }
+    })();
+    await store.save(state);
+    const closing = await makeClient(url, 'Alice', store);
+    await settle(closing);
+    store.left = writes;
+    await refresh(closing);
+    closing.close();
+    const again = await makeClient(url, 'Alice', store);
+    store.left = Infinity;
+    await settle(again);
+    await refresh(again, again);
+    assert.deepEqual(without(groupTexts(again, gid), ['Alice before', 'Bob before', 'Carol before', 'a new key']), [...said].sort(), `${writes} writes`);
+    assert.equal((await store.load()).groups[gid].waiting.length, 0);
+    again.close();
+    await settle(again);
+  }
+  for (const x of [b, c2]) x.close();
   assert.deepEqual(early, []);
 });
 
