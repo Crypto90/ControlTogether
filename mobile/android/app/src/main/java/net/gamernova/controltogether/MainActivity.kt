@@ -34,7 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.concurrent.thread
 import androidx.core.view.WindowInsetsCompat
@@ -629,8 +633,69 @@ class MainActivity : ComponentActivity() {
         consoleSession = s
         s.begin()
         watchOwn(s) // Reconnect by itself
+        askNotificationsOnce { if (consoleSession === s) s.state.value is ConsoleSession.State.Playing else null }
         enterGame(true)
         ownActivityToFriends()
+    }
+
+    // ---- A friend's session, one's own console or game computer go on behind another app, as sharing does (HostingService)
+
+    /**
+     * What plays here, told to the service as it changes: with a notification to come back and to leave, and the
+     * microphone while one is heard. Not on a TV: its start screen shows no notification, so nothing there would
+     * say that a session goes on or end it.
+     */
+    private fun keepPlaying() {
+        if (tv) return
+        HostingService.onLeave = { runOnUiThread { leavePlaying() } }
+        lifecycleScope.launch {
+            androidx.compose.runtime.snapshotFlow { Triple(session, consoleSession, reconnectNote != null) }.collectLatest { (s, c, again) ->
+                val now = when {
+                    s != null -> combine(s.phase, s.room, s.talking, s.muted) { phase, room, talking, muted ->
+                        guestTitle(phase, room?.hostName.orEmpty()) to (talking && !muted)
+                    }
+                    c != null -> combine(c.state, c.mic) { state, mic -> ownTitle(state is ConsoleSession.State.Ended, c.name, again) to mic }
+                    else -> flowOf(null to false)
+                }
+                now.distinctUntilChanged().collectLatest { (title, heard) ->
+                    // A connection to one's own console was lost: Reconnect by itself may begin in a moment, and behind
+                    // another app Android would not let the service begin again
+                    if (title == null && s == null && c != null) kotlinx.coroutines.delay(2000)
+                    HostingService.play(this@MainActivity, title, heard)
+                }
+            }
+        }
+    }
+
+    /** Leave, from the notification: as in the stream menu, but nobody is there to be asked. Rest mode only where Settings always want it. */
+    private fun leavePlaying() {
+        val c = consoleSession
+        when {
+            session != null -> leave()
+            c == null -> {}
+            PlaySettings.closing == PlaySettings.CLOSE_REST && c.console && reconnectNote == null && !roomAsleep
+                && c.state.value is ConsoleSession.State.Playing -> restThenLeave(c)
+            else -> leaveConsole()
+        }
+    }
+
+    /**
+     * Android 13 and newer show that notification only when allowed: asked once, when something first plays, after
+     * Android's other questions (the microphone's, the camera's take the window's focus: it asks one at a time).
+     * `plays`: whether it does by now, null once it is over.
+     */
+    private fun askNotificationsOnce(plays: () -> Boolean?) {
+        if (tv || Build.VERSION.SDK_INT < 33 || prefs.getBoolean("notifications_asked", false)) return
+        lifecycleScope.launch {
+            var calm = 0
+            while (calm < 3) {
+                kotlinx.coroutines.delay(1000)
+                val now = plays() ?: return@launch
+                calm = if (now && hasWindowFocus()) calm + 1 else 0
+            }
+            prefs.edit().putBoolean("notifications_asked", true).apply()
+            askNotifications()
+        }
     }
 
     /** The microphone the console or game computer hears: the permission first, as for the voice chat. */
@@ -1654,6 +1719,7 @@ class MainActivity : ComponentActivity() {
         if (keep.introState == "pending" && intent?.data == null && intent?.extras == null) introOpen = true
         // Stop sharing from the notification (or the app swiped away)
         HostingService.onStop = { runOnUiThread { stopSharing() } }
+        keepPlaying()
         mouseAims = prefs.getBoolean("mouse_aims", true)
         setContent {
             CtTheme {
@@ -2339,6 +2405,7 @@ class MainActivity : ComponentActivity() {
     /**
      * Gets in line in a streamer's viewer queue (docs/viewer-queue.md): its card instead of the start page, a sound
      * when we are next and when it is our turn; then the room with the queue's ticket, at once. `linkName`: the
+            askNotificationsOnce { if (session === s) true else null }
      * room link that led here ("" for a "#q=" link).
      */
     private fun openQueue(id: String, linkName: String) {
@@ -2450,6 +2517,8 @@ class MainActivity : ComponentActivity() {
     /**
      * The other built-in screen (a dual-screen handheld such as the AYN Thor), always while there is one: a
      * friend's session and one's own console or game computer with the game on one screen and everything
+        // ... and one it did not let begin there (our turn in a viewer queue came), or without the microphone
+        HostingService.playAgain(this)
      * around it on the other (Swap screens), sharing this device with its room, the start page with one's
      * consoles and recent sessions (on the smaller one only).
      */
@@ -2466,6 +2535,7 @@ class MainActivity : ComponentActivity() {
         fun area(d: Display): Long {
             val m = android.util.DisplayMetrics()
             @Suppress("DEPRECATION") d.getRealMetrics(m)
+        HostingService.onLeave = null
             return m.widthPixels.toLong() * m.heightPixels
         }
         val mine = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
@@ -2480,6 +2550,7 @@ class MainActivity : ComponentActivity() {
             consoleSession != null -> "own"
             hostShare?.device == true -> "device"
             else -> "home"
+        HostingService.play(this, null, false)
         }
         if (now != secondFor) {
             secondFor = now
