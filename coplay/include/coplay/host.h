@@ -1046,6 +1046,7 @@ class Host
 			uint64_t player = 0; // player id, or a value made from the nonce
 			std::string name;
 			bool web = false;
+			bool ask = false; // the host alone lets it in, whatever the door says (CheckAdmission())
 			std::string network; // where it comes from (Address::Network())
 			uint64_t last_ms = 0;
 			bool noticed = false; // on_knock told of it

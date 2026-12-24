@@ -4062,6 +4062,7 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 		if(k.player == player)
 		{
 			k.last_ms = now_ms;
+			k.ask = ask;
 			return Admission::Wait;
 		}
 	}
@@ -4078,6 +4079,7 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 	k.player = player;
 	k.name = hello.name.empty() ? std::string("Somebody") : CleanName(hello.name, 1);
 	k.web = web_guest;
+	k.ask = ask;
 	k.network = network;
 	k.last_ms = now_ms;
 	if(!knocks_unlogged++)
@@ -4161,12 +4163,16 @@ void Host::SetJoinPolicy(JoinPolicy policy)
 		if(config.join_policy == policy)
 			return;
 		config.join_policy = policy;
-		// Nobody is asked any more: who waits gets in at its next Hello
+		// Nobody is asked any more: who waits gets in at its next Hello. Not who may have come with an
+		// earlier invite: they are asked about at every door
 		if(policy != JoinPolicy::Ask && !ViewersDoor() && !knocks.empty())
 		{
 			for(const Knock &k : knocks)
-				LetIn(k.player);
-			knocks.clear();
+			{
+				if(!k.ask)
+					LetIn(k.player);
+			}
+			knocks.erase(std::remove_if(knocks.begin(), knocks.end(), [](const Knock &k) { return !k.ask; }), knocks.end());
 			d.pending_changed = true;
 		}
 	}

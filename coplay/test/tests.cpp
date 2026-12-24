@@ -15728,14 +15728,24 @@ TEST(net_relay_that_tells_browsers_not_apart_by_invite_has_them_knock_after_a_ne
 	// Kim was in and has the new invite: back at once
 	r.Hello(6, "Kim", 10);
 	CHECK(WaitFor([&] { return r.Answer(6) == PacketType::Welcome; }, 2000));
-	// Let in by hand, and by not asking any more
-	for(const PendingGuest &p : h.host->Pending())
-	{
-		if(p.name == "Lea")
-			h.host->Admit(p.id, true);
-	}
+	// Let in by hand, and only so: another door that asks nobody does not let in who waits here
+	auto admit = [&](const std::string &name) {
+		for(const PendingGuest &p : h.host->Pending())
+		{
+			if(p.name == name)
+				h.host->Admit(p.id, true);
+		}
+	};
+	admit("Lea");
 	CHECK(WaitFor([&] { say(); return in() == Names({ "Kim", "Lea" }); }, 2000));
-	h.host->SetJoinPolicy(JoinPolicy::WatchFirst);
+	for(const JoinPolicy policy : { JoinPolicy::WatchFirst, JoinPolicy::Ask, JoinPolicy::Open })
+	{
+		h.host->SetJoinPolicy(policy);
+		for(int i = 0; i < 4; i++)
+			say();
+		CHECK(in() == Names({ "Kim", "Lea" }) && pending() == Names({ "New" }));
+	}
+	admit("New");
 	CHECK(WaitFor([&] { say(); return in() == Names({ "Kim", "Lea", "New" }); }, 2000));
 
 	// A relay that does tell them apart: a browser is in at once
