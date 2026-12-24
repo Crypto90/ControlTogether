@@ -1099,6 +1099,7 @@ final class AppModel: ObservableObject {
                 f.view.backgroundColor = UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
                 f.view.scrollView.backgroundColor = f.view.backgroundColor
                 if self?.friendsOpen != true { f.view.removeFromSuperview() }
+                f.rest()
             }
         case "companion":
             let c = CompanionWeb()

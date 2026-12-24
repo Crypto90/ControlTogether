@@ -25,6 +25,7 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     var ownerToken: (() -> String)?
     /// This installation's key (its seed), which signs Bring your friends' vouch (ct_vouch_sign).
     var installationSeed: (() -> Data?)?
+    private static let page = URL(string: "ctapp://app/friends.html")!
     private(set) var ready = false
     private(set) var secure = false
 
@@ -33,19 +34,47 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
         config.setURLSchemeHandler(self, forURLScheme: "ctapp")
         config.userContentController.add(self, name: "ct")
         config.websiteDataStore = .default()
+        // No panel shows it most of the time: its timers and messages go on all the same (iOS 16: rest())
+        if #available(iOS 17.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
         let v = WKWebView(frame: .zero, configuration: config)
         v.isOpaque = false
         v.backgroundColor = UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
         v.scrollView.contentInsetAdjustmentBehavior = .never
         v.navigationDelegate = self
-        v.load(URLRequest(url: URL(string: "ctapp://app/friends.html")!))
+        v.load(URLRequest(url: FriendsWeb.page))
         return v
     }()
 
     func start() {
-        _ = view
+        rest()
+        if #unavailable(iOS 17.0) {
+            // No window yet as the app starts, or another one later
+            front = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.rest() }
+        }
         // While the app is in the background, iOS's look goes through this page (FriendsNotify)
         FriendsNotify.shared.live = self
+    }
+
+    private var front: NSObjectProtocol?
+    /// Where it waits: nothing to see, to touch or to be read out.
+    private lazy var corner: UIView = {
+        let c = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        c.clipsToBounds = true
+        c.isUserInteractionEnabled = false
+        c.accessibilityElementsHidden = true
+        return c
+    }()
+
+    /// No panel shows the page. iOS 16 stops a web view that is in no window: there it waits in a corner of the window,
+    /// a point large and behind everything, until a panel takes it again.
+    func rest() {
+        let v = view
+        if #available(iOS 17.0, *) { return }
+        guard v.window == nil, let window = LivePage.topController()?.view.window else { return }
+        window.insertSubview(corner, at: 0)
+        v.removeFromSuperview()
+        v.frame = corner.bounds
+        corner.addSubview(v)
     }
 
     /// A look at the inboxes now (FriendsNotify, in the background): what came comes as events;
@@ -65,7 +94,11 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
 
     func show(chat: String = "") { js("ctFriends.show(\(quote(chat)))") }
     /// Settings › Friends & chats: the panel's settings alone, as a page of Settings (SettingsWeb.swift); false: as before.
-    func settings(_ on: Bool) { js("ctFriends.settings(\(on))") }
+    func settings(_ on: Bool) {
+        inSettings = on
+        js("ctFriends.settings(\(on))")
+    }
+    private var inSettings = false
     func showLink(_ link: String) { js("ctFriends.showLink(\(quote(link)))") }
     func setProfile(name: String, avatar: Data?) {
         js("ctFriends.setProfile(\(quote(name)), \(quote(avatar?.base64EncodedString() ?? "")))")
@@ -91,6 +124,8 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
 
     /// What the app says before the page is up waits for it (opening Friends at the start, the profile).
     private var waiting: [String] = []
+    /// Counts the page's starts: an answer to one that is gone is not for the next, which numbers its requests anew.
+    private var pages = 0
 
     private func js(_ code: String) {
         DispatchQueue.main.async { [self] in
@@ -223,6 +258,7 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             request.httpBody = Data(body.utf8)
         }
+        let page = pages
         URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
             guard let self else { return }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -230,7 +266,8 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
             let ok = (200..<300).contains(status)
             let base64 = binary && ok && bytes.count <= 2 * 1024 * 1024 ? bytes.base64EncodedString() : ""
             let text = binary && ok ? "" : String(data: bytes.prefix(512 * 1024), encoding: .utf8) ?? ""
-            self.js("ctFetchDone(\(id), \(status), \(self.quote(text)), \(self.quote(base64)))")
+            let answer = "ctFetchDone(\(id), \(status), \(self.quote(text)), \(self.quote(base64)))"
+            DispatchQueue.main.async { if self.pages == page { self.js(answer) } }
         }.resume()
     }
 
@@ -268,6 +305,17 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
             decisionHandler(.allow)
         }
     }
+
+    /// iOS ended the page's process (memory, a crash): the page starts again, and onReady tells it what the app knows.
+    /// Settings' page of it is there again; an open panel closes, as on Android.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        NSLog("ControlTogether friends: iOS ended the page's process, it starts again")
+        ready = false
+        pages += 1
+        if inSettings { waiting.append("ctFriends.settings(true)") } else { onClose?() }
+        // A moment later: ended again and again, it does not start in a row
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.view.load(URLRequest(url: FriendsWeb.page)) }
+    }
 }
 
 /// The web view on screen: the whole screen at the start, beside the game on a wide screen in a session.
@@ -278,6 +326,12 @@ struct FriendsView: UIViewRepresentable {
         return web.view
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func makeCoordinator() -> FriendsWeb { web }
+    /// The panel closed: the page goes on out of sight, unless another place (Settings) has it by now.
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: FriendsWeb) {
+        // Once it is out of the window
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { coordinator.rest() }
+    }
 }
 
 /**

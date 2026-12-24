@@ -368,6 +368,8 @@ final class FriendsCheck: NSObject, WKScriptMessageHandler {
         config.setURLSchemeHandler(files, forURLScheme: "ctapp")
         config.userContentController.add(self, name: "ct")
         config.websiteDataStore = .default()
+        // In no window: it works all the same (FriendsWeb)
+        if #available(iOS 17.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
         let v = WKWebView(frame: CGRect(x: 0, y: 0, width: 360, height: 640), configuration: config)
         view = v
         v.load(URLRequest(url: URL(string: "ctapp://app/friends.html?check=1")!))

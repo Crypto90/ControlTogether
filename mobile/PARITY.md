@@ -61,7 +61,9 @@ Friends are the page's own (`web/friends.html` with `js/friendsapp.js`): its fri
 the page keeps the same as the desktop app's, in a web view that lives as long as the app, with the
 page's files packed into the app. Its requests to the friends server go through the app, without a
 page's Origin, as the desktop app's do (the server refuses other pages). Android's system web view
-has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
+has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is. The page goes on while
+no panel shows it, on an iPhone too (iOS 17 and newer are told so, iOS 16 keeps it a point large in the
+window), and starts again when the system ended its process.
 
 ## Playing your own console or computer
 
