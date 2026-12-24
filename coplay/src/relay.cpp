@@ -835,7 +835,7 @@ bool Relay::SamePlayer(const Peer &p, const uint8_t *hello, size_t hello_size)
 {
 	HelloPayload h;
 	ByteReader r(hello, hello_size);
-	return !ReadHello(r, h) || (h.guest_nonce == p.guest_nonce && h.player_id == p.player_id);
+	return !ReadHello(r, h) || (h.guest_nonce == p.guest_nonce && h.player_id == p.player_id && h.ticket == p.ticket);
 }
 
 void Relay::MakeRoom(const Peer &p, uint64_t now_ms)
@@ -886,6 +886,7 @@ Relay::Peer *Relay::NewPeer(Session &s, const std::string &where, const uint8_t 
 	{
 		p->guest_nonce = h.guest_nonce;
 		p->player_id = h.player_id;
+		p->ticket = h.ticket;
 		if(h.player_id && std::find(s.let_in.begin(), s.let_in.end(), h.player_id) != s.let_in.end())
 			p->claim = Claim::LetInBefore;
 		else

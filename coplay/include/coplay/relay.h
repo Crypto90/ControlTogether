@@ -453,6 +453,7 @@ class Relay
 			HandshakeNonce host_nonce{};
 			/** As its Hello says (0: none), and what that is worth. */
 			uint64_t player_id = 0;
+			std::string ticket;
 			Claim claim = Claim::None;
 			/** The host has told it to wait: it has a place at the door here (MayWait()). */
 			bool waits = false;
@@ -599,7 +600,7 @@ class Relay
 		Peer *FindByWebPeer(uint64_t web_peer);
 		/** A guest on its way in with this Hello, or null while there is no room for it: it asks again soon. */
 		Peer *NewPeer(Session &s, const std::string &where, const uint8_t *hello, size_t hello_size, uint64_t now_ms);
-		/** Whether a further Hello of a guest on its way in still names the same player. */
+		/** Whether a further Hello of a guest on its way in still names the same player and the same ticket. */
 		static bool SamePlayer(const Peer &p, const uint8_t *hello, size_t hello_size);
 		/**
 		 * Whether one more from this network has a place among those the host told to wait, as at the host's

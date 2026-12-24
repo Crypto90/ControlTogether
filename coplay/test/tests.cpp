@@ -15188,6 +15188,65 @@ TEST(net_relay_a_full_door_keeps_out_nobody_the_host_lets_in)
 	}, 3000));
 }
 
+TEST(net_relay_a_guest_on_its_way_in_keeps_to_its_first_hello)
+{
+	// Its ticket too: whether a host knows tickets shows by its answer to one
+	TestRelay r;
+	auto h = HostWithRelay(r, 6, [](HostConfig &c) { c.join_policy = JoinPolicy::Ask; });
+	const Invite invite = r.InviteFor(*h);
+	h->host->SetQueueDoor(true);
+	std::vector<Address> to;
+	UdpSocket s;
+	CHECK(Resolve("127.0.0.1", invite.port, to, nullptr) && s.OpenFor(to[0], nullptr));
+	auto say = [&](const HandshakeNonce &nonce, uint64_t player, const std::string &ticket) {
+		HelloPayload hello;
+		hello.guest_nonce = nonce;
+		hello.name = "P" + std::to_string(player);
+		hello.player_id = player;
+		hello.ticket = ticket;
+		std::vector<uint8_t> body, packet;
+		ByteWriter w(body);
+		WriteHello(w, hello);
+		CHECK(SealHandshakePacket(DeriveHelloKey(invite.secret), PacketType::Hello, body.data(), body.size(), packet));
+		s.SendTo(packet.data(), packet.size(), to[0]);
+	};
+	auto fresh = [] {
+		HandshakeNonce nonce{};
+		RandomBytes(nonce.data(), nonce.size());
+		return nonce;
+	};
+	const HandshakeNonce first = fresh();
+	say(first, 900, "t-over");
+	say(first, 900, "");
+	SleepMs(300);
+	CHECK(h->host->Pending().empty());
+
+	// The door full, a viewer whom the queue called does not stand in line with newcomers
+	std::vector<std::unique_ptr<Knocker>> waiting;
+	for(uint64_t i = 0; i < kMaxKnocksPerNetwork; i++)
+		waiting.push_back(std::make_unique<Knocker>(invite, "K" + std::to_string(i), 100 + i));
+	CHECK(WaitFor([&] { return h->host->Pending().size() == kMaxKnocksPerNetwork; }, 3000));
+	h->host->AddTicket("t-luna", TicketRights{}, 60000);
+	uint8_t buf[2048];
+	Address from;
+	while(s.RecvFrom(buf, sizeof(buf), from, 0) > 0) {}
+	const HandshakeNonce luna = fresh();
+	say(fresh(), 901, "");
+	say(luna, 0x6161, "t-luna");
+	PacketType answer = PacketType::Hello;
+	for(const uint64_t start = NowMs(); answer == PacketType::Hello && NowMs() - start < 2000;)
+	{
+		const int n = s.RecvFrom(buf, sizeof(buf), from, 20);
+		PacketHeader header;
+		std::vector<uint8_t> payload;
+		if(n > 0 && ParseHeader(buf, static_cast<size_t>(n), header)
+			&& OpenPacket(DeriveWelcomeKey(invite.secret), buf, static_cast<size_t>(n), payload)
+			&& payload.size() >= luna.size() && std::equal(luna.begin(), luna.end(), payload.begin()))
+			answer = header.type;
+	}
+	CHECK(answer == PacketType::Welcome);
+}
+
 TEST(net_relay_asks_its_host_about_everybody_once)
 {
 	// It lets in whom it knows. More knock than may wait
