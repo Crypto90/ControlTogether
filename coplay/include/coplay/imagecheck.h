@@ -3,7 +3,8 @@
 // Whether what another player sent as a picture is one, and of a sane size: read from its first
 // bytes, before anything decodes it. Host and Client keep anything else from every app (blob.h,
 // client.cpp, host.cpp); the desktop app asks here too, for the pictures that come another way
-// (gui/include/safeimage.h).
+// (gui/include/safeimage.h). The browser page has the same check in web/js/imagecheck.js: change
+// both, and test/web/image-vectors.cpp's samples.
 
 #ifndef COPLAY_IMAGECHECK_H
 #define COPLAY_IMAGECHECK_H

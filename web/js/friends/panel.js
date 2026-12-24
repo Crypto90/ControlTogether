@@ -22,6 +22,7 @@
 import { friendReactions, friendRunStarts, oneLine, placeFriendReaders } from '../chatmarks.js';
 import { askDelete, chatInputRow, chatMessage, emojiPicker, flashMessage } from '../chatview.js';
 import { button, el } from '../dom.js';
+import { SAFE_PICTURE } from '../imagecheck.js';
 import { icon } from '../menu.js';
 import { ask, group, menuUnder, pill, row, toggle } from '../setparts.js';
 import { FriendsClient, MUTE_FOREVER } from './client.js';
@@ -98,9 +99,6 @@ function field(iconName, placeholder, maxLength) {
   wrap.input = input;
   return wrap;
 }
-
-/** A picture address the page itself made or a friend's checked one (client.js): nothing else goes into CSS. */
-const SAFE_PICTURE = /^(data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}|blob:[A-Za-z0-9:/._-]+)$/;
 
 /** A round picture with the status as a dot on its edge (the app's FriendAvatar). */
 function avatar(size) {

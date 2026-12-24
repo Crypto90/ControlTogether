@@ -36,6 +36,7 @@ import { base64UrlDecode, base64UrlEncode, bytesEqual, concat, hex, truncateUtf8
 import { QUOTE_BYTES, mentions } from '../chatmarks.js';
 import { MAX_REACTION_KINDS, MAX_REACTIONS_PER_PLAYER, validReaction } from '../proto.js';
 import { DEFAULT_FRIENDS_URL, PAGE_URL } from '../servers.js';
+import { pictureUrl as checkedPicture, saneImage } from '../imagecheck.js';
 import { chatHtml, withEmoji } from './chattext.js';
 import { cleanGift, cleanOpened, lineOf, makeGift, makeOpened } from './gift.js';
 import { padField } from './pad.js';
@@ -263,33 +264,6 @@ const EMBED_TEXTS = [['site', 48], ['title', 100], ['description', 160]];
 const MAX_EMBED_IMAGE = 5600;
 const MAX_EMBED_SIDE = 800;
 
-/** The size a JPEG says it has (its frame header), without decoding it; null if it has none. */
-export function jpegSize(b) {
-  if (!(b instanceof Uint8Array) || b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
-  let i = 2;
-  while (i + 8 < b.length) {
-    if (b[i] !== 0xff) return null;
-    const marker = b[i + 1];
-    if (marker === 0xff) {
-      i++;
-      continue;
-    }
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      i += 2;
-      continue;
-    }
-    // A scan or the end before any frame header: no size
-    if (marker === 0xda || marker === 0xd9) return null;
-    const length = (b[i + 2] << 8) | b[i + 3];
-    if (length < 2) return null;
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      return { height: (b[i + 5] << 8) | b[i + 6], width: (b[i + 7] << 8) | b[i + 8] };
-    }
-    i += 2 + length;
-  }
-  return null;
-}
-
 /** The first http(s) link in a text (the app's CoPlayLinkPreview::FirstLink), or ''. */
 function firstLink(text) {
   const m = /https?:\/\/[^\s<>"']+/i.exec(text);
@@ -340,8 +314,7 @@ export function cleanEmbed(e, text) {
     } catch (err) {
       jpeg = null;
     }
-    const size = jpeg && jpeg.length <= MAX_EMBED_IMAGE && jpeg[2] === 0xff ? jpegSize(jpeg) : null;
-    if (size && size.width > 0 && size.height > 0 && size.width <= MAX_EMBED_SIDE && size.height <= MAX_EMBED_SIDE) out.image = image;
+    if (jpeg && jpeg.length <= MAX_EMBED_IMAGE && saneImage(jpeg, MAX_EMBED_SIDE) === 'jpeg') out.image = image;
   }
   if (!out.title && !out.description && !out.image) return {};
   return out;
@@ -514,10 +487,27 @@ function loadTheirChain(c) {
   return { chain: num(c.chain) >>> 0, iter: num(c.iter) >>> 0, ck, signPub, skipped };
 }
 
-/** A friend's picture as a data: address; only base64, which nothing in a page can read as more than a picture. */
+/** A card's picture is at most this long, as base64. */
+const MAX_PICTURE_TEXT = 16000;
+/** The pictures looked at lately (imagecheck.js), by their text: each is shown again with every change of the list. */
+const looked = new Map();
+
+/** Somebody's picture as their card has it (base64), as a data: address; '' unless it is one of a sane size. */
 function pictureUrl(avatar) {
   const text = str(avatar);
-  return text && /^[A-Za-z0-9+/]+={0,2}$/.test(text) ? `data:image/jpeg;base64,${text}` : '';
+  if (!text || text.length > MAX_PICTURE_TEXT) return '';
+  let url = looked.get(text);
+  if (url === undefined) {
+    url = checkedPicture(text);
+    looked.set(text, url);
+    if (looked.size > 200) looked.delete(looked.keys().next().value);
+  }
+  return url;
+}
+
+/** The picture a card has, to be kept with who it is of: '' unless it may be shown (pictureUrl()). */
+function cleanAvatar(v) {
+  return pictureUrl(v) ? v : '';
 }
 
 /** Bring your friends: minutes played together before a new friend vouches; how long one is new. */
@@ -3725,8 +3715,7 @@ export class FriendsClient extends EventTarget {
     if (json === null || this.#friendsObj()[fp] !== f) return;
     const profile = parseObject(json);
     f.name = str(profile.name).slice(0, 32);
-    const avatar = str(profile.avatar);
-    f.avatar = avatar.length <= 16000 ? avatar : '';
+    f.avatar = cleanAvatar(profile.avatar);
     const pad = padField(profile.pad);
     if (pad) f.pad = pad;
     else delete f.pad;
@@ -4018,8 +4007,7 @@ export class FriendsClient extends EventTarget {
     if (json !== null) {
       const profile = parseObject(json);
       out.name = str(profile.name).slice(0, 32);
-      const avatar = str(profile.avatar);
-      out.avatar = avatar.length <= 16000 ? avatar : '';
+      out.avatar = cleanAvatar(profile.avatar);
       const pad = padField(profile.pad);
       if (pad) out.pad = pad;
       const plate = plateField(profile.plate);

@@ -49,6 +49,7 @@ import { DEFAULT_ROOMS_URL, LANGUAGES, consoleName, fetchRooms, filterRooms, lan
 import { DesktopControl, KeyMouse, canvasPictureRect } from './keymouse.js';
 import { STATS_COMPACT, STATS_DETAILED, STATS_OFF, compactLine, nextLevel } from './statsline.js';
 import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
+import { MAX_CAM_SIDE, pictureBlob } from './imagecheck.js';
 import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
@@ -809,9 +810,10 @@ function livePicture(address) {
     try {
       const reply = await fetch(address, { credentials: 'omit' });
       if (!reply.ok) return '';
-      const blob = await reply.blob();
-      if (blob.type !== 'image/jpeg' || blob.size > 64 * 1024) return '';
-      return URL.createObjectURL(blob);
+      const file = await reply.blob();
+      if (file.type !== 'image/jpeg' || file.size > 64 * 1024) return '';
+      const blob = pictureBlob(new Uint8Array(await file.arrayBuffer()));
+      return blob ? URL.createObjectURL(blob) : '';
     } catch {
       return '';
     }
@@ -2544,7 +2546,7 @@ const clips = new Clips({
 function clipFace(slot) {
   const p = lastState && lastState.participants.find((q) => q.slot === slot);
   if (!p) return null;
-  return (session && session.blob(p.avatar)) || (slot === lastState.yourSlot && avatar ? avatar.data : null);
+  return (session && session.pictureBytes(p.avatar)) || (slot === lastState.yourSlot && avatar ? avatar.data : null);
 }
 
 /** A player's controller as everybody sees it, for a clip: its shape, its free colour, its skin's file once it was checked. */
@@ -3533,10 +3535,7 @@ function showMusicNow() {
   const key = musicNow.cover.valid ? P.hashKey(musicNow.cover.hash) : '';
   let coverUrl = '';
   if (key && session) {
-    if (!blobUrls.has(key)) {
-      const data = session.blob(musicNow.cover);
-      if (data) blobUrls.set(key, URL.createObjectURL(new Blob([data], { type: 'image/jpeg' })));
-    }
+    keepPicture(key, session.blob(musicNow.cover));
     coverUrl = blobUrls.get(key) || '';
   }
   // A friend's music, by name (the app's card says the same)
@@ -3645,6 +3644,13 @@ function pressMusic(action, positionMs = 0) {
   session.sendMusicControl(action, musicNow.track, positionMs);
 }
 
+/** Holds a picture under its name for the page to draw; what is none, or of an absurd size, as none ('': imagecheck.js). */
+function keepPicture(key, data) {
+  if (!data || blobUrls.has(key)) return;
+  const blob = pictureBlob(data);
+  blobUrls.set(key, blob ? URL.createObjectURL(blob) : '');
+}
+
 function onBlob(ref, data) {
   const key = P.hashKey(ref.hash);
   // The host's list
@@ -3656,7 +3662,7 @@ function onBlob(ref, data) {
   }
   // The cover of the room's music
   if (musicNow && musicNow.cover.valid && P.hashKey(musicNow.cover.hash) === key) {
-    if (!blobUrls.has(key)) blobUrls.set(key, URL.createObjectURL(new Blob([data], { type: 'image/jpeg' })));
+    keepPicture(key, data);
     showMusicNow();
     return;
   }
@@ -3672,7 +3678,7 @@ function onBlob(ref, data) {
     });
     return;
   }
-  if (!blobUrls.has(key)) blobUrls.set(key, URL.createObjectURL(new Blob([data])));
+  keepPicture(key, data);
   showPlayers();
   // In the chat: a player's picture, or the one of a link's preview
   drawRoomChat();
@@ -3785,10 +3791,12 @@ function showStats() {
 
 // ------------------------------------------------------------------ webcams
 
-/** Puts a webcam picture on screen and gives the one before the last back. */
+/** Puts a webcam picture on screen and gives the one before the last back; one that is none, or of an absurd size, not. */
 function showCamFrame(slot, jpeg) {
+  const blob = pictureBlob(jpeg, MAX_CAM_SIDE);
+  if (!blob) return;
   clips.cam(slot, jpeg);
-  const url = URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' }));
+  const url = URL.createObjectURL(blob);
   let shown = camShown.get(slot);
   if (!shown) {
     shown = [];

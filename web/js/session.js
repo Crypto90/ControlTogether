@@ -9,6 +9,7 @@ import { bytesEqual, concat } from './bytes.js';
 import { ReachError, reach } from './reach.js';
 import * as P from './proto.js';
 import { FrameAssembler } from './video.js';
+import { saneImage } from './imagecheck.js';
 
 const HELLO_INTERVAL_MS = 250;
 /** How long a guest waits for a host that lets each newcomer in by hand. */
@@ -1045,9 +1046,15 @@ export class Session {
     this.blobs.set(key, { ref, data: new Uint8Array(ref.size), got: new Uint8Array(count), gotCount: 0, asked: new Float64Array(count) });
   }
 
-  /** The bytes of a player's picture, or null while it is not here. */
+  /** The bytes of a file by its name (a skin, the music's list), or null while it is not here. */
   blob(ref) {
     return ref && ref.valid ? this.blobsDone.get(P.hashKey(ref.hash)) || null : null;
+  }
+
+  /** The bytes of a picture (a player's, a cover, a link's) that is one of a sane size (imagecheck.js), else null. */
+  pictureBytes(ref) {
+    const data = this.blob(ref);
+    return data && saneImage(data) ? data : null;
   }
 
   onBlobChunk(chunk) {

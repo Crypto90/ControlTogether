@@ -22,8 +22,9 @@ import { fileURLToPath } from 'node:url';
 import { base64UrlDecode, base64UrlEncode, hex } from '../../web/js/bytes.js';
 import { chatHtml, withEmoji } from '../../web/js/friends/chattext.js';
 import { FriendsClient, MUTE_FOREVER, cleanAnswers, cleanEmbed, cleanPlan, cleanReply, cleanRoom, fpsOf, friendsBundle, groupSigned,
-  jpegSize, parseFriendLink } from '../../web/js/friends/client.js';
+  parseFriendLink } from '../../web/js/friends/client.js';
 import * as fc from '../../web/js/friends/crypto.js';
+import { readImageHead } from '../../web/js/imagecheck.js';
 import { p256Public, publicFromPrivate } from '../../web/js/friends/p256.js';
 import { IndexedDbStore, MemoryStore, WriteQueue } from '../../web/js/friends/store.js';
 
@@ -265,7 +266,7 @@ function withJpegSize(base64, width, height) {
 }
 
 test('a link preview as friends see it: the app\'s CleanEmbed', () => {
-  assert.deepEqual(jpegSize(Uint8Array.from(atob(TINY_JPEG), (c) => c.charCodeAt(0))), { width: 32, height: 18 });
+  assert.deepEqual(readImageHead(Uint8Array.from(atob(TINY_JPEG), (c) => c.charCodeAt(0))), { format: 'jpeg', width: 32, height: 18 });
   const text = 'Look https://example.org/track?id=1 !';
   const good = cleanEmbed({ url: 'https://example.org/track?id=1', site: ' Racing   club ', title: 'Friday\'s track',
     description: 'Twelve corners', image: TINY_JPEG, extra: 'dropped' }, text);
@@ -1076,6 +1077,48 @@ test('a friend\'s nameplate, and Bring your friends: the invite on the card, who
     nova.close();
     leo.close();
     mia.close();
+  });
+
+test('a friend\'s picture: shown only when it is one of a sane size, in a look-up, a request and the list',
+  { timeout: 120000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    const samples = JSON.parse(fs.readFileSync(path.join(here, 'image-vectors.json'), 'utf8')).pictures;
+    const picture = (name) => Uint8Array.from(Buffer.from(samples.find((p) => p.name === name).hex, 'hex'));
+    const b = await makeClient(url, 'Bob');
+    await b.enable();
+    for (const [name, mime] of [['a player\'s picture', 'jpeg'], ['a PNG', 'png'], ['a WebP too wide, kind \'L\'', ''], ['an SVG', '']]) {
+      const a = await makeClient(url, 'Alice');
+      await a.setProfile('Alice', picture(name));
+      await a.enable();
+      await settle(a, b);
+      const shown = mime ? `data:image/${mime};base64,${Buffer.from(picture(name)).toString('base64')}` : '';
+      const looked = await b.lookUp(a.link);
+      assert.deepEqual([looked.name, looked.avatar], ['Alice', shown], name);
+      await a.sendRequest(b.link, 'hi');
+      await settle(a, b);
+      await refresh(b);
+      const asks = entry(b.requests, 'fp', a.fingerprint);
+      assert.deepEqual([asks.name, asks.avatar], ['Alice', shown], name);
+      await b.accept(a.fingerprint);
+      await settle(a, b);
+      await refresh(a, b);
+      assert.equal(entry(b.friends, 'fp', a.fingerprint).avatar, shown, name);
+      a.close();
+    }
+    // One kept from before is looked at as well
+    const state = await b.store.load();
+    const [fp] = Object.keys(state.friends);
+    state.friends[fp].avatar = Buffer.from(picture('a PNG too high')).toString('base64');
+    await b.store.save(state);
+    const later = new FriendsClient({ timers: false });
+    await later.setStorage(b.store);
+    assert.equal(entry(later.friends, 'fp', fp).avatar, '');
+    later.close();
+    b.close();
   });
 
 test('friend codes: the next one when another identity has it, none from a server that does not know them, gone when switched off',
