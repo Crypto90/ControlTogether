@@ -1385,9 +1385,10 @@ export class FriendsClient extends EventTarget {
   removeDevice(id) {
     if (!this.#enabled || !id || id === str(isObject(this.#state.device) ? this.#state.device.id : '')) return Promise.resolve();
     return this.#task(async () => {
-      // Kept with this device until the server has the card without it
+      // Kept with this device until the server has the card without it; nothing goes to it from now on
       const dev = this.#state.device;
       dev.off = [...(Array.isArray(dev.off) ? dev.off : []).filter((d) => d !== id), id];
+      this.#renewKeys(this.#state.fp);
       await this.#publishCard();
       this.#changed();
     });
@@ -1411,6 +1412,12 @@ export class FriendsClient extends EventTarget {
     if (JSON.stringify(list) === JSON.stringify(this.#devicesList)) return;
     this.#devicesList = list;
     this.#changed();
+  }
+
+  /** Whether a device is one of the own that was taken off here; the card on the server may still list it. */
+  #takenOff(fp, id) {
+    const dev = this.#state.device;
+    return fp === this.#state.fp && isObject(dev) && Array.isArray(dev.off) && dev.off.includes(hex(id));
   }
 
   /** Of this identity's devices, the one that acts where only one may (the lowest id). */
@@ -2604,7 +2611,53 @@ export class FriendsClient extends EventTarget {
     // `has`: the devices this key went to ("fp:device"), so that one that comes later gets it as well
     g.mine = { chain: c.chain, iter: c.iter, ck: hex(c.ck), sign: c.sign, made: Date.now(), has: [] };
     await this.#save();
-    for (const fp of fpsOf(g.members)) this.#spawn(this.#handOutKey(gid, fp));
+    for (const fp of fpsOf(g.members)) {
+      // To the devices on the members' cards as they are now
+      this.#cardFetched.delete(fp);
+      this.#spawn(this.#handOutKey(gid, fp));
+    }
+  }
+
+  /**
+   * This device's sender key to every device on the members' cards that does not have it, a new one
+   * where one is due. Resolves to whether every device (by the cards known here) has it already.
+   */
+  async #keyToAll(gid) {
+    const without = await this.#membersWithoutKey(gid);
+    if (!without) {
+      await this.#newSenderKeyNow(gid);
+      return false;
+    }
+    for (const fp of without) this.#spawn(this.#handOutKey(gid, fp));
+    // Cards fetched a while ago are looked at again beside it, for the next message: a device may
+    // have left one, and nobody said so
+    for (const fp of fpsOf((this.#group(gid) || {}).members)) this.#spawn(this.#withCard(fp));
+    return !without.length;
+  }
+
+  /** In every group with `fp`: the next message comes with a new sender key of this device. */
+  #renewKeys(fp) {
+    for (const g of Object.values(isObject(this.#state.groups) ? this.#state.groups : {})) {
+      if (isObject(g) && isObject(g.mine) && fpsOf(g.members).includes(fp)) g.mine.over = true;
+    }
+  }
+
+  /**
+   * A device was taken off the card of `fp`; `seq`: the number of the card without it, the same
+   * whoever says so. That device may have this one's sender keys from another of its player's
+   * devices, so they are over, whatever is noted here (`has`).
+   */
+  #deviceGone(fp, seq) {
+    if (num(seq) <= this.#goneLately(fp)) return;
+    const lately = Object.entries(isObject(this.#state.gone) ? this.#state.gone : {}).filter(([who]) => this.#goneLately(who));
+    this.#state.gone = { ...Object.fromEntries(lately), [fp]: { seq: num(seq), at: Date.now() } };
+    this.#renewKeys(fp);
+  }
+
+  /** The number of the card of `fp` without the last device taken off it, for as long as a sender key is used; else 0. */
+  #goneLately(fp) {
+    const one = isObject(this.#state.gone) ? this.#state.gone[fp] : null;
+    return isObject(one) && Date.now() - num(one.at) < SENDER_KEY_RENEW_MS ? num(one.seq) : 0;
   }
 
   /**
@@ -2622,6 +2675,9 @@ export class FriendsClient extends EventTarget {
     if (!mine || !mine.sign) return Promise.resolve(false);
     const { sign, has } = mine;
     const p = { t: 'senderkey', group: gid, chain: mine.chain, iter: mine.iter, ck: mine.ck, pub: b64(sign.pub) };
+    // With it, whether a device was taken off the own card lately: who reads this one's key makes a new one, too
+    const gone = this.#goneLately(this.#state.fp);
+    if (gone) p.gone = gone;
     return this.#sendInGroup(gid, fp, p, {
       wants: (device) => (now() || {}).sign === sign && !has.includes(device),
       got: (device) => has.push(device),
@@ -2637,21 +2693,23 @@ export class FriendsClient extends EventTarget {
   /**
    * Who has to get this device's sender key before the next message, by the cards known here: the
    * members with a device that does not have it. Null when a new key is due: there is none yet, it
-   * is a week old, or a device has it that is on no member's card any more.
+   * is a week old, a device was taken off a member's card (`over`), or one has it that is on no
+   * member's card any more.
    */
   async #membersWithoutKey(gid) {
     const g = this.#group(gid);
     const mine = g && isObject(g.mine) ? g.mine : null;
-    if (!mine || !Array.isArray(mine.has) || Date.now() - num(mine.made) > SENDER_KEY_RENEW_MS) return null;
+    if (!mine || !Array.isArray(mine.has) || mine.over === true || Date.now() - num(mine.made) > SENDER_KEY_RENEW_MS) return null;
     const self = sessionKey(this.#state.fp, this.#ownDevice() || new Uint8Array(0));
     const out = [];
     const listed = new Set();
     for (const fp of fpsOf(g.members)) {
       const card = await this.#cardOf(fp);
       // Without a card here nothing speaks against the devices that have the key
-      const devices = card ? card.devices.map((d) => sessionKey(fp, d.id)) : mine.has.filter((k) => k.startsWith(`${fp}:`));
+      const devices = card ? card.devices.filter((d) => !this.#takenOff(fp, d.id)).map((d) => sessionKey(fp, d.id))
+        : mine.has.filter((k) => k.startsWith(`${fp}:`));
       for (const device of devices) listed.add(device);
-      if (devices.some((device) => device !== self && !mine.has.includes(device))) out.push(fp);
+      if ((!card && !devices.length) || devices.some((device) => device !== self && !mine.has.includes(device))) out.push(fp);
     }
     return mine.has.every((device) => listed.has(device)) ? out : null;
   }
@@ -2710,7 +2768,7 @@ export class FriendsClient extends EventTarget {
     this.#cardFetched.delete(from);
     const card = await this.#withCard(from);
     const g = this.#group(gid);
-    if (!card || !card.devices.some((d) => hex(d.id) === fromDevice) || !g || g.left === true) return;
+    if (!card || !card.devices.some((d) => hex(d.id) === fromDevice && !this.#takenOff(from, d.id)) || !g || g.left === true) return;
     const wanted = (device) => !Array.isArray(of) || of.includes(device);
     if (wanted(sessionKey(this.#state.fp, this.#ownDevice() || new Uint8Array(0))) && isObject(g.mine) && Array.isArray(g.mine.has)) {
       // It says that it does not have it, whatever is noted here
@@ -2782,9 +2840,7 @@ export class FriendsClient extends EventTarget {
       let g = this.#group(gid);
       if (!g || g.left === true) return null;
       // Every device on the members' cards gets the key before this message, and no other one has it
-      const without = await this.#membersWithoutKey(gid);
-      if (without) for (const fp of without) this.#spawn(this.#handOutKey(gid, fp));
-      else await this.#newSenderKeyNow(gid);
+      await this.#keyToAll(gid);
       g = this.#group(gid);
       if (!g || !isObject(g.mine)) return null;
       const mine = g.mine;
@@ -2808,7 +2864,8 @@ export class FriendsClient extends EventTarget {
     const groups = isObject(this.#state.groups) ? this.#state.groups : {};
     await Promise.all(Object.entries(groups).map(async ([gid, g]) => {
       if (!isObject(g) || g.left === true || !str(g.token)) return;
-      const { ok, answer } = await this.#call('group_get', { box: str(g.box), token: str(g.token), after: String(Math.trunc(num(g.after))) });
+      const after = Math.trunc(num(g.after));
+      const { ok, answer } = await this.#call('group_get', { box: str(g.box), token: str(g.token), after: String(after) });
       if (!ok) {
         // Not even an old token opens it: taken out (or gone a month)
         if (answer.error === 'bad_token' || answer.error === 'unknown') {
@@ -2821,7 +2878,12 @@ export class FriendsClient extends EventTarget {
         }
         return;
       }
-      await this.#takeGroupNotes(gid, answer.notes);
+      // Notes left the box before this device saw them (their ids count up by one): one of them may
+      // have said that a device was taken off
+      const notes = Array.isArray(answer.notes) ? answer.notes : [];
+      const now = this.#group(gid);
+      if (after && num((notes.at(-1) || {}).id) - after > notes.length && now && isObject(now.mine)) now.mine.over = true;
+      await this.#takeGroupNotes(gid, notes);
       await this.#askForKeys(gid);
       // More waiting than one answer holds: again once these are read
       if (answer.more === true) this.#pollAgain = true;
@@ -2857,17 +2919,18 @@ export class FriendsClient extends EventTarget {
       }
       return this.#handleGroupMessage(gid, bytes);
     };
-    const keys = this.#keysCame;
+    let keys = this.#keysCame;
     let wait = [];
     for (const n of notes) {
       after = Math.max(after, num(n.id));
       if (!(await take(n))) wait.push('since' in n ? { ...n } : { ...n, since: Date.now() });
-    }
-    // A message can reach the box before its writer's sender key for this device (that one takes
-    // a card and a bundle first): the key came later in this same lot, so its messages once more
-    if (wait.length && this.#keysCame !== keys) {
+      // A message can reach the box before its writer's sender key for this device (that one takes
+      // a card and a bundle first): the key came later in this same lot, so its messages once more,
+      // before a newer key takes its place
+      if (this.#keysCame === keys) continue;
+      keys = this.#keysCame;
       const again = [];
-      for (const n of wait) if (!(await take(n))) again.push(n);
+      for (const w of wait) if (!(await take(w))) again.push(w);
       wait = again;
     }
     const g = this.#group(gid);
@@ -3016,7 +3079,7 @@ export class FriendsClient extends EventTarget {
     if (!identity || restored.fp !== b64(identity.fp)) return false;
     restored.identity = identity;
     // This browser becomes a new device of the identity, on the server it is set to
-    restored.device = { id: hex(fc.randomBytes(8)) };
+    restored.device = { id: hex(fc.randomBytes(8)), fresh: true };
     delete restored.sessions;
     delete restored.bundle_opks;
     delete restored.code;
@@ -3594,6 +3657,8 @@ export class FriendsClient extends EventTarget {
     if (!this.#enabled) return;
     // The card, when the server did not take it (or did not answer) the last time
     if (this.#cardDue && !this.#publishing) this.#publishCard();
+    // The groups, when not everybody has heard of a change of the card yet
+    this.#spawn(this.#tellGroups());
     // The friend code's alias, when it is due
     this.#spawn(this.#putCode());
     const device = b64(this.#ownDevice() || new Uint8Array(0));
@@ -3741,8 +3806,9 @@ export class FriendsClient extends EventTarget {
     }
     const mineId = this.#ownDevice();
     if (!mineId || !dev.spk) return;
-    // A device the card did not list yet: the friends hear of it, so they write to it too
-    const newDevice = !devices.some((d) => bytesEqual(d.id, mineId));
+    // A device the card did not list yet: the friends hear of it, so they write to it too. A new one
+    // (`fresh`) until the server said that it has the card with it
+    const newDevice = dev.fresh === true || !devices.some((d) => bytesEqual(d.id, mineId));
     const off = Array.isArray(dev.off) ? dev.off : [];
     const spkId = num(dev.spk_id);
     const mine = { id: mineId, kind: DEVICE_KIND_WEB, spkId, spk: dev.spk.pub, spkSig: await fc.signPrekey(id, mineId, spkId, dev.spk.pub) };
@@ -3770,19 +3836,31 @@ export class FriendsClient extends EventTarget {
     if (put.ok) this.#spawn(this.#refreshDevices());
     if (put.ok || CARD_REFUSED.includes(put.answer.error)) this.#cardDue = false;
     if (!put.ok || leaving || this.#identity() !== id) return;
-    if (off.length) {
-      dev.off = dev.off.filter((d) => !off.includes(d));
-      await this.#save();
-    }
     this.#cardFetched.delete(this.#state.fp);
-    const removed = current !== null && current.devices.some((d) => off.includes(hex(d.id)));
+    delete dev.fresh;
+    // Noted until a card without them was taken for sure, so whoever has to know is told now, also
+    // when the answer to an earlier try was lost
+    const removed = off.length > 0;
+    if (removed) {
+      dev.off = dev.off.filter((d) => !off.includes(d));
+      this.#deviceGone(this.#state.fp, card.seq);
+    }
+    if (newDevice || removed) {
+      this.#renewKeys(this.#state.fp);
+      dev.tell = Date.now();
+    }
+    await this.#save();
     if (newDevice) {
       for (const [fp, f] of Object.entries(this.#friendsObj())) {
         if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, { t: 'card' }, false));
       }
     }
     if (newDevice || removed) this.#spawn(this.#sendPayload(this.#state.fp, { t: 'card' }, false));
-    this.#tellGroups(newDevice, removed);
+    // The sender keys of the others, from the own other devices: none came with a backup
+    for (const [gid, g] of Object.entries(newDevice && isObject(this.#state.groups) ? this.#state.groups : {})) {
+      if (isObject(g) && g.left !== true && !isObject(g.chains)) this.#spawn(this.#sendPayload(this.#state.fp, { t: 'askkeys', group: gid }, false));
+    }
+    this.#spawn(this.#tellGroups());
     // The request box of the current link, and the own devices' token
     const box = b64(await fc.requestBox(unhex(this.#state.lk, 16) || new Uint8Array(16)));
     this.#spawn(this.#call('requests_set', { box }, true));
@@ -3794,26 +3872,22 @@ export class FriendsClient extends EventTarget {
   }
 
   /**
-   * The own card lists a device more or less. In every group: this device, new on it, gives the
-   * others its sender key, by which they see it, and asks the own other devices for the sender keys
-   * they have (none came with a backup). One taken off is told to the other members, whose next
-   * messages it is not to read: they make new sender keys.
+   * The own card lists a device more or less (`tell`: since when): in every group the others get a
+   * new sender key of this device. By it they see one that is new on the card, and hear of one that
+   * was taken off (#handOutKey). At every poll again, until each device of the members has it.
    */
-  #tellGroups(newDevice, removed) {
-    const told = new Set([this.#state.fp]);
+  async #tellGroups() {
+    const dev = this.#state.device;
+    const since = isObject(dev) ? num(dev.tell) : 0;
+    if (!since || !this.#enabled) return;
+    let told = true;
     for (const [gid, g] of Object.entries(isObject(this.#state.groups) ? this.#state.groups : {})) {
-      if (!isObject(g) || g.left === true) continue;
-      if (newDevice) {
-        this.#spawn(this.#newSenderKey(gid));
-        if (!isObject(g.chains)) this.#spawn(this.#sendPayload(this.#state.fp, { t: 'askkeys', group: gid }, false));
-      }
-      if (!removed) continue;
-      for (const fp of fpsOf(g.members)) {
-        if (told.has(fp)) continue;
-        told.add(fp);
-        this.#spawn(this.#sendInGroup(gid, fp, { t: 'card' }));
-      }
+      if (isObject(g) && g.left !== true && !(await this.#inLine(`gs:${gid}`, () => this.#keyToAll(gid)))) told = false;
     }
+    // A sender key from before is over after a week in any case
+    if ((!told && Date.now() - since < SENDER_KEY_RENEW_MS) || dev.tell !== since) return;
+    delete dev.tell;
+    await this.#save();
   }
 
   async #topUpPrekeys() {
@@ -3956,7 +4030,7 @@ export class FriendsClient extends EventTarget {
     const cached = isObject(this.#state.cards) ? this.#state.cards[fp] : null;
     if (cached && Date.now() - (this.#cardFetched.get(fp) || 0) < CARD_CACHE_MS) {
       const card = await this.#decode(cached);
-      if (card) return card;
+      if (card && card.seq >= this.#goneLately(fp)) return card;
     }
     const { ok, answer } = await this.#call('card_get', { fp });
     const card = ok ? await this.#keepCard(fp, answer.card) : null;
@@ -4037,15 +4111,18 @@ export class FriendsClient extends EventTarget {
   }
 
   /**
-   * A sealed payload for every device of one identity (but this one), the way the route says; with
-   * `only`, for the devices it wants ("fp:device"), told of each one that got it.
+   * A sealed payload for every device of one identity (but this one, and the own ones taken off),
+   * the way the route says; with `only`, for the devices it wants ("fp:device"), told of each one
+   * that got it, and none by a card from before a device was taken off it.
    */
   async #sendSealedNow(fp, plain, route, target, token, only = null) {
     const own = fp === this.#state.fp;
+    const off = own && isObject(this.#state.device) && Array.isArray(this.#state.device.off) ? this.#state.device.off : [];
     const card = await this.#withCard(fp);
     if (!card) return false;
     const ownDevice = this.#ownDevice();
-    const others = (c) => c.devices.filter((d) => !(own && ownDevice && bytesEqual(d.id, ownDevice)) && (!only || only.wants(sessionKey(fp, d.id))));
+    const others = (c) => c.devices.filter((d) => !(own && ownDevice && bytesEqual(d.id, ownDevice)) && !off.includes(hex(d.id))
+      && (!only || (c.seq >= this.#goneLately(fp) && only.wants(sessionKey(fp, d.id)))));
     // Devices without a conversation yet get a one-time prekey each; the others need none
     const missing = others(card).filter((d) => !this.#sessionsOf(sessionKey(fp, d.id)).length).map((d) => b64(d.id));
     let use = card;
@@ -4274,7 +4351,7 @@ export class FriendsClient extends EventTarget {
     // Somebody who is no friend: from the request box only what a request needs, from a group's
     // box only what the group needs
     if (!ownDevice && fState !== 'friend') {
-      const allowed = group ? ['group', 'senderkey', 'askkeys', 'leave', 'card'] : ['request', 'accept', 'decline', 'card'];
+      const allowed = group ? ['group', 'senderkey', 'askkeys', 'leave'] : ['request', 'accept', 'decline', 'card'];
       if (!allowed.includes(t)) return;
     }
     // What concerns a group: from any member (friends or not), through any way it came
@@ -4300,8 +4377,12 @@ export class FriendsClient extends EventTarget {
       }
       if (!fromDevice) return;
       // Answered beside the notes that come: it looks at the card first
-      if (t === 'askkeys') this.#spawn(this.#answerKeys(gid, from, fromDevice, p.of));
-      else if (await this.#takeKey(gid, `${from}:${fromDevice}`, p)) await this.#openWaiting(gid);
+      if (t === 'askkeys') {
+        this.#spawn(this.#answerKeys(gid, from, fromDevice, p.of));
+        return;
+      }
+      this.#deviceGone(from, p.gone);
+      if (await this.#takeKey(gid, `${from}:${fromDevice}`, p)) await this.#openWaiting(gid);
       return;
     }
     // Their card changed (a new device, their controller): fetched again now, for the name,

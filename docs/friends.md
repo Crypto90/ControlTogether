@@ -83,7 +83,8 @@ in the tray, and moderation: blocking people, and removing and banning them from
   device reads on where the old one is, whoever writes.
 - **Removing a device** (lost, sold) from any other device of the player: it leaves the card, and
   friends stop sealing anything for it. In the groups the other members' apps hear of it at their next
-  look at the server, and their next messages come with new keys that it does not get.
+  look at the server, however long they were closed, and their next messages come with new keys that it
+  does not get.
   **New identity** is for when the identity's own keys may have been stolen: friends then see "Mara's
   keys changed" and have to confirm, as in Signal.
 - **Lost all devices, lost friends.** Without accounts there is nothing to recover from. So the app

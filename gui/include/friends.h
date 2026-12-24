@@ -370,7 +370,10 @@ class FriendsClient : public QObject
 			std::function<bool(const QString &device)> wants;
 			std::function<void(const QString &device)> got;
 		};
-		/** A sealed payload for every device of one identity (but this one), the way the route says; with `only`, for some of them. */
+		/**
+		 * A sealed payload for every device of one identity (but this one, and the own ones taken off), the way the
+		 * route says; with `only`, for some of them, and none by a card from before a device was taken off it.
+		 */
 		void SendSealed(const QString &fp, const QByteArray &plain, Route route, const QString &target, const QString &token,
 			std::function<void(bool)> done, const Only &only = Only());
 		/** The newest card of an identity known here; the own one: the one this device put, or one fetched since. */
@@ -406,10 +409,23 @@ class FriendsClient : public QObject
 		void HandOutKeys(const QString &fp);
 		/**
 		 * Who has to get this device's sender key before the next message, by the cards known here: the members with
-		 * a device that does not have it. False when a new key is due: there is none yet, it is a week old, or a
-		 * device has it that is on no member's card any more.
+		 * a device that does not have it. False when a new key is due: there is none yet, it is a week old, a device
+		 * was taken off a member's card (`over`), or one has it that is on no member's card any more.
 		 */
 		bool MembersWithoutKey(const QString &gid, QStringList &out) const;
+		/**
+		 * This device's sender key to every device on the members' cards that does not have it, a new one where one is
+		 * due. True if every device (by the cards known here) has it already.
+		 */
+		bool KeyToAll(const QString &gid);
+		/** In every group with `fp`: the next message comes with a new sender key of this device. */
+		void RenewKeys(const QString &fp);
+		/**
+		 * A device was taken off the card of `fp`; `seq`: the number of the card without it, the same whoever says
+		 * so. That device may have this one's sender keys from another of its player's devices, so they are over,
+		 * whatever is noted here (`has`).
+		 */
+		void DeviceGone(const QString &fp, double seq);
 		/**
 		 * Asks for the sender keys that messages here have waited for a while (their writer's app did not send one, or
 		 * it was lost): the writer's device, and the own other devices, which may have it.
@@ -429,12 +445,11 @@ class FriendsClient : public QObject
 		/** After sender keys came: the messages that waited for them. */
 		void OpenWaiting(const QString &gid);
 		/**
-		 * The own card lists a device more or less. In every group: this device, new on it, gives the others its
-		 * sender key, by which they see it, and asks the own other devices for the sender keys they have (none came
-		 * with a backup). One taken off is told to the other members, whose next messages it is not to read: they
-		 * make new sender keys.
+		 * The own card lists a device more or less (`tell`: since when): in every group the others get a new sender
+		 * key of this device. By it they see one that is new on the card, and hear of one that was taken off
+		 * (HandOutKey). At every poll again, until each device of the members has it.
 		 */
-		void TellGroups(bool new_device, bool removed);
+		void TellGroups();
 		/** The group's newest version, signed by this player, to every member (and to whoever was removed). */
 		void PublishGroup(const QString &gid, const QStringList &also_to = QStringList());
 		bool ApplyGroup(const QString &from, const QJsonObject &payload);

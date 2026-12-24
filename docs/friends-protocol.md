@@ -213,7 +213,7 @@ find duplicates) and `at` (the writer's clock, milliseconds since 1970):
 | `join` | a join card | `chat`, `invite`, `title`, `game`, `console` |
 | `plan` / `vote` | agreeing on a time | `chat`, `plan` (id), `times` (a list), `pick` (an index) / `answers` |
 | `seen` | read up to here (a read receipt; the apps show each reader's picture under the newest message they have read or written, as Instagram does) | `upto` (the newest message's id), `upto_at` (its `at`); in a group sent as a group message. A player with read receipts off sends none (only to the own other devices, inside `sync`) and shows none |
-| `senderkey` | a group sender key | `group`, `chain` (u32), `iter` (u32), `ck` (hex), `pub` (the public signing key) |
+| `senderkey` | a group sender key | `group`, `chain` (u32), `iter` (u32), `ck` (hex), `pub` (the public signing key), and since 1.4.7 `gone` when a device was taken off the sender's card in the last week ("Devices taken off" below) |
 | `askkeys` | asks for sender keys of a group (since 1.4.7, "Devices that come later" below) | `group`, `of` (whose: a list of `"<FP>:<device id in hex>"`; to an own other device without it: all it has) |
 | `senderkeys` | sender keys of others, from one own device to another (since 1.4.7, the same place) | `group`, `chains`: `"<FP>:<device id in hex>"` → `chain`, `iter`, `ck`, `pub` |
 | `group` | a group's version | as in "Groups" below: `group`, `version`, `name`, `add`, `members`, `admins`, `banned`, `by`, `sig`, `names`, and `token` (members), `owner` (admins) |
@@ -221,7 +221,7 @@ find duplicates) and `at` (the writer's clock, milliseconds since 1970):
 | `unfriend` | ends a friendship | nothing |
 | `lk` | the sender's new link key (after **New friend link**), so friends can still open the profile | `lk` |
 | `own` | to the writer's own other devices: a friend's record changed, or the own friends key or link key | `friend` (the record: `fp`, `state`, `lk`, `token`, `my_token`, `fk`, `checked`, …; `removed: true` if it went), `fk`, `lk` |
-| `card` | the sender's card changed (a device came, or was taken off): fetch it again before the next message | nothing; also through a group's box, from a member who is no friend |
+| `card` | the sender's card changed (a device came; to the own other devices also when one was taken off): fetch it again before the next message | nothing |
 | `leave` | to every member of a group: the sender leaves; an admin takes them out | `group` |
 | `delete` | deletes one of the writer's own messages for everybody (1:1 as a payload, in a group as a group message, to the own devices inside `sync`) | `msg` (the message's `id`). A client deletes it only if that message is the sender's own; it keeps a stand-in ("Message deleted") in its place, without text, preview, card, plan, votes, reactions or quote |
 | `react` | a reaction to a message, given or taken back (1:1 as a payload, in a group as a group message, to the own devices inside `sync`) | `msg` (the message's `id`), `emoji` (one emoji, at most 16 bytes of UTF-8, the same rule as a session's chat: `coplay::ValidReaction`), `on`. At most 3 different ones per player and 12 per message |
@@ -259,7 +259,8 @@ no previews (a page cannot look at other sites) but shows the ones apps make. Th
 The plan and vote fields in detail: a `plan` carries `plan` = `{"title": "...", "times": [ms, ...]}` (1 to 8
 times) and `text` (for whoever shows only text); a `vote` carries `plan` (the plan's `id`) and `answers`, one
 number per time (0 no, 1 maybe, 2 yes); a newer vote of the same player replaces the one before. A
-`senderkey` carries `group`, `chain`, `iter`, `ck` (hex), `pub` (the public signing key, base64url). A
+`senderkey` carries `group`, `chain`, `iter`, `ck` (hex), `pub` (the public signing key, base64url) and
+`gone` (a card's `seq`). A
 `join` carries `join` = the session card: `invite`, `web`, `title`, `host`, `game`, `cover`, `console`,
 `policy`, `control`, `players`, `max`, `talk`; a client keeps only these, and a `cover` only on
 `https://image.api.playstation.com/` (any other address would tell its owner who looked).
@@ -354,9 +355,9 @@ and told by the friends panel of the same app).
 - **Sender key** of a device: chain key `CK = Rand(32)`, `chain: u32` (counting), a signing key pair
   `SSK` (ECDSA); sent to every member's device (and the own other ones) in a `senderkey` payload
   through the box. Message keys: `mk = HMAC(CK, 0x01)`, next `CK = HMAC(CK, 0x02)`, as the ratchet's
-  chains. A device makes a new one whenever who is in the group changes, when a device that has the
-  one before is no longer on its member's card, and after a week. It notes which devices have the
-  newest one.
+  chains. A device makes a new one whenever who is in the group changes, when a device was taken off a
+  member's card ("Devices taken off" below), and after a week. It goes to the devices on the members'
+  cards, fetched for it, and the device notes which ones have the newest one.
 - **Group message**:
   ```
   u8      version = 1
@@ -374,10 +375,13 @@ and told by the friends panel of the same app).
     sends it the key as it is then: the newest `chain`, with `iter` and `ck` of its next message, so
     that nothing written before opens with it. It looks at a member's card when a `card` payload says
     so, when a device writes that is not on the card it knows, and, by the cards it knows, before each
-    group message. Only devices on the card get a key, only while their player is a member.
+    group message; a card it fetched more than ten minutes ago is then fetched again beside it. Only
+    devices on the card get a key, only while their player is a member.
   - A device new on its own card sends its sender key to every group (which is how members who are no
-    friends hear of it), and asks its own other devices with `askkeys` for the sender keys they have
-    if it came from a backup. One linked got them with the bundle ("Linking a device").
+    friends hear of it), at each poll again to the devices that do not have it yet, and asks its own
+    other devices with `askkeys` for the sender keys they have if it came from a backup. One linked got
+    them with the bundle ("Linking a device"). It is new until the server answered that it has the card
+    with it.
   - A message that has waited a minute for its key: the device asks for it with `askkeys`, once a day
     at most: the writer's device, and its own other devices. The writer's answers with its
     `senderkey`; an own other device also hands on others' keys as they are there (`senderkeys`,
@@ -387,8 +391,20 @@ and told by the friends panel of the same app).
     written before, too.
   - An app before 1.4.7 does none of this and ignores both payloads: its sender key reaches a later
     device with the next new one, a week later at the latest.
-  - A device taken off a card is told to the members with `card` through the group's box. Each one's
-    next message comes with a new sender key, which that device does not get.
+- **Devices taken off** a card: the sender keys such a device may have, from the members' devices or
+  from another one of its player, are not used any more:
+  - The device that took it off seals nothing for it from then on and makes a new sender key with its
+    next message, also while the server has not taken the card yet.
+  - Once the server answered that it has the card without it, that device makes a new sender key for
+    every group at once. Its `senderkey` payloads, and those of the own other devices that heard of it,
+    carry `gone` for a week: the `seq` of that card. They go out again at each poll to the devices that
+    do not have the key yet.
+  - A device that gets a `gone` larger than the last one from that player (its own identity's other
+    devices count, too) makes a new sender key with its next message in every group with them, and gives
+    none out by a card with a smaller `seq`.
+  - So does one that finds a gap in the ids of a group's box: notes left the box before it saw them.
+  - A device that was on the card known here, has the key, and is not on the card fetched since: a new
+    sender key with the next message, whether or not anybody said `gone`.
 - **A version of the group** (`group` payload): `group`, `version` (counting up), `name`, `add`
   (`admins` or `all`: who may add people), `members`, `admins`, `banned` (fingerprints), `by` (who
   signed), `sig`, `names` (what the members are called, for those who are no friends of each other;
@@ -621,7 +637,8 @@ Details:
   So a client puts a card only after `card_get` gave it the one that is there, whose other devices
   stay on it, or answered `unknown` (there is none yet). With any other answer, or none, it puts
   nothing and tries again at its next poll, as it does when `card_put` was not answered. A device the
-  player took off stays noted on the device that took it off until the server has the card without it.
+  player took off stays noted on the device that took it off until the server answered that it has a
+  card without it.
 - `prekeys_put`: `opk_id` 0 is refused (it means "none" in a first message); when more than 100
   would be kept, the oldest go.
 - `requests_set` with an empty `box` leaves the identity without one. A box another identity has is

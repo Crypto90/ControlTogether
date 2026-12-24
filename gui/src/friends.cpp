@@ -61,6 +61,10 @@ const qint64 kSpkRenewMs = 7 * kDayMs;
 /** The friend code's alias is put again this often (the server keeps it 30 days), and tried again this long after a failure. */
 const qint64 kCodeRefreshMs = 3 * kDayMs;
 const qint64 kCodeRetryMs = 10 * 60 * 1000;
+/** A card fetched this lately is taken as it is. */
+const qint64 kCardCacheMs = 10 * 60 * 1000;
+/** A group's sender key is made anew at least this often (and whenever who is in the group changes). */
+const qint64 kSenderKeyRenewMs = 7 * kDayMs;
 const int kMessagesKept = 500;
 
 qint64 NowMs()
@@ -208,6 +212,19 @@ QString OwnFp(const QJsonObject &state)
 QString OwnKey(const QJsonObject &state)
 {
 	return OwnFp(state) + QLatin1Char(':') + state.value(QStringLiteral("device")).toObject().value(QStringLiteral("id")).toString();
+}
+
+/** The own devices taken off here (hex); the card on the server may still list them. */
+QJsonArray OwnOff(const QJsonObject &state)
+{
+	return state.value(QStringLiteral("device")).toObject().value(QStringLiteral("off")).toArray();
+}
+
+/** The number of the card of `fp` without the last device taken off it (DeviceGone), for as long as a sender key is used; else 0. */
+double GoneLately(const QJsonObject &state, const QString &fp)
+{
+	const QJsonObject one = state.value(QStringLiteral("gone")).toObject().value(fp).toObject();
+	return NowMs() - static_cast<qint64>(one.value(QStringLiteral("at")).toDouble()) < kSenderKeyRenewMs ? one.value(QStringLiteral("seq")).toDouble() : 0;
 }
 
 /** Keeps a card fetched for fp if it is valid; an older one than the card kept does not win. */
@@ -1164,13 +1181,14 @@ void FriendsClient::removeDevice(const QString &id)
 {
 	if(!enabled || id == state.value(QStringLiteral("device")).toObject().value(QStringLiteral("id")).toString())
 		return;
-	// Kept with this device until the server has the card without it
+	// Kept with this device until the server has the card without it; nothing goes to it from now on
 	QJsonObject dev = state.value(QStringLiteral("device")).toObject();
 	QJsonArray off = dev.value(QStringLiteral("off")).toArray();
 	if(!off.contains(id))
 		off.append(id);
 	dev[QStringLiteral("off")] = off;
 	state[QStringLiteral("device")] = dev;
+	RenewKeys(OwnFp(state));
 	PublishCard([this]() { emit changed(); });
 }
 
@@ -1293,14 +1311,14 @@ void FriendsClient::PublishCard(std::function<void()> after, bool leaving)
 		fc::KeyPair spk;
 		if(!Unhex(dev.value(QStringLiteral("id")).toString(), mine.id) || !PairFrom(dev.value(QStringLiteral("spk")).toString(), spk))
 			return;
-		// A device the card did not list yet: the friends hear of it, so they write to it too
-		const bool new_device = std::none_of(card.devices.begin(), card.devices.end(), [&](const fc::CardDevice &d) { return d.id == mine.id; });
+		// A device the card did not list yet: the friends hear of it, so they write to it too. A new one
+		// (`fresh`) until the server said that it has the card with it
+		const bool new_device = dev.value(QStringLiteral("fresh")).toBool() || std::none_of(card.devices.begin(), card.devices.end(), [&](const fc::CardDevice &d) { return d.id == mine.id; });
 		mine.kind = 1;
 		mine.spk_id = static_cast<uint32_t>(dev.value(QStringLiteral("spk_id")).toInt());
 		mine.spk = spk.pub;
 		fc::SignPrekey(id, mine.id, mine.spk_id, mine.spk, mine.spk_sig);
 		const QJsonArray off = dev.value(QStringLiteral("off")).toArray();
-		const bool removed = std::any_of(current.devices.begin(), current.devices.end(), [&](const fc::CardDevice &d) { return off.contains(Hex(d.id)); });
 		card.devices.erase(std::remove_if(card.devices.begin(), card.devices.end(),
 			[&](const fc::CardDevice &d) { return d.id == mine.id || off.contains(Hex(d.id)); }), card.devices.end());
 		// Friends switched off here: this device leaves the card
@@ -1343,28 +1361,39 @@ void FriendsClient::PublishCard(std::function<void()> after, bool leaving)
 		state[QStringLiteral("seq")] = static_cast<int>(card.seq);
 		state[QStringLiteral("card")] = B64(out);
 		Save();
-		const int asked = card_asked;
-		Call(QStringLiteral("card_put"), { { QStringLiteral("card"), B64(out) } }, true, [this, new_device, removed, leaving, off, asked, after, under_way](bool put_ok, const QJsonObject &put_answer) {
+		const int asked = card_asked, gen = generation;
+		Call(QStringLiteral("card_put"), { { QStringLiteral("card"), B64(out) } }, true, [this, new_device, leaving, off, seq = card.seq, asked, gen, after, under_way](bool put_ok, const QJsonObject &put_answer) {
 			if(put_ok || CardRefused(put_answer.value(QStringLiteral("error")).toString()))
 				card_done = std::max(card_done, asked);
 			if(after)
 				after();
-			if(!put_ok || leaving)
+			if(!put_ok || leaving || gen != generation)
 				return;
-			if(!off.isEmpty())
-			{
-				QJsonObject dev = state.value(QStringLiteral("device")).toObject();
-				QJsonArray left;
-				for(const QJsonValue &d : dev.value(QStringLiteral("off")).toArray())
-				{
-					if(!off.contains(d))
-						left.append(d);
-				}
-				dev[QStringLiteral("off")] = left;
-				state[QStringLiteral("device")] = dev;
-				Save();
-			}
 			card_fetched.remove(OwnFp(state));
+			// Noted until a card without them was taken for sure, so whoever has to know is told now, also
+			// when the answer to an earlier try was lost
+			QJsonObject dev = state.value(QStringLiteral("device")).toObject();
+			dev.remove(QStringLiteral("fresh"));
+			const QJsonArray noted = OwnOff(state);
+			QJsonArray left;
+			for(const QJsonValue &d : noted)
+			{
+				if(!off.contains(d))
+					left.append(d);
+			}
+			const bool removed = left.size() < noted.size();
+			if(removed)
+			{
+				dev[QStringLiteral("off")] = left;
+				DeviceGone(OwnFp(state), seq);
+			}
+			if(new_device || removed)
+			{
+				RenewKeys(OwnFp(state));
+				dev[QStringLiteral("tell")] = static_cast<double>(NowMs());
+			}
+			state[QStringLiteral("device")] = dev;
+			Save();
 			if(new_device)
 			{
 				const QJsonObject friends = state.value(QStringLiteral("friends")).toObject();
@@ -1376,7 +1405,14 @@ void FriendsClient::PublishCard(std::function<void()> after, bool leaving)
 			}
 			if(new_device || removed)
 				SendPayload(OwnFp(state), QJsonObject{ { QStringLiteral("t"), QStringLiteral("card") } }, false);
-			TellGroups(new_device, removed);
+			// The sender keys of the others, from the own other devices: none came with a backup
+			const QJsonObject groups = new_device ? state.value(QStringLiteral("groups")).toObject() : QJsonObject();
+			for(auto it = groups.constBegin(); it != groups.constEnd(); ++it)
+			{
+				if(!it.value().toObject().value(QStringLiteral("left")).toBool() && !it.value().toObject().contains(QStringLiteral("chains")))
+					SendPayload(OwnFp(state), QJsonObject{ { QStringLiteral("t"), QStringLiteral("askkeys") }, { QStringLiteral("group"), it.key() } }, false);
+			}
+			TellGroups();
 			// The request box of the current link, and the own devices' token
 			fc::Id16 lk{};
 			Unhex(state.value(QStringLiteral("lk")).toString(), lk);
@@ -1392,34 +1428,6 @@ void FriendsClient::PublishCard(std::function<void()> after, bool leaving)
 				TopUpPrekeys();
 		});
 	});
-}
-
-void FriendsClient::TellGroups(bool new_device, bool removed)
-{
-	const QString me = OwnFp(state);
-	QSet<QString> told{ me };
-	const QJsonObject groups = state.value(QStringLiteral("groups")).toObject();
-	for(auto it = groups.constBegin(); it != groups.constEnd(); ++it)
-	{
-		const QJsonObject g = it.value().toObject();
-		if(g.value(QStringLiteral("left")).toBool())
-			continue;
-		if(new_device)
-		{
-			NewSenderKey(it.key());
-			if(!g.contains(QStringLiteral("chains")))
-				SendPayload(me, QJsonObject{ { QStringLiteral("t"), QStringLiteral("askkeys") }, { QStringLiteral("group"), it.key() } }, false);
-		}
-		if(!removed)
-			continue;
-		for(const QString &fp : Fps(g.value(QStringLiteral("members"))))
-		{
-			if(told.contains(fp))
-				continue;
-			told.insert(fp);
-			SendInGroup(it.key(), fp, QJsonObject{ { QStringLiteral("t"), QStringLiteral("card") } });
-		}
-	}
 }
 
 void FriendsClient::TopUpPrekeys()
@@ -1540,6 +1548,8 @@ void FriendsClient::Poll()
 	// The card, when the server did not take it (or did not answer) the last time
 	if(card_done != card_asked && !publishing)
 		PublishCard();
+	// The groups, when not everybody has heard of a change of the card yet
+	TellGroups();
 	// The friend code's alias, when it is due
 	PutCode();
 	const QJsonObject dev = state.value(QStringLiteral("device")).toObject();
@@ -3260,7 +3270,7 @@ void FriendsClient::WithCard(const QString &fp, std::function<void(bool, const f
 	fc::Card card;
 	fc::Bytes bytes;
 	const QString cached = state.value(QStringLiteral("cards")).toObject().value(fp).toString();
-	if(NowMs() - card_fetched.value(fp) < 10 * 60 * 1000 && UnB64(cached, bytes) && fc::DecodeCard(bytes, card))
+	if(NowMs() - card_fetched.value(fp) < kCardCacheMs && UnB64(cached, bytes) && fc::DecodeCard(bytes, card) && card.seq >= GoneLately(state, fp))
 	{
 		done(true, card);
 		return;
@@ -3326,8 +3336,9 @@ void FriendsClient::SendSealed(const QString &fp, const QByteArray &plain, Route
 	std::function<void(bool)> done, const Only &only)
 {
 	const bool own = fp == OwnFp(state);
+	const QJsonArray off = own ? OwnOff(state) : QJsonArray();
 	QPointer<FriendsClient> self(this);
-	WithCard(fp, [self, fp, own, plain, route, target, token, done, only](bool ok, const fc::Card &card) {
+	WithCard(fp, [self, fp, own, off, plain, route, target, token, done, only](bool ok, const fc::Card &card) {
 		if(!self)
 			return;
 		if(!ok)
@@ -3338,15 +3349,16 @@ void FriendsClient::SendSealed(const QString &fp, const QByteArray &plain, Route
 		}
 		fc::DeviceId own_device{};
 		OwnDevice(self->state, own_device);
-		auto to = [fp, own, own_device, only](const fc::CardDevice &d) {
-			return !(own && d.id == own_device) && (!only.wants || only.wants(SessionKey(fp, d.id)));
+		auto to = [self, fp, own, own_device, off, only](const fc::Card &c, const fc::CardDevice &d) {
+			return !(own && d.id == own_device) && !off.contains(Hex(d.id))
+				&& (!only.wants || (c.seq >= GoneLately(self->state, fp) && only.wants(SessionKey(fp, d.id))));
 		};
 		auto send_all = [self, fp, to, plain, route, target, token, done, only](const fc::Card &card, const QJsonObject &prekeys) {
 			auto fan = std::make_shared<Fanout>();
 			fan->done = done;
 			for(const fc::CardDevice &d : card.devices)
 			{
-				if(!to(d))
+				if(!to(card, d))
 					continue;
 				fan->pending++;
 				self->SendToDevice(fp, card, d, prekeys.value(B64(d.id)).toObject(), plain, route, target, token,
@@ -3362,7 +3374,7 @@ void FriendsClient::SendSealed(const QString &fp, const QByteArray &plain, Route
 		QStringList missing;
 		for(const fc::CardDevice &d : card.devices)
 		{
-			if(to(d) && SessionsOf(self->state, SessionKey(fp, d.id)).isEmpty())
+			if(to(card, d) && SessionsOf(self->state, SessionKey(fp, d.id)).isEmpty())
 				missing.append(B64(d.id));
 		}
 		if(missing.isEmpty())
@@ -3679,7 +3691,7 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 	if(!own_device && from_state != QLatin1String("friend"))
 	{
 		if(!group.isEmpty() ? (t != QLatin1String("group") && t != QLatin1String("senderkey") && t != QLatin1String("askkeys")
-				&& t != QLatin1String("leave") && t != QLatin1String("card"))
+				&& t != QLatin1String("leave"))
 			: (t != QLatin1String("request") && t != QLatin1String("accept") && t != QLatin1String("decline") && t != QLatin1String("card")))
 			return;
 	}
@@ -3721,8 +3733,12 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 		if(from_device.isEmpty())
 			return;
 		if(t == QLatin1String("askkeys"))
+		{
 			AnswerKeys(gid, from, from_device, p.value(QStringLiteral("of")));
-		else if(TakeKey(gid, from + QLatin1Char(':') + from_device, p))
+			return;
+		}
+		DeviceGone(from, p.value(QStringLiteral("gone")).toDouble());
+		if(TakeKey(gid, from + QLatin1Char(':') + from_device, p))
 			OpenWaiting(gid);
 		return;
 	}
@@ -4024,8 +4040,6 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 namespace {
 
 const int kMaxGroupMembers = 50;
-/** A sender key is made anew at least this often (and whenever who is in the group changes). */
-const qint64 kSenderKeyRenewMs = 7 * kDayMs;
 /** Group messages whose writer's sender key has not come yet wait this long, at most this many. */
 const qint64 kWaitingMs = 7 * kDayMs;
 const int kWaitingMax = 200;
@@ -4428,7 +4442,84 @@ void FriendsClient::NewSenderKey(const QString &gid)
 	PutGroup(state, gid, g);
 	Save();
 	for(const QString &fp : Fps(g.value(QStringLiteral("members"))))
+	{
+		// To the devices on the members' cards as they are now
+		card_fetched.remove(fp);
 		HandOutKey(gid, fp);
+	}
+}
+
+bool FriendsClient::KeyToAll(const QString &gid)
+{
+	QStringList without;
+	if(!MembersWithoutKey(gid, without))
+	{
+		NewSenderKey(gid);
+		return false;
+	}
+	for(const QString &fp : without)
+		HandOutKey(gid, fp);
+	// Cards fetched a while ago are looked at again beside it, for the next message: a device may
+	// have left one, and nobody said so
+	for(const QString &fp : Fps(GroupOf(state, gid).value(QStringLiteral("members"))))
+	{
+		if(NowMs() - card_fetched.value(fp) >= kCardCacheMs)
+			WithCard(fp, [](bool, const fc::Card &) {});
+	}
+	return without.isEmpty();
+}
+
+void FriendsClient::RenewKeys(const QString &fp)
+{
+	QJsonObject groups = state.value(QStringLiteral("groups")).toObject();
+	for(auto it = groups.begin(); it != groups.end(); ++it)
+	{
+		QJsonObject g = it.value().toObject();
+		QJsonObject mine = g.value(QStringLiteral("mine")).toObject();
+		if(mine.isEmpty() || !Fps(g.value(QStringLiteral("members"))).contains(fp))
+			continue;
+		mine[QStringLiteral("over")] = true;
+		g[QStringLiteral("mine")] = mine;
+		it.value() = g;
+	}
+	if(!groups.isEmpty())
+		state[QStringLiteral("groups")] = groups;
+}
+
+void FriendsClient::DeviceGone(const QString &fp, double seq)
+{
+	if(seq <= GoneLately(state, fp))
+		return;
+	QJsonObject gone = state.value(QStringLiteral("gone")).toObject();
+	for(const QString &who : gone.keys())
+	{
+		if(GoneLately(state, who) <= 0)
+			gone.remove(who);
+	}
+	gone[fp] = QJsonObject{ { QStringLiteral("seq"), seq }, { QStringLiteral("at"), static_cast<double>(NowMs()) } };
+	state[QStringLiteral("gone")] = gone;
+	RenewKeys(fp);
+}
+
+void FriendsClient::TellGroups()
+{
+	const double since = state.value(QStringLiteral("device")).toObject().value(QStringLiteral("tell")).toDouble();
+	if(since <= 0 || !enabled)
+		return;
+	bool told = true;
+	const QJsonObject groups = state.value(QStringLiteral("groups")).toObject();
+	for(auto it = groups.constBegin(); it != groups.constEnd(); ++it)
+	{
+		if(!it.value().toObject().value(QStringLiteral("left")).toBool())
+			told = KeyToAll(it.key()) && told;
+	}
+	// A sender key from before is over after a week in any case
+	if(!told && NowMs() - static_cast<qint64>(since) < kSenderKeyRenewMs)
+		return;
+	QJsonObject dev = state.value(QStringLiteral("device")).toObject();
+	dev.remove(QStringLiteral("tell"));
+	state[QStringLiteral("device")] = dev;
+	Save();
 }
 
 void FriendsClient::HandOutKey(const QString &gid, const QString &fp, QJsonObject key)
@@ -4480,6 +4571,9 @@ void FriendsClient::HandOutKey(const QString &gid, const QString &fp, QJsonObjec
 	QJsonObject p = key;
 	p[QStringLiteral("t")] = QStringLiteral("senderkey");
 	p[QStringLiteral("group")] = gid;
+	// With it, whether a device was taken off the own card lately: who reads this one's key makes a new one, too
+	if(const double gone = GoneLately(state, OwnFp(state)); gone > 0)
+		p[QStringLiteral("gone")] = gone;
 	SendInGroup(gid, fp, p, only, [self, gid, fp, line, went](bool) {
 		if(!self)
 			return;
@@ -4503,7 +4597,7 @@ bool FriendsClient::MembersWithoutKey(const QString &gid, QStringList &out) cons
 {
 	const QJsonObject g = GroupOf(state, gid);
 	const QJsonObject mine = g.value(QStringLiteral("mine")).toObject();
-	if(!mine.value(QStringLiteral("has")).isArray() || NowMs() - static_cast<qint64>(mine.value(QStringLiteral("made")).toDouble()) > kSenderKeyRenewMs)
+	if(!mine.value(QStringLiteral("has")).isArray() || mine.value(QStringLiteral("over")).toBool() || NowMs() - static_cast<qint64>(mine.value(QStringLiteral("made")).toDouble()) > kSenderKeyRenewMs)
 		return false;
 	const QStringList has = mine.value(QStringLiteral("has")).toVariant().toStringList();
 	QStringList listed;
@@ -4514,12 +4608,15 @@ bool FriendsClient::MembersWithoutKey(const QString &gid, QStringList &out) cons
 		if(CardOf(fp, card))
 		{
 			for(const fc::CardDevice &d : card.devices)
-				devices.append(SessionKey(fp, d.id));
+			{
+				if(fp != OwnFp(state) || !OwnOff(state).contains(Hex(d.id)))
+					devices.append(SessionKey(fp, d.id));
+			}
 		}
 		else // without a card here nothing speaks against the devices that have the key
 			devices = has.filter(fp + QLatin1Char(':'));
 		listed.append(devices);
-		if(std::any_of(devices.constBegin(), devices.constEnd(), [&](const QString &d) { return d != OwnKey(state) && !has.contains(d); }))
+		if(devices.isEmpty() || std::any_of(devices.constBegin(), devices.constEnd(), [&](const QString &d) { return d != OwnKey(state) && !has.contains(d); }))
 			out.append(fp);
 	}
 	return std::all_of(has.constBegin(), has.constEnd(), [&](const QString &d) { return listed.contains(d); });
@@ -4593,7 +4690,8 @@ void FriendsClient::AnswerKeys(const QString &gid, const QString &from, const QS
 	card_fetched.remove(from);
 	QPointer<FriendsClient> self(this);
 	WithCard(from, [self, gid, from, from_device, asker, of](bool ok, const fc::Card &card) {
-		if(!self || !ok || std::none_of(card.devices.begin(), card.devices.end(), [&](const fc::CardDevice &d) { return Hex(d.id) == from_device; }))
+		if(!self || !ok || std::none_of(card.devices.begin(), card.devices.end(), [&](const fc::CardDevice &d) { return Hex(d.id) == from_device; })
+			|| (from == OwnFp(self->state) && OwnOff(self->state).contains(from_device)))
 			return;
 		QJsonObject g = GroupOf(self->state, gid);
 		if(g.isEmpty() || g.value(QStringLiteral("left")).toBool())
@@ -4693,14 +4791,7 @@ void FriendsClient::SendGroup(const QString &gid, QJsonObject payload, std::func
 		return;
 	}
 	// Every device on the members' cards gets the key before this message, and no other one has it
-	QStringList without;
-	if(MembersWithoutKey(gid, without))
-	{
-		for(const QString &fp : without)
-			HandOutKey(gid, fp);
-	}
-	else
-		NewSenderKey(gid);
+	KeyToAll(gid);
 	g = GroupOf(state, gid);
 	fc::SenderChain c;
 	if(!LoadChain(g.value(QStringLiteral("mine")).toObject(), c, true))
@@ -4744,10 +4835,11 @@ void FriendsClient::PollGroups()
 		if(g.value(QStringLiteral("left")).toBool() || g.value(QStringLiteral("token")).toString().isEmpty())
 			continue;
 		const QString gid = it.key();
+		const qint64 after = static_cast<qint64>(g.value(QStringLiteral("after")).toDouble());
 		Call(QStringLiteral("group_get"), { { QStringLiteral("box"), g.value(QStringLiteral("box")).toString() },
 			{ QStringLiteral("token"), g.value(QStringLiteral("token")).toString() },
-			{ QStringLiteral("after"), QString::number(static_cast<qint64>(g.value(QStringLiteral("after")).toDouble())) } }, false,
-			[this, gid](bool ok, const QJsonObject &answer) {
+			{ QStringLiteral("after"), QString::number(after) } }, false,
+			[this, gid, after](bool ok, const QJsonObject &answer) {
 				if(!ok)
 				{
 					// Not even an old token opens it: taken out (or gone a month)
@@ -4767,7 +4859,18 @@ void FriendsClient::PollGroups()
 					}
 					return;
 				}
-				TakeGroupNotes(gid, answer.value(QStringLiteral("notes")).toArray());
+				const QJsonArray notes = answer.value(QStringLiteral("notes")).toArray();
+				// Notes left the box before this device saw them (their ids count up by one): one of them may
+				// have said that a device was taken off
+				QJsonObject g = GroupOf(state, gid);
+				QJsonObject mine = g.value(QStringLiteral("mine")).toObject();
+				if(after > 0 && !mine.isEmpty() && notes.last().toObject().value(QStringLiteral("id")).toDouble() - after > notes.size())
+				{
+					mine[QStringLiteral("over")] = true;
+					g[QStringLiteral("mine")] = mine;
+					PutGroup(state, gid, g);
+				}
+				TakeGroupNotes(gid, notes);
 				AskForKeys(gid);
 				if(answer.value(QStringLiteral("more")).toBool())
 					QTimer::singleShot(1500, this, &FriendsClient::PollGroups);
@@ -4794,7 +4897,7 @@ void FriendsClient::TakeGroupNotes(const QString &gid, const QJsonArray &notes)
 	auto handle = [self, gid, notes, own_device]() {
 		if(!self)
 			return;
-		const int keys_before = self->sender_keys_taken;
+		int keys_before = self->sender_keys_taken;
 		double after = GroupOf(self->state, gid).value(QStringLiteral("after")).toDouble();
 		QJsonArray wait;
 		// An envelope for this device, or a group message; false if it has to wait
@@ -4818,16 +4921,17 @@ void FriendsClient::TakeGroupNotes(const QString &gid, const QJsonArray &notes)
 					w[QStringLiteral("since")] = static_cast<double>(NowMs());
 				wait.append(w);
 			}
-		}
-		// A sender key in this very batch: what waited for it in the batch gets one more try
-		if(!wait.isEmpty() && self->sender_keys_taken != keys_before)
-		{
+			// A sender key in this very batch: what waited for it in the batch gets one more try, before
+			// a newer key takes its place
+			if(self->sender_keys_taken == keys_before)
+				continue;
+			keys_before = self->sender_keys_taken;
 			QJsonArray still;
-			for(const QJsonValue &v : wait)
+			for(const QJsonValue &w : wait)
 			{
-				fc::Bytes note;
-				if(UnB64(v.toObject().value(QStringLiteral("note")).toString(), note) && !take(note))
-					still.append(v);
+				fc::Bytes waiting;
+				if(UnB64(w.toObject().value(QStringLiteral("note")).toString(), waiting) && !take(waiting))
+					still.append(w);
 			}
 			wait = still;
 		}
@@ -5509,6 +5613,7 @@ bool FriendsClient::RestoreFrom(QJsonObject restored, bool keys)
 	coplay::RandomBytes(device.data(), device.size());
 	QJsonObject dev;
 	dev[QStringLiteral("id")] = Hex(device);
+	dev[QStringLiteral("fresh")] = true;
 	restored[QStringLiteral("device")] = dev;
 	restored[QStringLiteral("server")] = ServerAddress();
 	restored.remove(QStringLiteral("code"));
