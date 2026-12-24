@@ -131,6 +131,8 @@ void FrameCache::Clear()
 static const uint8_t kMaxAnswersPerFragment = 3;
 /** How long a fragment's requests are remembered: its frame is shown or given up on long before. */
 static const uint64_t kAnswersMemoryMs = 5000;
+/** And how many fragments' at once: three times what a line gets that loses a fifth of 50 Mbit/s. */
+static const size_t kMaxAnswered = 16384;
 /** A guest whose requests go beyond its budget for this long, without a pause this long, keeps asking for too much. */
 static const uint64_t kKeepsAskingMs = 5000;
 static const uint64_t kKeepsAskingPauseMs = 2000;
@@ -160,7 +162,13 @@ uint32_t ResendBudget::Answer(uint32_t frame_seq, uint16_t fragment, size_t byte
 		for(auto it = answered.begin(); it != answered.end();)
 			it = ElapsedMs(now_ms, it->second.second) > kAnswersMemoryMs ? answered.erase(it) : std::next(it);
 	}
-	auto &a = answered[(static_cast<uint64_t>(frame_seq) << 16) | fragment];
+	const uint64_t key = (static_cast<uint64_t>(frame_seq) << 16) | fragment;
+	if(answered.size() >= kMaxAnswered && !answered.count(key))
+	{
+		refused = true;
+		return 0;
+	}
+	auto &a = answered[key];
 	if(a.first >= kMaxAnswersPerFragment)
 		return 0;
 	a.first++;

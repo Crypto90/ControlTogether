@@ -98,7 +98,7 @@ class ResendBudget
 		uint64_t over_since_ms = 0;
 		uint64_t over_last_ms = 0;
 		bool told = false;
-		/** Requests answered for a fragment lately, and when last (key: frame_seq << 16 | fragment). */
+		/** Requests answered for a fragment lately, and when last (key: frame_seq << 16 | fragment); kMaxAnswered at most. */
 		std::map<uint64_t, std::pair<uint8_t, uint64_t>> answered;
 		uint64_t forgotten_ms = 0;
 };

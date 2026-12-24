@@ -14436,6 +14436,17 @@ TEST(resend_budget)
 			told += b.KeepsAsking(t);
 		CHECK(told == 1);
 	}
+	// What is asked for that the relay does not have costs nothing yet, but only so much of it is remembered
+	{
+		ResendBudget b;
+		b.OnSent(piece, true, piece);
+		uint32_t answered = 0;
+		for(uint32_t seq = 1; seq <= 100000; seq++)
+			answered += b.Answer(seq, 0, 0, false, 1000 + seq / 100);
+		CHECK(answered == 16384 && b.TakeRefused());
+		CHECK(b.Answer(1, 0, 0, false, 2000) > 0); // one of those still
+		CHECK(b.Answer(200000, 0, 0, false, 10000) > 0); // and new ones once they are forgotten
+	}
 }
 
 TEST(net_a_guest_gets_no_more_again_than_its_budget)
