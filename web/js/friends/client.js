@@ -65,6 +65,9 @@ const CODE_REFRESH_MS = 3 * DAY_MS;
 const CODE_RETRY_MS = 10 * 60 * 1000;
 const MESSAGES_KEPT = 500;
 const CARD_CACHE_MS = 10 * 60 * 1000;
+/** One card is asked for this many times in a row at most, then once in this while (#mayAsk). */
+const CARD_ASKS = 60;
+const CARD_ASK_MS = 10 * 1000;
 /** Why the server never takes a card: it is not put again by itself. */
 const CARD_REFUSED = ['banned', 'bad_card', 'bad_signature', 'malformed', 'version', 'unknown_op', 'too_big'];
 const POLL_VISIBLE_MS = 30000;
@@ -615,6 +618,8 @@ export class FriendsClient extends EventTarget {
   /** Friends' statuses as last read (fp -> status), when each card was fetched (fp -> ms): not kept. */
   #statuses = new Map();
   #cardFetched = new Map();
+  /** By when each card may be asked for as at first again (fp -> ms of performance.now(); #mayAsk): not kept. */
+  #cardAsks = new Map();
   /** Cards read before (base64url -> promise of the card), and the safety codes (fp -> text). */
   #decoded = new Map();
   #safety = new Map();
@@ -2619,7 +2624,7 @@ export class FriendsClient extends EventTarget {
     for (const fp of without) this.#spawn(this.#handOutKey(gid, fp));
     // Cards fetched a while ago are looked at again beside it, for the next message: a device may
     // have left one, and nobody said so
-    for (const fp of fpsOf((this.#group(gid) || {}).members)) this.#spawn(this.#withCard(fp));
+    for (const fp of fpsOf((this.#group(gid) || {}).members)) if (!without.includes(fp)) this.#spawn(this.#withCard(fp));
     return !without.length;
   }
 
@@ -2897,7 +2902,7 @@ export class FriendsClient extends EventTarget {
       const e = fc.decodeEnvelope(bytes);
       if (e && bytesEqual(e.toDevice, ownDevice) && e.kind === 1 && !cards[b64(e.fromFp)]) unknown.add(b64(e.fromFp));
     }
-    await Promise.all([...unknown].map(async (fp) => {
+    await Promise.all([...unknown].filter((fp) => this.#mayAsk(fp)).map(async (fp) => {
       const { ok, answer } = await this.#call('card_get', { fp });
       if (ok && (await this.#keepCard(fp, answer.card))) this.#cardFetched.set(fp, Date.now());
     }));
@@ -4029,21 +4034,39 @@ export class FriendsClient extends EventTarget {
     else delete f.invite;
   }
 
-  /** A card, from the cache if it was fetched a short while ago, else from the server; null if none. */
-  async #withCard(fp) {
+  /**
+   * Whether a card may be asked for now: a few times in a row, then once in a while. Notes and answers
+   * can have the same card looked at again and again; whatever they say, this keeps it from going on
+   * without a pause.
+   */
+  #mayAsk(fp) {
+    const now = performance.now();
+    const next = Math.max(this.#cardAsks.get(fp) || 0, now) + CARD_ASK_MS;
+    if (next - now > CARD_ASKS * CARD_ASK_MS) return false;
+    this.#cardAsks.set(fp, next);
+    return true;
+  }
+
+  /**
+   * A card, from the cache if it was fetched a short while ago, else from the server; null if none.
+   * While it may not be asked for (#mayAsk) none either, or with `known` the newest one known here.
+   */
+  async #withCard(fp, known = false) {
     const cached = isObject(this.#state.cards) ? this.#state.cards[fp] : null;
     if (cached && Date.now() - (this.#cardFetched.get(fp) || 0) < CARD_CACHE_MS) {
       const card = await this.#decode(cached);
       if (card && card.seq >= this.#goneLately(fp)) return card;
     }
+    if (!this.#mayAsk(fp)) return known ? this.#cardOf(fp) : null;
     const { ok, answer } = await this.#call('card_get', { fp });
     const card = ok ? await this.#keepCard(fp, answer.card) : null;
     if (!card) return null;
     this.#cardFetched.set(fp, Date.now());
     await this.#refreshProfile(fp, card);
     await this.#save();
-    // A device that is new on it gets the sender keys of the groups shared with them
-    this.#handOutKeys(fp);
+    // A device that is new on it gets the sender keys of the groups shared with them; by a card from
+    // before a device was taken off nobody gets any (#sendSealedNow)
+    if (card.seq >= this.#goneLately(fp)) this.#handOutKeys(fp);
     return card;
   }
 
@@ -4122,7 +4145,8 @@ export class FriendsClient extends EventTarget {
   async #sendSealedNow(fp, plain, route, target, token, only = null) {
     const own = fp === this.#state.fp;
     const off = own && isObject(this.#state.device) && Array.isArray(this.#state.device.off) ? this.#state.device.off : [];
-    const card = await this.#withCard(fp);
+    // A message goes by the card known here where it may not be looked at again now, a sender key does not
+    const card = await this.#withCard(fp, !only);
     if (!card) return false;
     const ownDevice = this.#ownDevice();
     const others = (c) => c.devices.filter((d) => !(own && ownDevice && bytesEqual(d.id, ownDevice)) && !off.includes(hex(d.id))
@@ -4222,7 +4246,7 @@ export class FriendsClient extends EventTarget {
     // Senders the server has no card of: their notes can never be opened and go (a box full of
     // them would keep real requests out)
     const gone = new Set();
-    await Promise.all([...unknown].map(async (fp) => {
+    await Promise.all([...unknown].filter((fp) => this.#mayAsk(fp)).map(async (fp) => {
       const { ok, answer } = await this.#call('card_get', { fp });
       if (ok && (await this.#keepCard(fp, answer.card))) this.#cardFetched.set(fp, Date.now());
       else if (answer.error === 'unknown') gone.add(fp);

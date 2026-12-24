@@ -659,6 +659,9 @@ Details:
   count up by one, so a gap in them says that notes went.
 - `more` in an answer: a client asks for the rest at once only if the answer brought it on (the server
   took notes away, or a larger id came), else at its next poll.
+- `card_get`: a client asks for one card 60 times in a row at most and then once in ten seconds,
+  whatever the notes that come say. Until it may ask, a message goes to the devices on the card it
+  knows; a sender key waits.
 - `report`: `text` is JSON: `why`, `by` (the reporter's FP), `group` (a group chat or not), and
   `messages`, each `from`, `at`, `text`, as the reporter's app shows them. Only what the player chose.
 - Link boxes: `side` is 1 (the old device) or 2 (the new one), `part` a number from 0 to 999 (the

@@ -1184,6 +1184,50 @@ static void Paced(const QString &server, const QString &www, const QTemporaryDir
 	for(const QString &op : { group_get, inbox_get })
 		carols.Instead(op, QByteArray());
 	Settle({ &carol->client });
+
+	// The server has Carol's card from before she took a device off, as her sender key says: it is asked for a
+	// few times, and nobody gets a sender key by it
+	again(carol, [&](QJsonObject &state, QJsonObject &g) {
+		state[QStringLiteral("gone")] = QJsonObject{ { fc, QJsonObject{ { QStringLiteral("seq"), 1000 }, { QStringLiteral("at"), now } } } };
+		mine(g, QStringLiteral("over"), true);
+	});
+	Settle({ &carol->client }, 10000);
+	bobs.Forget();
+	carols.Forget();
+	carol->client.send(gid, QStringLiteral("by a new key"));
+	Settle({ &carol->client }, 10000);
+	bob->client.refresh();
+	Settle({ &bob->client }, 10000);
+	CHECK(Written(bob->client, gid).contains(QStringLiteral("by a new key")));
+	bob->client.send(gid, QStringLiteral("from Bob"));
+	bob->client.send(fa, QStringLiteral("to Alice alone"));
+	Settle({ &bob->client }, 10000);
+	CHECK(bobs.Asked(card_get, fc) >= 1 && bobs.Asked(card_get, fc) <= 12);
+	CHECK(carols.Asked(card_get, fc) <= 12);
+	Refresh({ &a });
+	CHECK(Written(a, gid).contains(QStringLiteral("from Bob")) && Texts(a, fb, false).contains(QStringLiteral("to Alice alone")));
+
+	// Eighty changes of Alice's card, each told: Bob's app looks at it so many times in a row, and messages go on
+	auto change = [&](int i) {
+		a.SetPlate(i % 2 ? QStringLiteral("galaxy") : QStringLiteral("sakura"));
+		QElapsedTimer t;
+		t.start();
+		while(a.Pending() > 0 && t.elapsed() < 20000)
+			Spin(5);
+	};
+	for(int i = 0; i < 80; i++)
+		change(i);
+	bobs.Forget();
+	Refresh({ &bob->client });
+	CHECK(bobs.Asked(card_get, fa) >= 10 && bobs.Asked(card_get, fa) <= 65);
+	const int then = bobs.Asked(card_get, fa);
+	change(0);
+	Refresh({ &bob->client });
+	bob->client.send(fa, QStringLiteral("a message"));
+	Settle({ &bob->client });
+	CHECK(bobs.Asked(card_get, fa) <= then + 1);
+	Refresh({ &a });
+	CHECK(Texts(a, fb, false).contains(QStringLiteral("a message")));
 }
 
 static int Peer(const QString &server, const QString &folder, const QString &name, int seconds, bool device)

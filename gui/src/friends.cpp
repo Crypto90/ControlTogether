@@ -17,6 +17,7 @@
 #include <QDateTime>
 #include <QBuffer>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QImageReader>
@@ -63,6 +64,9 @@ const qint64 kCodeRefreshMs = 3 * kDayMs;
 const qint64 kCodeRetryMs = 10 * 60 * 1000;
 /** A card fetched this lately is taken as it is. */
 const qint64 kCardCacheMs = 10 * 60 * 1000;
+/** One card is asked for this many times in a row at most, then once in this while (MayAsk). */
+const int kCardAsks = 60;
+const qint64 kCardAskMs = 10 * 1000;
 /** A group's sender key is made anew at least this often (and whenever who is in the group changes). */
 const qint64 kSenderKeyRenewMs = 7 * kDayMs;
 const int kMessagesKept = 500;
@@ -3252,7 +3256,18 @@ void FriendsClient::SetReadReceipts(bool on)
 
 // ------------------------------------------------------------------ sending sealed payloads
 
-void FriendsClient::WithCard(const QString &fp, std::function<void(bool, const fc::Card &)> done)
+bool FriendsClient::MayAsk(const QString &fp)
+{
+	// Not the time of day, which can be set back
+	static QElapsedTimer clock = [] { QElapsedTimer c; c.start(); return c; }();
+	const qint64 now = clock.elapsed(), next = std::max(card_asks.value(fp), now) + kCardAskMs;
+	if(next - now > kCardAsks * kCardAskMs)
+		return false;
+	card_asks[fp] = next;
+	return true;
+}
+
+void FriendsClient::WithCard(const QString &fp, std::function<void(bool, const fc::Card &)> done, bool known)
 {
 	fc::Card card;
 	fc::Bytes bytes;
@@ -3260,6 +3275,11 @@ void FriendsClient::WithCard(const QString &fp, std::function<void(bool, const f
 	if(NowMs() - card_fetched.value(fp) < kCardCacheMs && UnB64(cached, bytes) && fc::DecodeCard(bytes, card) && card.seq >= GoneLately(state, fp))
 	{
 		done(true, card);
+		return;
+	}
+	if(!MayAsk(fp))
+	{
+		done(known && CardOf(fp, card), card);
 		return;
 	}
 	QPointer<FriendsClient> self(this);
@@ -3272,8 +3292,10 @@ void FriendsClient::WithCard(const QString &fp, std::function<void(bool, const f
 			self->card_fetched[fp] = NowMs();
 			RefreshProfile(self->state, fp, card);
 			self->Save();
-			// A device that is new on it gets the sender keys of the groups shared with them
-			self->HandOutKeys(fp);
+			// A device that is new on it gets the sender keys of the groups shared with them; by a card from
+			// before a device was taken off nobody gets any (SendSealed)
+			if(card.seq >= GoneLately(self->state, fp))
+				self->HandOutKeys(fp);
 			done(true, card);
 			return;
 		}
@@ -3325,6 +3347,7 @@ void FriendsClient::SendSealed(const QString &fp, const QByteArray &plain, Route
 	const bool own = fp == OwnFp(state);
 	const QJsonArray off = own ? OwnOff(state) : QJsonArray();
 	QPointer<FriendsClient> self(this);
+	// A message goes by the card known here where it may not be looked at again now, a sender key does not
 	WithCard(fp, [self, fp, own, off, plain, route, target, token, done, only](bool ok, const fc::Card &card) {
 		if(!self)
 			return;
@@ -3379,7 +3402,7 @@ void FriendsClient::SendSealed(const QString &fp, const QByteArray &plain, Route
 					fresh = from_bundle;
 				send_all(fresh, bundle_ok ? answer.value(QStringLiteral("prekeys")).toObject() : QJsonObject());
 			});
-	});
+	}, !only.wants);
 }
 
 void FriendsClient::SendToDevice(const QString &fp, const fc::Card &card, const fc::CardDevice &device, const QJsonObject &opk,
@@ -3533,6 +3556,7 @@ void FriendsClient::TakeNotes(const QJsonArray &notes, bool from_request_box, co
 				});
 		}
 	};
+	unknown.removeIf([this](const QString &fp) { return !MayAsk(fp); });
 	if(unknown.isEmpty())
 	{
 		handle();
@@ -4457,7 +4481,7 @@ bool FriendsClient::KeyToAll(const QString &gid)
 	// have left one, and nobody said so
 	for(const QString &fp : Fps(GroupOf(state, gid).value(QStringLiteral("members"))))
 	{
-		if(NowMs() - card_fetched.value(fp) >= kCardCacheMs)
+		if(!without.contains(fp) && NowMs() - card_fetched.value(fp) >= kCardCacheMs)
 			WithCard(fp, [](bool, const fc::Card &) {});
 	}
 	return without.isEmpty();
@@ -4974,6 +4998,7 @@ void FriendsClient::TakeGroupNotes(const QString &gid, const QJsonArray &notes, 
 		if(then)
 			then();
 	};
+	unknown.removeIf([this](const QString &fp) { return !MayAsk(fp); });
 	if(unknown.isEmpty())
 	{
 		handle();

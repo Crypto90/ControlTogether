@@ -378,8 +378,16 @@ class FriendsClient : public QObject
 			std::function<void(bool)> done, const Only &only = Only());
 		/** The newest card of an identity known here; the own one: the one this device put, or one fetched since. */
 		bool CardOf(const QString &fp, coplay::friends::Card &card) const;
-		/** A card, from the cache if it was fetched a short while ago, else from the server. */
-		void WithCard(const QString &fp, std::function<void(bool ok, const coplay::friends::Card &card)> done);
+		/**
+		 * Whether a card may be asked for now: a few times in a row, then once in a while. Notes and answers can
+		 * have the same card looked at again and again; whatever they say, this keeps it from going on without a pause.
+		 */
+		bool MayAsk(const QString &fp);
+		/**
+		 * A card, from the cache if it was fetched a short while ago, else from the server. While it may not be asked
+		 * for (MayAsk) none, or with `known` the newest one known here.
+		 */
+		void WithCard(const QString &fp, std::function<void(bool ok, const coplay::friends::Card &card)> done, bool known = false);
 		void SendToDevice(const QString &fp, const coplay::friends::Card &card, const coplay::friends::CardDevice &device,
 			const QJsonObject &opk, const QByteArray &plain, Route route, const QString &target, const QString &token, std::function<void(bool)> done);
 		/** Notes from an inbox or the request box: unknown senders' cards first, then each one, then the ack; `taken`: the server took some away. */
@@ -545,6 +553,8 @@ class FriendsClient : public QObject
 		mutable QHash<QString, std::shared_ptr<coplay::friends::Card>> decoded;
 		/** When each card was last fetched (fp -> ms); not kept. */
 		QHash<QString, qint64> card_fetched;
+		/** By when each card may be asked for as at first again (fp -> ms, MayAsk); not kept. */
+		QHash<QString, qint64> card_asks;
 		// ---- linking, while it runs
 		QTimer link_timer;
 		QString link_state;

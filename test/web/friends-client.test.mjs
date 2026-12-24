@@ -2841,6 +2841,91 @@ function counting(seen) {
   };
 }
 
+test('a card older than its player says it is: asked for a few times, and no sender key goes out by it', { timeout: 120000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const [bobs, carols] = [{}, {}];
+  const { a, b, c: first, gid } = await threeInAGroup(url, { b: counting(bobs) });
+  // Carol took a device off; the server has her card from before that
+  const c = await reopened(url, first, 'Carol', (state) => {
+    state.gone = { [first.fingerprint]: { seq: 1000, at: Date.now() } };
+    state.groups[gid].mine.over = true;
+  }, counting(carols));
+  for (const seen of [bobs, carols]) for (const key of Object.keys(seen)) delete seen[key];
+  await c.send(gid, 'by a new key');
+  await atMost(10000, settle(c));
+  await atMost(10000, refresh(b));
+  assert.ok(groupTexts(b, gid).includes('by a new key'));
+  const last = Math.max(...(await envelopesIn(url, a, gid)).map((e) => e.id));
+  b.send(gid, 'from Bob');
+  b.send(a.fingerprint, 'to Alice alone');
+  await atMost(10000, settle(b));
+  const card = `card_get ${c.fingerprint}`;
+  assert.ok(bobs[card] >= 1 && bobs[card] <= 8, `Bob's app asked ${bobs[card]} times`);
+  assert.ok(!(carols[card] > 8), `Carol's app asked ${carols[card]} times`);
+  await refresh(a);
+  assert.ok(groupTexts(a, gid).includes('from Bob') && texts(a, b.fingerprint, false).includes('to Alice alone'));
+  assert.deepEqual((await envelopesIn(url, a, gid)).filter((e) => e.id > last && e.to === deviceOf(c)), []);
+  for (const x of [a, b, c]) x.close();
+  assert.deepEqual(early, []);
+});
+
+test('a card that is to be looked at again and again is asked for only so often, and messages go on', { timeout: 120000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  const bobs = {};
+  const a = await makeClient(url, 'Alice');
+  const b = await makeClient(url, 'Bob', new RecordingStore(), counting(bobs));
+  for (const x of [a, b]) await x.enable();
+  await settle(a, b);
+  await befriend(a, b);
+  const card = `card_get ${a.fingerprint}`;
+  // The time between two requests stands still here until the test moves it on
+  let now = performance.now();
+  performance.now = () => now;
+  try {
+    // Eighty changes of Alice's card, each told: more than anybody makes before the next poll
+    for (let i = 0; i < 80; i++) await a.setPlate(i % 2 ? 'galaxy' : 'sakura');
+    await settle(a);
+    bobs[card] = 0;
+    await refresh(b);
+    assert.ok(bobs[card] >= 10 && bobs[card] <= 60, `asked ${bobs[card]} times`);
+    const then = bobs[card];
+    for (const plate of ['aurora', 'galaxy']) {
+      await a.setPlate(plate);
+      await settle(a);
+      await refresh(b);
+    }
+    assert.equal(bobs[card], then);
+    // A message goes by the card known here; a sender key waits until the card can be looked at
+    await b.send(a.fingerprint, 'a message');
+    const gid = await b.createGroup('Friday racing', [a.fingerprint]);
+    await settle(b);
+    assert.equal(bobs[card], then);
+    assert.deepEqual(await envelopesIn(url, b, gid), []);
+    await refresh(a);
+    assert.ok(texts(a, b.fingerprint, false).includes('a message'));
+    assert.equal(a.group(gid).members.length, 2);
+    now += 10000;
+    await b.send(gid, 'with the key');
+    await settle(b);
+    assert.equal(bobs[card], then + 1);
+    await refresh(a);
+    assert.ok(groupTexts(a, gid).includes('with the key'));
+    assert.equal(entry(b.friends, 'fp', a.fingerprint).plate, 'galaxy');
+  } finally {
+    delete performance.now;
+  }
+  for (const x of [a, b]) x.close();
+  assert.deepEqual(early, []);
+});
+
 test('what waits is read to its end at one look, and an answer that brings nothing on is not asked for again at once', { timeout: 120000 }, async (t) => {
   if (!PHP) {
     t.skip('php is not installed');
