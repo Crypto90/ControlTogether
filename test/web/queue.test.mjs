@@ -458,3 +458,13 @@ test('the page: Join tries again with the ticket of our turn when the first way 
   await p.item.join();
   assert.deepEqual(tickets, ['ticket-1', 'ticket-1', '']);
 });
+
+test('the app for computers takes what the queue hands it in our turn as an invite, as the page does, and follows no link in it', () => {
+  const app = fs.readFileSync(path.join(root, 'gui', 'src', 'qmlbackend_coplay.cpp'), 'utf8');
+  const from = app.indexOf('void QmlBackend::joinCoPlay(');
+  const join = app.slice(from, app.indexOf('\n}\n', from));
+  assert.match(join, /const bool turn = !coplay_join_ticket\.isEmpty\(\);/);
+  assert.match(join, /if \(!turn\) \{\s*static const QRegularExpression queue_link/);
+  assert.match(join, /= turn \? 0 : coplay::friends::ParseFriendCode\(/);
+  assert.match(join, /= turn \? QString\(\) : supporter::NameInLink\(/);
+});

@@ -41,8 +41,11 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         return;
     }
 
+    // Our turn from a viewer queue: what it hands us is an invite, and taken as nothing else
+    const bool turn = !coplay_join_ticket.isEmpty();
+
     // A streamer's viewer queue without a room link ("…/#q=<16 hex>"): get in line there
-    {
+    if (!turn) {
         static const QRegularExpression queue_link(QStringLiteral("#q=([0-9a-f]{16})\\b"));
         const QRegularExpressionMatch m = queue_link.match(invite_text.trimmed());
         if (m.hasMatch()) {
@@ -53,7 +56,7 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
 
     // A room code: what the list of rooms says it stands for, then joined as that invite
     std::string code_digits;
-    const int code = coplay::friends::ParseFriendCode(invite_text.trimmed().toStdString(), code_digits);
+    const int code = turn ? 0 : coplay::friends::ParseFriendCode(invite_text.trimmed().toStdString(), code_digits);
     if (code != 0) {
         if (code != 2) {
             emit coplayJoinFinished(false, tr("A room code has 12 digits, like 1234 5678 9012."));
@@ -75,7 +78,7 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     }
 
     // A supporter's room link: where it leads right now, then joined as that invite
-    const QString room = supporter::NameInLink(invite_text);
+    const QString room = turn ? QString() : supporter::NameInLink(invite_text);
     if (!room.isEmpty()) {
         if (!room_links)
             room_links = new RoomLinks(this);
@@ -109,7 +112,9 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     coplay::ClientConfig config;
     std::string error;
     if (!coplay::DecodeInvite(invite_text.toStdString(), config.invite, &error)) {
-        emit coplayJoinFinished(false, QString::fromStdString(error));
+        coplay_join_ticket.clear();
+        emit coplayJoinFinished(false, turn ? tr("The queue sent an invite this app does not know. The streamer's app may be newer than this one.")
+            : QString::fromStdString(error));
         return;
     }
     QString player = name.trimmed().left(static_cast<int>(coplay::kMaxNameLength));
@@ -431,8 +436,10 @@ void QmlBackend::coplayQueueJoin(const QString &queue, const QString &name, bool
         coplay_queue = new ViewerQueueGuest(this);
         connect(coplay_queue, &ViewerQueueGuest::Changed, this, &QmlBackend::coplayQueueChanged);
         connect(coplay_queue, &ViewerQueueGuest::Called, this, [this](const QString &invite, const QString &ticket) {
-            if (session || coplay_joining)
+            if (session || coplay_joining) {
+                coplay_queue->NotYet();
                 return;
+            }
             // Our turn: into the room with the ticket. Joining again later goes by the link, which leads to the queue
             coplay_join_ticket = ticket;
             coplay_room_link_text = coplay_queue_link;

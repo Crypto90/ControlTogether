@@ -4677,6 +4677,7 @@ void StreamSession::CoPlayGuestLost(coplay::DisconnectReason reason)
 		// From a streamer's viewer queue: the turn is over, nothing went wrong
 		case coplay::DisconnectReason::TurnOver:
 			emit CoPlayNotice(tr("Your turn is over. Thanks for playing!"));
+			emit CoPlayTurnOver();
 			break;
 	}
 	CoPlayGuestQuit();

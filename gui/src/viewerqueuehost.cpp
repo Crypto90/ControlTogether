@@ -541,7 +541,12 @@ ViewerQueueGuest::ViewerQueueGuest(QObject *parent)
 	, timer(new QTimer(this))
 {
 	timer->setSingleShot(true);
-	connect(timer, &QTimer::timeout, this, [this] { Post(QStringLiteral("poll"), false); });
+	connect(timer, &QTimer::timeout, this, [this] {
+		// Not in line yet, for the queue could not be reached or had us wait: that first
+		const QString now = state.value(QStringLiteral("state")).toString();
+		const bool first = now == QLatin1String("joining") || now == QLatin1String("rate_limited");
+		Post(first ? QStringLiteral("join") : QStringLiteral("poll"), first);
+	});
 }
 
 ViewerQueueGuest::~ViewerQueueGuest()
@@ -551,19 +556,45 @@ ViewerQueueGuest::~ViewerQueueGuest()
 
 void ViewerQueueGuest::Join(const QString &q, const QString &n, bool r)
 {
+	const QString now = state.value(QStringLiteral("state")).toString();
+	const bool turn = now == QLatin1String("called") || now == QLatin1String("playing");
+	if(!turn_over && Waiting() && q == queue && (turn || now == QLatin1String("joining") || now == QLatin1String("wait") || now == QLatin1String("next")))
+	{
+		ready = r;
+		if(turn && !turn_ticket.isEmpty())
+			Call();
+		return;
+	}
 	if(Waiting())
 		Leave();
 	queue = q;
+	places++;
+	asking = false;
 	entry = RandomHex(8);
 	token = RandomHex(16);
 	name = n.trimmed().left(32);
 	ready = r;
 	called_ticket.clear();
+	turn_invite.clear();
+	turn_ticket.clear();
+	turn_over = false;
 	want_code = false;
 	state.clear();
 	state[QStringLiteral("state")] = QStringLiteral("joining");
 	emit Changed();
 	Post(QStringLiteral("join"), true);
+}
+
+void ViewerQueueGuest::Call()
+{
+	// Who hears it may join this line again right then
+	if(calling)
+		return;
+	calling = true;
+	const QString invite = turn_invite, ticket = turn_ticket;
+	called_ticket = ticket;
+	emit Called(invite, ticket);
+	calling = false;
 }
 
 void ViewerQueueGuest::Leave()
@@ -583,6 +614,8 @@ void ViewerQueueGuest::Leave()
 	QNetworkReply *reply = network->post(request, form.toString(QUrl::FullyEncoded).toUtf8());
 	connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
 	queue.clear();
+	places++;
+	asking = false;
 	state.clear();
 	emit Changed();
 }
@@ -627,13 +660,15 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
 	request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("ControlTogether/%1").arg(QCoreApplication::applicationVersion()));
 	request.setTransferTimeout(10000);
-	const QString sent_queue = queue;
+	const int place = places;
 	QNetworkReply *reply = network->post(request, body);
 	const bool new_code = action == QLatin1String("code");
-	connect(reply, &QNetworkReply::finished, this, [this, reply, sent_queue, first, new_code] {
+	connect(reply, &QNetworkReply::finished, this, [this, reply, place, first, new_code] {
 		reply->deleteLater();
+		if(place != places)
+			return;
 		asking = false;
-		if(sent_queue != queue || !Waiting())
+		if(!Waiting())
 			return;
 		if(want_code)
 		{
@@ -712,8 +747,13 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 		const QString invite = you.value(QStringLiteral("invite")).toString();
 		if(now == QLatin1String("called") && !ticket.isEmpty() && !invite.isEmpty() && ticket != called_ticket)
 		{
-			called_ticket = ticket;
-			emit Called(invite, ticket);
+			turn_ticket = ticket;
+			turn_invite = invite;
+			turn_over = false;
+			Call();
+			// Left, or in another line, by who heard it
+			if(place != places || !Waiting())
+				return;
 		}
 		// Still asked while playing: the streamer's word says when the turn is over
 		timer->start(now == QLatin1String("next") || now == QLatin1String("called") ? std::min(poll, 2000) : poll);

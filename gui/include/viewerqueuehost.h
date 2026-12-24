@@ -138,11 +138,18 @@ class ViewerQueueGuest : public QObject
 		explicit ViewerQueueGuest(QObject *parent = nullptr);
 		~ViewerQueueGuest() override;
 
-		/** Gets in line in queue `queue` (16 hex) as `name`; ready: a controller is there. */
+		/**
+		 * Gets in line in queue `queue` (16 hex) as `name`; ready: a controller is there. In that line already the
+		 * place stays, and in our turn the way in is said again (Called).
+		 */
 		void Join(const QString &queue, const QString &name, bool ready);
 		/** Leaves the line (or forgets a turn that is over). */
 		void Leave();
 		void SetReady(bool ready);
+		/** Said by who hears Called and cannot join yet, for another session is on or being joined: said again with the next answer. */
+		void NotYet() { called_ticket.clear(); }
+		/** The host ended our turn: the line's link makes a new place from now on, also before the queue has said so. */
+		void TurnOver() { turn_over = true; }
 		/** The name from the chat on our place is not ours: a new code to type, and the place stays ("newCode" in State()). */
 		void NewCode();
 		bool Waiting() const { return !queue.isEmpty(); }
@@ -160,6 +167,8 @@ class ViewerQueueGuest : public QObject
 
 	private:
 		void Post(const QString &action, bool first);
+		/** Says Called with the way in; not again while it is being said. */
+		void Call();
 		QNetworkAccessManager *network;
 		QTimer *timer;
 		QString queue;
@@ -168,8 +177,15 @@ class ViewerQueueGuest : public QObject
 		QString name;
 		bool ready = false;
 		bool asking = false;
+		/** Counts the places: an answer about one we have left says nothing any more. */
+		int places = 0;
 		bool want_code = false;
+		/** The ticket Called was said with, and the way in for as long as our turn lasts. */
 		QString called_ticket;
+		QString turn_invite;
+		QString turn_ticket;
+		bool calling = false;
+		bool turn_over = false;
 		QVariantMap state;
 };
 

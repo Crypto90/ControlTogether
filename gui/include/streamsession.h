@@ -1877,6 +1877,8 @@ class StreamSession : public QObject
 		void CoPlayNotice(const QString &text);
 		/** A guest's session is over: the host ended it, or removed this guest (kicked). */
 		void CoPlayEnded(bool kicked);
+		/** A viewer from a streamer's queue: the host ended the turn. */
+		void CoPlayTurnOver();
 		/** coplayNewInvite() made a new key: the private sessions' one, or the public room's. */
 		void CoPlayNewKey(const QString &key, bool public_room);
 		/** A guest: the host made a new invite and handed it to us. The one we came with (`before`) leads in no more. */

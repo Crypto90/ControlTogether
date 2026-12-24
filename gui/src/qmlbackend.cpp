@@ -2275,6 +2275,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     connect(session, &StreamSession::CoPlayNotice, this, [this](const QString &text) {
         emit error(tr("Play Together"), text);
     });
+    connect(session, &StreamSession::CoPlayTurnOver, this, [this] {
+        if (coplay_queue)
+            coplay_queue->TurnOver();
+    });
     // Said as on the page for web browsers, on a card that stays until answered, with Join again
     connect(session, &StreamSession::CoPlayEnded, this, [this](bool kicked) {
         if (kicked)

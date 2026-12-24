@@ -79,6 +79,17 @@ if(TARGET coplay AND TARGET SDL2::SDL2 AND Qt6Gui_FOUND)
 	add_test(NAME settings COMMAND settings-unit)
 endif()
 
+# Waiting in a streamer's viewer queue (gui/src/viewerqueuehost.cpp, docs/viewer-queue.md), against a stand-in for its server
+find_package(Qt6 QUIET COMPONENTS Gui Network)
+if(TARGET coplay AND TARGET SDL2::SDL2 AND Qt6Gui_FOUND AND Qt6Network_FOUND)
+	add_executable(viewerqueue-unit viewerqueue.cpp "${CMAKE_SOURCE_DIR}/gui/include/viewerqueuehost.h"
+		"${CMAKE_SOURCE_DIR}/gui/src/settings.cpp" "${CMAKE_SOURCE_DIR}/gui/include/settings.h" "${CMAKE_SOURCE_DIR}/gui/src/host.cpp")
+	target_include_directories(viewerqueue-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
+	target_link_libraries(viewerqueue-unit coplay chiaki-lib SDL2::SDL2 Qt6::Core Qt6::Gui Qt6::Network)
+	set_target_properties(viewerqueue-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
+	add_test(NAME viewerqueue COMMAND viewerqueue-unit)
+endif()
+
 # Controller skins: a file read and checked, and its pictures, the same as the page's (gui/src/skins.cpp,
 # web/js/skinrender.js) and drawn with QtSvg; the fixtures in test/fixtures are shared with the page's test
 find_package(Qt6 QUIET COMPONENTS Gui Svg)

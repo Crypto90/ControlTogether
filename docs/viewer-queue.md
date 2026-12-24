@@ -122,9 +122,13 @@ An account of another platform goes the same way in the same field: `UC…` for 
   (button, a key of its own, Stream Deck action `round-over`). With a limit the round ends by itself.
 - **Round over**: everybody who came from the queue leaves with "Your turn is over" (Bye `TurnOver`), and
   the next ones are called at once. **Keep them a round** starts the round again with the same players.
-- **Called**: the viewer's page gets the ticket and the room's invite and joins by itself. Who has not come
-  in within 60 s (**Skip who isn't there**) loses the turn, and the next one is called. The page keeps both until
-  the turn is over: loaded again meanwhile, it has **Join again**.
+- **Called**: the viewer's page gets the ticket and the room's invite and joins by itself. It is the invite itself, not a
+  link that leads to one. Who has not come in within 60 s (**Skip who isn't there**) loses the turn, and the next one is
+  called. The page keeps both until the turn is over: loaded again meanwhile, it has **Join again**. Called while another
+  room is being joined, the page and the apps join once nothing stands in the way; the apps for computers, iPhone and iPad
+  also once another session is over. The page gives the place up when it is in another room, the Android app when one leaves
+  the other session. The link of a queue one waits in keeps the place (on the page: opened in the same tab), and in one's
+  turn it leads back in.
 - **Nobody new in line** stops new entries; **End the queue** closes it for everybody.
 - A viewer hears `turn-soon` when they are next (with a limit: 30 s before the round ends) and `turn-now`
   when called.
