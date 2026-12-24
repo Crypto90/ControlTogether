@@ -2668,6 +2668,53 @@ test('the same sender key once more is taken only where it reaches further back'
   assert.deepEqual(early, []);
 });
 
+test('another controller or nameplate is told to the friends once it is on the card, whenever that is', { timeout: 120000 }, async (t) => {
+  if (!PHP) {
+    t.skip('php is not installed');
+    return;
+  }
+  const { url } = await friendsServer();
+  let failing = '';
+  const sent = [];
+  const over = (f) => (address, init) => {
+    const op = new URLSearchParams(init.body).get('op');
+    sent.push(op);
+    if (op !== failing) return f(address, init);
+    failing = '';
+    return Promise.resolve(new Response('Service Unavailable', { status: 503 }));
+  };
+  let a = await makeClient(url, 'Alice', new RecordingStore(), over);
+  const b = await makeClient(url, 'Bob');
+  for (const x of [a, b]) await x.enable();
+  await settle(a, b);
+  await befriend(a, b);
+  const seen = () => entry(b.friends, 'fp', a.fingerprint);
+  const looks = { '': ['galaxy', 'night-drive'], card_get: ['sakura', 'ember'], card_put: ['aurora', 'tide'] };
+  for (const [op, [plate, id]] of Object.entries(looks)) {
+    // Bob looks before the card is up, too: whatever he was told by then
+    failing = op;
+    await a.setPlate(plate);
+    await settle(a);
+    await refresh(b, a, b);
+    assert.equal(seen().plate, plate, op);
+    failing = op;
+    await a.setPad({ kind: 'skin', id, shape: 'ds' });
+    await settle(a);
+    await refresh(b, a, b);
+    assert.equal(seen().pad?.id, id, op);
+    assert.equal(failing, '');
+  }
+  // Told once for each change, not for each start of the page
+  sent.length = 0;
+  a = await reopened(url, a, 'Alice', () => {}, over);
+  await a.setPlate('aurora');
+  await a.setPad({ kind: 'skin', id: 'tide', shape: 'ds' });
+  await settle(a);
+  assert.ok(sent.includes('card_put') && !sent.includes('inbox_put'));
+  for (const x of [a, b]) x.close();
+  assert.deepEqual(early, []);
+});
+
 test('a new member of a group gets nothing written before, a member taken out nothing written after', { timeout: 240000 }, async (t) => {
   if (!PHP) {
     t.skip('php is not installed');

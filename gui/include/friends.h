@@ -522,6 +522,8 @@ class FriendsClient : public QObject
 		QByteArray profile_avatar;
 		QJsonObject profile_pad;
 		QString profile_plate;
+		/** Which of these two ("pad", "plate") were set since the app started: a change is told to the friends once it is on the card. */
+		QSet<QString> look_set;
 		/** What this app owns (SetOwned): {items, all}; empty until it is known. */
 		QJsonObject owned_now;
 		/** The note of what one owns for a friend ({t: owned, ...}); empty while nothing is known. */

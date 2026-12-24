@@ -221,7 +221,7 @@ find duplicates) and `at` (the writer's clock, milliseconds since 1970):
 | `unfriend` | ends a friendship | nothing |
 | `lk` | the sender's new link key (after **New friend link**), so friends can still open the profile | `lk` |
 | `own` | to the writer's own other devices: a friend's record changed, or the own friends key or link key | `friend` (the record: `fp`, `state`, `lk`, `token`, `my_token`, `fk`, `checked`, …; `removed: true` if it went), `fk`, `lk` |
-| `card` | the sender's card changed (a device came; to the own other devices also when one was taken off): fetch it again before the next message | nothing |
+| `card` | the sender's card changed (a device came, or another controller or nameplate; to the own other devices also when one was taken off), once the server has it: fetch it again before the next message | nothing |
 | `leave` | to every member of a group: the sender leaves; an admin takes them out | `group` |
 | `delete` | deletes one of the writer's own messages for everybody (1:1 as a payload, in a group as a group message, to the own devices inside `sync`) | `msg` (the message's `id`). A client deletes it only if that message is the sender's own; it keeps a stand-in ("Message deleted") in its place, without text, preview, card, plan, votes, reactions or quote |
 | `react` | a reaction to a message, given or taken back (1:1 as a payload, in a group as a group message, to the own devices inside `sync`) | `msg` (the message's `id`), `emoji` (one emoji, at most 16 bytes of UTF-8, the same rule as a session's chat: `coplay::ValidReaction`), `on`. At most 3 different ones per player and 12 per message |

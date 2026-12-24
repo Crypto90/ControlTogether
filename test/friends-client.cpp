@@ -850,7 +850,7 @@ static QString OwnDevice(const FriendsClient &c)
 }
 
 // A device taken off the card reads nothing more of a group, whoever was away and whatever got
-// lost; a new one is told of until the server answered that it has the card with it; and a sender key that comes twice
+// lost; what else is told once the server answered that it has the card; and a sender key that comes twice
 static void TakenOff(const QString &server, const QString &www, const QTemporaryDir &dir)
 {
 	// The server as Alice's devices and as Bob's reach it
@@ -879,7 +879,31 @@ static void TakenOff(const QString &server, const QString &www, const QTemporary
 	Befriend(*b(), *a(), at(bobs.url));
 	Befriend(*c, *a(), at(server));
 
-	const QString fa = a()->Fingerprint(), gid = a()->createGroup(QStringLiteral("Friday racing"), { b()->Fingerprint(), c->Fingerprint() });
+	// Another controller or nameplate is told once it is on the card, whenever that is
+	const QString fa = a()->Fingerprint();
+	auto seen = [&](const char *what) { return Entry(b()->Friends(), QStringLiteral("fp"), fa).value(QLatin1String(what)); };
+	const QMap<QString, QStringList> looks{ { QString(), { QStringLiteral("galaxy"), QStringLiteral("night-drive") } },
+		{ card_get, { QStringLiteral("sakura"), QStringLiteral("ember") } }, { card_put, { QStringLiteral("aurora"), QStringLiteral("tide") } } };
+	for(auto it = looks.constBegin(); it != looks.constEnd(); ++it)
+	{
+		for(const bool plate : { true, false })
+		{
+			if(!it.key().isEmpty())
+				alices.Instead(it.key(), overloaded);
+			if(plate)
+				a()->SetPlate(it.value().first());
+			else
+				a()->SetPad({ { QStringLiteral("kind"), QStringLiteral("skin") }, { QStringLiteral("id"), it.value().last() }, { QStringLiteral("shape"), QStringLiteral("ds") } });
+			Settle({ a() });
+			if(!it.key().isEmpty())
+				alices.Instead(it.key(), works);
+			// Bob looks before the card is up, too: whatever he was told by then
+			Refresh({ b(), a(), b() });
+			CHECK(plate ? seen("plate").toString() == it.value().first() : seen("pad").toMap().value(QStringLiteral("id")).toString() == it.value().last());
+		}
+	}
+
+	const QString gid = a()->createGroup(QStringLiteral("Friday racing"), { b()->Fingerprint(), c->Fingerprint() });
 	Settle({ a() });
 	for(int round = 0; round < 3; round++)
 		Refresh({ b(), c, a() });

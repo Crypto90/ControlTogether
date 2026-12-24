@@ -602,6 +602,8 @@ export class FriendsClient extends EventTarget {
   #profilePad = null;
   /** The own nameplate's id (nameplates.js), or '': friends see its frame and colours. */
   #profilePlate = '';
+  /** Which of these two ('pad', 'plate') were set since the page started: a change is told to the friends once it is on the card. */
+  #lookSet = new Set();
   /** What this app owns (setOwned), null while it does not know: a browser owns nothing it could tell. */
   #owned = null;
   /** The own invite code of Bring your friends (the looks server's), or '': on the card for new friends. */
@@ -782,16 +784,8 @@ export class FriendsClient extends EventTarget {
     const p = padField(pad);
     if (JSON.stringify(p) === JSON.stringify(this.#profilePad)) return Promise.resolve();
     this.#profilePad = p;
-    if (!this.#enabled) return Promise.resolve();
-    return this.#publishCard().then(async () => {
-      // Told once for each change, not for each start of the page: the last one told is kept
-      if (!this.#enabled || JSON.stringify(this.#state.pad ?? null) === JSON.stringify(p)) return;
-      this.#state.pad = p;
-      await this.#save();
-      for (const [fp, f] of Object.entries(this.#friendsObj())) {
-        if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, { t: 'card' }, false));
-      }
-    });
+    this.#lookSet.add('pad');
+    return this.#enabled ? this.#publishCard() : Promise.resolve();
   }
 
   /**
@@ -802,16 +796,8 @@ export class FriendsClient extends EventTarget {
     const p = plateField(id);
     if (p === this.#profilePlate) return Promise.resolve();
     this.#profilePlate = p;
-    if (!this.#enabled) return Promise.resolve();
-    return this.#publishCard().then(async () => {
-      if (!this.#enabled || (this.#state.plate || '') === p) return;
-      if (p) this.#state.plate = p;
-      else delete this.#state.plate;
-      await this.#save();
-      for (const [fp, f] of Object.entries(this.#friendsObj())) {
-        if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, { t: 'card' }, false));
-      }
-    });
+    this.#lookSet.add('plate');
+    return this.#enabled ? this.#publishCard() : Promise.resolve();
   }
 
   /**
@@ -3852,8 +3838,17 @@ export class FriendsClient extends EventTarget {
       this.#renewKeys(this.#state.fp);
       dev.tell = Date.now();
     }
+    // Another controller or nameplate: told once for each change, not for each start of the page
+    // (the last one told is kept), now that it is on the card
+    let look = false;
+    for (const key of this.#lookSet) {
+      if (JSON.stringify(this.#state[key] || null) === JSON.stringify(profile[key] || null)) continue;
+      look = true;
+      if (profile[key]) this.#state[key] = profile[key];
+      else delete this.#state[key];
+    }
     await this.#save();
-    if (newDevice) {
+    if (newDevice || look) {
       for (const [fp, f] of Object.entries(this.#friendsObj())) {
         if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, { t: 'card' }, false));
       }

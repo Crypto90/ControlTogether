@@ -678,29 +678,9 @@ void FriendsClient::SetPad(const QVariantMap &pad)
 	if(p == profile_pad)
 		return;
 	profile_pad = p;
-	if(!enabled)
-		return;
-	// On the card, and the friends told once for each change (not for each start of the app): the
-	// last one told is kept (docs/friends.md "Their controller")
-	QPointer<FriendsClient> self(this);
-	PublishCard([self, p] {
-		if(!self || !self->enabled)
-			return;
-		const QJsonValue told = self->state.value(QStringLiteral("pad"));
-		if((told.isObject() ? told.toObject() : QJsonObject()) == p)
-			return;
-		if(p.isEmpty())
-			self->state.remove(QStringLiteral("pad"));
-		else
-			self->state[QStringLiteral("pad")] = p;
-		self->Save();
-		const QJsonObject friends = self->state.value(QStringLiteral("friends")).toObject();
-		for(auto it = friends.constBegin(); it != friends.constEnd(); ++it)
-		{
-			if(it.value().toObject().value(QStringLiteral("state")).toString() == QLatin1String("friend"))
-				self->SendPayload(it.key(), QJsonObject{ { QStringLiteral("t"), QStringLiteral("card") } }, false);
-		}
-	});
+	look_set.insert(QStringLiteral("pad"));
+	if(enabled)
+		PublishCard();
 }
 
 /** What is owned, as told ({items, all}): only well-formed things, at most 600, sorted; empty for nothing usable. */
@@ -780,25 +760,9 @@ void FriendsClient::SetPlate(const QString &id)
 	if(p == profile_plate)
 		return;
 	profile_plate = p;
-	if(!enabled)
-		return;
-	// Like the controller: on the card, and the friends told once for each change
-	QPointer<FriendsClient> self(this);
-	PublishCard([self, p] {
-		if(!self || !self->enabled || self->state.value(QStringLiteral("plate")).toString() == p)
-			return;
-		if(p.isEmpty())
-			self->state.remove(QStringLiteral("plate"));
-		else
-			self->state[QStringLiteral("plate")] = p;
-		self->Save();
-		const QJsonObject friends = self->state.value(QStringLiteral("friends")).toObject();
-		for(auto it = friends.constBegin(); it != friends.constEnd(); ++it)
-		{
-			if(it.value().toObject().value(QStringLiteral("state")).toString() == QLatin1String("friend"))
-				self->SendPayload(it.key(), QJsonObject{ { QStringLiteral("t"), QStringLiteral("card") } }, false);
-		}
-	});
+	look_set.insert(QStringLiteral("plate"));
+	if(enabled)
+		PublishCard();
 }
 
 /** Bring your friends: minutes played together before a new friend vouches; how long one is new here. */
@@ -1362,7 +1326,7 @@ void FriendsClient::PublishCard(std::function<void()> after, bool leaving)
 		state[QStringLiteral("card")] = B64(out);
 		Save();
 		const int asked = card_asked, gen = generation;
-		Call(QStringLiteral("card_put"), { { QStringLiteral("card"), B64(out) } }, true, [this, new_device, leaving, off, seq = card.seq, asked, gen, after, under_way](bool put_ok, const QJsonObject &put_answer) {
+		Call(QStringLiteral("card_put"), { { QStringLiteral("card"), B64(out) } }, true, [this, new_device, leaving, off, seq = card.seq, profile, asked, gen, after, under_way](bool put_ok, const QJsonObject &put_answer) {
 			if(put_ok || CardRefused(put_answer.value(QStringLiteral("error")).toString()))
 				card_done = std::max(card_done, asked);
 			if(after)
@@ -1393,8 +1357,22 @@ void FriendsClient::PublishCard(std::function<void()> after, bool leaving)
 				dev[QStringLiteral("tell")] = static_cast<double>(NowMs());
 			}
 			state[QStringLiteral("device")] = dev;
+			// Another controller or nameplate: told once for each change, not for each start of the app
+			// (the last one told is kept), now that it is on the card
+			bool look = false;
+			for(const QString &key : look_set)
+			{
+				const QJsonValue shown = profile.value(key);
+				if(shown == state.value(key))
+					continue;
+				look = true;
+				if(shown.isUndefined())
+					state.remove(key);
+				else
+					state[key] = shown;
+			}
 			Save();
-			if(new_device)
+			if(new_device || look)
 			{
 				const QJsonObject friends = state.value(QStringLiteral("friends")).toObject();
 				for(auto it = friends.constBegin(); it != friends.constEnd(); ++it)
