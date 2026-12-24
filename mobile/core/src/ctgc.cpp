@@ -11,6 +11,7 @@
 #include "ctlive_internal.h"
 #include "ctguest_internal.h"
 #include "ctgc_own.h"
+#include "ctsearch.h"
 
 #include <coplay/gamecomputer.h>
 #include <coplay/protocol.h>
@@ -124,6 +125,24 @@ bool AddressOf(const std::string &text, Address &out)
 	return true;
 }
 
+/** The addresses of a comma-separated list, as typed. */
+void AddressesOf(const char *addresses, std::vector<Address> &to)
+{
+	const std::string list = addresses ? addresses : "";
+	size_t at = 0;
+	while(at < list.size())
+	{
+		size_t end = list.find(',', at);
+		if(end == std::string::npos)
+			end = list.size();
+		const std::string one = list.substr(at, end - at);
+		Address a;
+		if(!one.empty() && AddressOf(one, a))
+			to.push_back(a);
+		at = end + 1;
+	}
+}
+
 std::string InfoJson(const GameComputerInfo &i)
 {
 	std::string j = "{\"id\":\"" + GameComputerIdToString(i.id) + "\"";
@@ -138,6 +157,17 @@ std::string InfoJson(const GameComputerInfo &i)
 		j += (w ? "," : "") + Q(i.wake[w]);
 	j += "]}";
 	return j;
+}
+
+int FindInto(const std::vector<Address> &to, uint32_t timeout_ms, uint32_t gap_ms, char *out, size_t out_size)
+{
+	const std::vector<GameComputerInfo> found = FindGameComputers(to, timeout_ms ? timeout_ms : 800, gap_ms);
+	std::string j = "[";
+	for(size_t i = 0; i < found.size(); i++)
+		j += (i ? "," : "") + InfoJson(found[i]);
+	j += "]";
+	Put(j, out, out_size);
+	return static_cast<int>(found.size());
 }
 
 } // namespace
@@ -195,26 +225,21 @@ int ct_gc_find(const char *addresses, uint32_t timeout_ms, char *out, size_t out
 	Address broadcast;
 	if(ParseAddress("255.255.255.255", kGameComputerPort, broadcast))
 		to.push_back(broadcast);
-	const std::string list = addresses ? addresses : "";
-	size_t at = 0;
-	while(at < list.size())
+	AddressesOf(addresses, to);
+	return FindInto(to, timeout_ms, 0, out, out_size);
+}
+
+int ct_gc_find_each(const char *addresses, int around, uint32_t timeout_ms, char *out, size_t out_size)
+{
+	std::vector<Address> to;
+	AddressesOf(addresses, to);
+	Address one;
+	for(uint32_t a : around ? ctinternal::AddressesAroundUs() : std::vector<uint32_t>())
 	{
-		size_t end = list.find(',', at);
-		if(end == std::string::npos)
-			end = list.size();
-		const std::string one = list.substr(at, end - at);
-		Address a;
-		if(!one.empty() && AddressOf(one, a))
-			to.push_back(a);
-		at = end + 1;
+		if(ParseAddress(ctinternal::AddressText(a), kGameComputerPort, one))
+			to.push_back(one);
 	}
-	const std::vector<GameComputerInfo> found = FindGameComputers(to, timeout_ms ? timeout_ms : 800);
-	std::string j = "[";
-	for(size_t i = 0; i < found.size(); i++)
-		j += (i ? "," : "") + InfoJson(found[i]);
-	j += "]";
-	Put(j, out, out_size);
-	return static_cast<int>(found.size());
+	return FindInto(to, timeout_ms, around ? ctinternal::SearchEach::kGapMs : 0, out, out_size);
 }
 
 void ct_gc_new_app_id(char *out, size_t out_size)

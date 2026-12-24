@@ -503,6 +503,14 @@ int ct_room_code_open(const uint8_t alias[64], const char *sealed_base64url, cha
  */
 typedef struct ct_finder ct_finder;
 ct_finder *ct_finder_new(const char *address, void (*found)(void *user, const char *json), void *user);
+/*
+ * The same without asking the whole network at once, which iOS lets no app do without an entitlement of
+ * Apple's: `known` (addresses or names, comma-separated, may be empty) and whoever answered every second, the
+ * other addresses of the own network one after the other, every 20 seconds.
+ */
+ct_finder *ct_finder_new_each(const char *known, void (*found)(void *user, const char *json), void *user);
+/* 1 while the system lets nothing out to the local network (iOS: Local Network is off for the app). */
+int ct_finder_blocked(ct_finder *finder);
 void ct_finder_free(ct_finder *finder);
 
 /*
@@ -614,6 +622,11 @@ int ct_keypad_state(ct_keypad *keypad, uint64_t now_ms, ct_pad *pad);
  * "version","openApp"}]; how many. Blocking.
  */
 int ct_gc_find(const char *addresses, uint32_t timeout_ms, char *out, size_t out_size);
+/*
+ * The same without asking the whole network at once (ct_finder_new_each): only `addresses`, and with `around`
+ * the other addresses of the own network too, one after the other (about two seconds more).
+ */
+int ct_gc_find_each(const char *addresses, int around, uint32_t timeout_ms, char *out, size_t out_size);
 /* A new id for this app with game computers (32 hex digits): made once and kept. */
 void ct_gc_new_app_id(char *out, size_t out_size);
 /* Asks a game computer to show a PIN for pairing: 1 when it shows one; 0 and why. Blocking. */

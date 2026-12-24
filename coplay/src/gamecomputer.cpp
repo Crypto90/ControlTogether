@@ -900,7 +900,7 @@ bool OpenGcHandshake(const Key &hello_key, const uint8_t *data, size_t size, std
 
 // ------------------------------------------------------------------ the app's short exchanges
 
-std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, uint32_t timeout_ms)
+std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, uint32_t timeout_ms, uint32_t gap_ms)
 {
 	std::vector<GameComputerInfo> found;
 	if(to.empty())
@@ -919,21 +919,26 @@ std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, 
 		}
 		return &s;
 	};
+	auto ask = [&](const Address &a) {
+		if(UdpSocket *s = socket_for(a))
+			s->SendTo(reinterpret_cast<const uint8_t *>(search.data()), search.size(), a);
+	};
 	auto send_all = [&]() {
 		for(const Address &a : to)
-		{
-			if(UdpSocket *s = socket_for(a))
-				s->SendTo(reinterpret_cast<const uint8_t *>(search.data()), search.size(), a);
-		}
+			ask(a);
 	};
-	send_all();
 	const uint64_t start = NowMs();
+	size_t asked = 0; // with a gap
+	if(!gap_ms)
+		send_all();
 	uint64_t last_send = start;
 	uint8_t buf[2048];
-	while(ElapsedMs(NowMs(), start) < timeout_ms)
+	while(ElapsedMs(NowMs(), start) < timeout_ms + static_cast<uint64_t>(gap_ms) * to.size())
 	{
+		while(gap_ms && asked < to.size() && ElapsedMs(NowMs(), start) >= static_cast<uint64_t>(gap_ms) * asked)
+			ask(to[asked++]);
 		// A lost search is asked again halfway
-		if(ElapsedMs(NowMs(), last_send) > std::max<uint32_t>(timeout_ms / 2, 100) && last_send == start)
+		if(!gap_ms && ElapsedMs(NowMs(), last_send) > std::max<uint32_t>(timeout_ms / 2, 100) && last_send == start)
 		{
 			send_all();
 			last_send = NowMs();

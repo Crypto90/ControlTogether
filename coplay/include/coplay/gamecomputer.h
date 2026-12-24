@@ -1134,9 +1134,10 @@ class GameComputerServer
 /**
  * Asks the given addresses (broadcast addresses too: the app lists its networks' own) who is a
  * game computer, for `timeout_ms`. Answers from the same game computer under several addresses
- * count once (the first).
+ * count once (the first). With `gap_ms` they are asked one after the other, that far apart and once
+ * each (a phone's search address by address), and `timeout_ms` counts from the last.
  */
-std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, uint32_t timeout_ms);
+std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, uint32_t timeout_ms, uint32_t gap_ms = 0);
 
 /**
  * The app's answer to a search while its computer is no game computer (0.8.1): it holds the game

@@ -71,13 +71,20 @@ final class ConsoleStore {
     var fps: Int { let f = d.integer(forKey: "console_fps"); return f == 0 ? 60 : f }
 }
 
-/// Looking for consoles on the network while it lives.
+/// Looking for consoles on the network while it lives: one's own at their addresses and `address` first, then the
+/// others of the network one by one. iOS sends no question to everybody at once for an app without Apple's
+/// multicast entitlement, which a copy signed with one's own Apple ID cannot have.
 final class ConsoleFinder: ObservableObject {
     @Published private(set) var found: [String: FoundConsole] = [:]
+    /// iOS lets the app ask nobody in the local network (Settings › Privacy & Security › Local Network).
+    @Published private(set) var blocked = false
     private var handle: OpaquePointer?
+    private var look: Timer?
+    private var refused = 0
 
     init(address: String = "") {
-        handle = ct_finder_new(address, { user, json in
+        let known = ([address] + ConsoleStore().list.map(\.host)).filter { !$0.isEmpty }.joined(separator: ",")
+        handle = ct_finder_new_each(known, { user, json in
             guard let user, let json, let data = String(cString: json).data(using: .utf8),
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             let finder = Unmanaged<ConsoleFinder>.fromOpaque(user).takeUnretainedValue()
@@ -87,17 +94,27 @@ final class ConsoleFinder: ObservableObject {
                                  titleId: o["titleId"] as? String ?? "")
             DispatchQueue.main.async { finder.found[c.host] = c }
         }, Unmanaged.passUnretained(self).toOpaque())
+        // Said after a few seconds of it: iOS says no as well while its own question is on the screen
+        look = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self, let h = self.handle else { return }
+            self.refused = ct_finder_blocked(h) != 0 ? self.refused + 1 : 0
+            if self.blocked != (self.refused >= 5) { self.blocked = self.refused >= 5 }
+        }
     }
 
     var works: Bool { handle != nil }
 
     func close() {
+        look?.invalidate()
         guard let h = handle else { return }
         handle = nil
         DispatchQueue.global().async { ct_finder_free(h) }
     }
 
-    deinit { if let h = handle { ct_finder_free(h) } }
+    deinit {
+        look?.invalidate()
+        if let h = handle { ct_finder_free(h) }
+    }
 }
 
 /// Signing in with PlayStation on Sony's own page (as the desktop app does it): its redirect's code
@@ -276,18 +293,22 @@ final class GameComputerStore {
     }
 }
 
-/// Looking for game computers every few seconds while it lives.
+/// Looking for game computers every few seconds while it lives: the paired ones, `address` and whoever answered, and
+/// every fifth time the other addresses of the network one by one (ConsoleFinder says why).
 final class GameComputerFinder: ObservableObject {
     @Published private(set) var found: [String: FoundGameComputer] = [:]
     private var running = true
-    private let address: String
 
     init(address: String = "") {
-        self.address = address
+        let known = [address] + GameComputerStore().list.map(\.address)
         Thread.detachNewThread { [weak self] in
+            var times = 0
+            var seen: [String] = []
             while let self, self.running {
                 var out = [CChar](repeating: 0, count: 16384)
-                ct_gc_find(self.address, 800, &out, out.count)
+                let ask = Set(known + seen).filter { !$0.isEmpty }.joined(separator: ",")
+                ct_gc_find_each(ask, times % 5 == 0 ? 1 : 0, 800, &out, out.count)
+                times += 1
                 if let data = String(cString: out).data(using: .utf8), let a = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
                     var map: [String: FoundGameComputer] = [:]
                     for o in a where !(o["openApp"] as? Bool ?? false) {
@@ -300,6 +321,7 @@ final class GameComputerFinder: ObservableObject {
                                                   system: o["system"] as? String ?? "", kind: o["kind"] as? String ?? "")
                         map[g.id] = g
                     }
+                    seen = map.values.map(\.address)
                     DispatchQueue.main.async { self.found = map }
                 }
                 for _ in 0..<30 where self.running { Thread.sleep(forTimeInterval: 0.1) }
