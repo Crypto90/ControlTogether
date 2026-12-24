@@ -14257,6 +14257,69 @@ TEST(net_friends_get_the_computer_others_never)
 	CHECK(WaitFor([&] { return Proven(h, sl); }, 2000));
 }
 
+TEST(friend_removed_is_found_by_proof_or_name_or_said_to_be_unsure)
+{
+	const auto fp = [](uint8_t n) { fc::Id16 id{}; id[0] = n; return id; };
+	const auto guest = [&](const char *name, uint8_t proven = 0) {
+		GuestInfo g;
+		g.name = name;
+		g.friend_proven = proven != 0;
+		g.friend_fp = fp(proven);
+		return g;
+	};
+	const auto find = [&](const std::vector<GuestInfo> &guests) {
+		return FindFriend(guests, fp(1), [](const std::string &name) { return name == "Tom"; });
+	};
+	// By what they proved, whatever they are called; without a proof by the name
+	FriendInRoom found = find({ guest("Mia"), guest("Somebody", 1), guest("Tom", 2) });
+	CHECK(found.guests.size() == 1 && found.guests[0].name == "Somebody" && !found.unsure);
+	found = find({ guest("Mia"), guest("Tom") });
+	CHECK(found.guests.size() == 1 && found.guests[0].name == "Tom" && found.NewKey() == NewKeyFor::GuestsInside);
+	// Nobody is: it may be whoever proved nothing
+	found = find({ guest("Mia"), guest("Ann", 2) });
+	CHECK(found.guests.empty() && found.unsure && found.NewKey() == NewKeyFor::ProvenInside);
+	// Everybody proved to be somebody else, or nobody is in
+	found = find({ guest("Ann", 2), guest("Tom", 3) });
+	CHECK(found.guests.empty() && !found.unsure && found.NewKey() == NewKeyFor::GuestsInside);
+	CHECK(!find({}).unsure);
+}
+
+TEST(net_a_new_invite_after_a_friend_was_removed_goes_to_nobody_who_may_be_them)
+{
+	fc::Identity host_id, ann_id, tom_id;
+	CHECK(fc::MakeIdentity(host_id) && fc::MakeIdentity(ann_id) && fc::MakeIdentity(tom_id));
+	// Tom is in under another name, with an app that proves who he is or with one that does not
+	for(const bool proves : { true, false })
+	{
+		TestHost h(4);
+		const Invite invite = h.MakeInvite();
+		TestGuest ann(invite, "Ann", 0, 3000, {}, 0x1111, 1500, WithFriends(ann_id, { host_id }));
+		TestGuest mia(invite, "Mia", 0, 3000, {}, 0x2222);
+		TestGuest tom(invite, "Somebody", 0, 3000, {}, 0x3333, 1500, proves ? WithFriends(tom_id, { host_id }) : nullptr);
+		CHECK(ann.Connect() && mia.Connect() && tom.Connect());
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 3; }, 2000));
+		h.host->SetFriendCheck(&host_id);
+		CHECK(WaitFor([&] { return Proven(h, ann.client->Welcome().slot) && Proven(h, tom.client->Welcome().slot) == proves; }, 2000));
+
+		const FriendInRoom found = FindFriend(h.host->Guests(), tom_id.fp, [](const std::string &name) { return name == "Tom"; });
+		CHECK(found.guests.size() == (proves ? 1u : 0u));
+		for(const GuestInfo &g : found.guests)
+			h.host->KickGuest(g.slot, true);
+		h.config.secret = GenerateSecret();
+		h.host->SetSecret(h.config.secret, found.NewKey());
+		CHECK(WaitFor([&] { return ann.NewInvite().secret == h.config.secret; }, 2000));
+		if(proves)
+			CHECK(WaitFor([&] { return mia.NewInvite().secret == h.config.secret; }, 2000));
+		else
+		{
+			// Who did not prove to be somebody else stays, and is not handed it
+			SleepMs(1000);
+			CHECK(mia.NewInvites().empty() && h.host->Guests().size() == 3);
+		}
+		CHECK(tom.NewInvites().empty() && tom.disconnects == (proves ? 1 : 0));
+	}
+}
+
 /** A guest by hand, straight to the host: its Hello and Welcome, then sealed packets both ways. */
 struct RawGuest
 {

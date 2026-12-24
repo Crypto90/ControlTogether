@@ -440,7 +440,7 @@ Popup {
         return {
             text: qsTr("Also make a new private invite"),
             note: hosted && !hosted.coplayPublic
-                  ? qsTr("%1 may have the one you use now. If they are in your session, they are removed; who else is in gets the new one.").arg(name)
+                  ? qsTr("%1 may have the one you use now. If your session recognises them by their app or their name, they are removed and who else is in gets the new one; if not, you are told.").arg(name)
                   : qsTr("%1 may have the one you use now. Send the new one to friends who join with an invite.").arg(name),
             on: !!friendFor(fp)
         };

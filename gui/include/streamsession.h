@@ -84,7 +84,7 @@ struct AVFrame;
 namespace coplay { class Client; class Host; struct ClientConfig; struct Invite; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
 namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; struct Emote; struct QueueControl; }
 struct CoPlayState;
-namespace coplay { struct HostMemory; }
+namespace coplay { struct HostMemory; enum class NewKeyFor : uint8_t; }
 struct CoPlayChatState;
 struct CoPlayRejoin;
 
@@ -1431,6 +1431,8 @@ class StreamSession : public QObject
 		void CoPlayArmTurnNotice();
 		/** A new session key is in use: the invites, the public room, and who wants to know. */
 		void CoPlayUseSecret(const std::array<uint8_t, 16> &secret); // a coplay::Secret
+		/** coplayNewInvite(), and who in the room is handed it. */
+		void CoPlayNewInvite(coplay::NewKeyFor tell);
 		/** Empties the chat (a new group). */
 		void CoPlayClearChat();
 		void SetCoPlayMixMode(int mode);
@@ -1446,7 +1448,8 @@ class StreamSession : public QObject
 		/**
 		 * The host removed or blocked a friend: out of the room first, if they are in, then a new invite for who else is.
 		 * Who proved to be a friend (coplayLookForFriends()) is that one, whatever their name; of anybody else the
-		 * name says it. They stay out for the rest of the session.
+		 * name says it. They stay out for the rest of the session. Where that finds nobody, the new invite goes only to
+		 * those who proved to be somebody else, and the host is told (coplay::FindFriend()).
 		 */
 		void CoPlayNewInviteWithout(const QString &fp, const QString &name);
 		/** Asks who in the room is on the friends list, for a while: only friends answer, with their own app (docs/remote-desktop.md). */

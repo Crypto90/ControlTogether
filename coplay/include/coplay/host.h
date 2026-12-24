@@ -78,6 +78,8 @@ enum class NewKeyFor : uint8_t
 	 * of the viewer queue (HelloPayload::ticket): the queue lets them in, for one turn.
 	 */
 	GuestsInside = 1,
+	/** Of those only who proved who they are on a friends list (GuestInfo::friend_proven). */
+	ProvenInside = 2,
 };
 
 /** Somebody who knocked and waits for the host to let them in (JoinPolicy::Ask). */
@@ -280,6 +282,21 @@ struct GuestInfo
 	/** It came in with this ticket of the viewer queue (Host::AddTicket), else empty. */
 	std::string ticket;
 };
+
+/** Who in a room is a friend the host removed or blocked (FindFriend()). */
+struct FriendInRoom
+{
+	/** The guests who are: by the friends identity they proved, or without one by their name. */
+	std::vector<GuestInfo> guests;
+	/** Nobody is, as far as it can be told: who proved no friends identity may be them, under another name. */
+	bool unsure = false;
+
+	/** Who else gets the key of the new invite, once `guests` are out (Host::SetSecret()). */
+	NewKeyFor NewKey() const { return unsure ? NewKeyFor::ProvenInside : NewKeyFor::GuestsInside; }
+};
+
+/** Looks for a friend in a room (Host::Guests()): `fp` is their fingerprint, `named` whether a guest's name is theirs. */
+FriendInRoom FindFriend(const std::vector<GuestInfo> &guests, const friends::Id16 &fp, const std::function<bool(const std::string &name)> &named);
 
 /** What a guest who comes in with a ticket of the viewer queue may use from its first moment (Host::AddTicket). */
 struct TicketRights

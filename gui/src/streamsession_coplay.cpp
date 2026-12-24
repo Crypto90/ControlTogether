@@ -2552,10 +2552,15 @@ void StreamSession::coplaySetTurnOrder(const QVariantList &places)
 
 void StreamSession::coplayNewInvite()
 {
+	CoPlayNewInvite(coplay::NewKeyFor::GuestsInside);
+}
+
+void StreamSession::CoPlayNewInvite(coplay::NewKeyFor tell)
+{
 	if(!IsCoPlayHosting())
 		return;
 	const coplay::Secret secret = coplay::GenerateSecret();
-	coplay->host->SetSecret(secret, coplay::NewKeyFor::GuestsInside);
+	coplay->host->SetSecret(secret, tell);
 	CoPlayUseSecret(secret);
 	CHIAKI_LOGI(GetChiakiLog(), "Play Together: new invite; the ones handed out before do not get in any more");
 }

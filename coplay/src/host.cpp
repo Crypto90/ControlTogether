@@ -3055,6 +3055,20 @@ size_t Host::MaxGuests()
 	return config.max_guests;
 }
 
+FriendInRoom FindFriend(const std::vector<GuestInfo> &guests, const friends::Id16 &fp, const std::function<bool(const std::string &name)> &named)
+{
+	FriendInRoom found;
+	for(const GuestInfo &g : guests)
+	{
+		if(g.friend_proven ? g.friend_fp == fp : named(g.name))
+			found.guests.push_back(g);
+		else if(!g.friend_proven)
+			found.unsure = true;
+	}
+	found.unsure = found.unsure && found.guests.empty();
+	return found;
+}
+
 void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 {
 	Deferred d;
@@ -3092,7 +3106,7 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 		for(auto &entry : guests)
 		{
 			Guest &g = *entry.second;
-			const bool told = tell == NewKeyFor::GuestsInside && g.ticket.empty();
+			const bool told = g.ticket.empty() && (tell == NewKeyFor::GuestsInside || (tell == NewKeyFor::ProvenInside && g.friend_proven));
 			g.new_key_since_ms = 0;
 			g.new_key_sent_ms = 0;
 			if(told)

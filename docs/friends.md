@@ -256,8 +256,10 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
   before removing or blocking a friend has one choice, on at first: **Also make a new private invite**. It is
   the invite of the computer you answer on, and it counts at once: a private session that runs goes on with the new
   one, which everybody in it is handed. That friend leaves it first, if they are in: known by their friends identity
-  where their app answers to it, otherwise by their name. Off, the invite stays. Phones and tablets have a new invite
-  for every session, so there is nothing to choose.
+  where their app answers to it, otherwise by their name. When nobody in the session is recognised as them, everybody
+  stays, the new invite goes only to players whose app proved that they are somebody else, and a notice tells you:
+  remove the player yourself if one of them is that friend, and send the new invite to who needs it. Off, the invite
+  stays. Phones and tablets have a new invite for every session, so there is nothing to choose.
 - **Groups:** the one who made a group and the admins they choose can **remove** members and **ban**
   them: everybody's sender keys are made anew without them, and the group box refuses the banned
   one's token. **Who can add people** is a group setting. Who is in a group is part of the group's
