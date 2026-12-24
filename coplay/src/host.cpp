@@ -728,6 +728,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	if(std::find(seen_nonces.begin(), seen_nonces.end(), hello.guest_nonce) != seen_nonces.end())
 		return;
 
+	KeepTicket(hello);
 	switch(CheckAdmission(hello, false, from.Network(), now_ms, d))
 	{
 		case Admission::In:
@@ -2799,6 +2800,17 @@ const Host::Ticket *Host::TicketOf(const HelloPayload &hello, uint64_t now_ms) c
 	return it->second.expires_ms > now_ms ? &it->second : nullptr;
 }
 
+void Host::KeepTicket(HelloPayload &hello) const
+{
+	if(!hello.ticket.empty() || !hello.player_id)
+		return;
+	for(const auto &entry : tickets)
+	{
+		if(entry.second.player == hello.player_id)
+			hello.ticket = entry.first;
+	}
+}
+
 void Host::ApplyTicket(Guest &g, const HelloPayload &hello, uint64_t now_ms)
 {
 	const Ticket *t = TicketOf(hello, now_ms);
@@ -4036,8 +4048,7 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 		}
 		return Admission::In;
 	}
-	// Who is in, or was in this session, comes back without being asked again. Not who is in with a ticket: that
-	// one comes back with it
+	// Who is in, or was in this session, comes back without being asked again. Not a viewer whose turn is over
 	bool known = admitted_players.count(player) > 0;
 	for(auto &entry : guests)
 		known = known || (hello.player_id && entry.second->player_id == hello.player_id && entry.second->ticket.empty());
@@ -4562,6 +4573,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 		return;
 	}
 
+	KeepTicket(hello);
 	switch(CheckAdmission(hello, gate.browser, NetworkOf(gate.address), now_ms, d))
 	{
 		case Admission::In:

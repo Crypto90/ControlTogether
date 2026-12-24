@@ -1365,6 +1365,8 @@ let queueWait = null;
 let queueId = '';
 let queueLinkName = '';
 let queueTicket = '';
+/** The one the session was joined with, or '': a connection that breaks comes back with it. */
+let turnTicket = '';
 /** After a turn of the queue: "Get in line again" on the card that says so. */
 let afterTurn = '';
 /** What the host does not let us do right now (P.RIGHT_*): the webcam stays off, the chat closed. */
@@ -1955,11 +1957,12 @@ function shownController(s) {
   else s.setController(shownKind(pad.shownKind, sessionShape), pad.battery);
 }
 
-function makeSession() {
+function makeSession(again = false) {
   // Controller shape (Controller skins…): for this session, as the look is
   sessionShape = skins.shape;
-  // Called by a streamer's viewer queue: its ticket, for this join only
-  const ticket = queueTicket;
+  // Called by a streamer's viewer queue: its ticket, for this join and for coming back during this turn (rejoin())
+  const ticket = again ? turnTicket : queueTicket;
+  turnTicket = ticket;
   queueTicket = '';
   const s = new Session({
     ticket,
@@ -2875,7 +2878,7 @@ async function rejoin(text) {
   const deadline = performance.now() + REJOIN_MS;
   let lastProblem = '';
   while (!leaving && performance.now() < deadline) {
-    const attempt = makeSession();
+    const attempt = makeSession(true);
     attempt.h.onStatus = () => {};
     session = attempt;
     try {

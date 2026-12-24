@@ -1067,6 +1067,8 @@ class Host
 		bool ViewersDoor() const { return queue_door || viewers_key == config.secret; }
 		/** The ticket of a Hello this host holds for that player, or null. */
 		const Ticket *TicketOf(const HelloPayload &hello, uint64_t now_ms) const;
+		/** Who plays with a ticket and comes back without it (a page whose connection broke) comes back with it. */
+		void KeepTicket(HelloPayload &hello) const;
 		/** EndTurn() with the mutex held; `g` is gone after it. */
 		void TurnOver(Guest &g, Deferred &d);
 		/** A guest who came in with a ticket gets its rights and plays. */

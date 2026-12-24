@@ -36,9 +36,9 @@ they read the chat while you are live from them (since 1.4.5).
 off, the room gets a new invite, and a notice says so: who is in has it by themselves, the viewers do not. And once
 the session is over, a computer makes a new private invite for the next one (phones and tablets have a new one for every
 session anyway). Friends in your Friends list get in through your status as before; send everybody else the new one. A
-console that reconnects, sleeps or is replaced by another source is still the same session. Its queue is off then, and
-whoever is new and comes with an invite from before knocks, whatever **Who gets in** says, until there is a new invite.
-A room link of your own leads to your room again once the queue is off: if it stands on your stream, choose
+console that reconnects, sleeps or gives way to another source is still the same session. On a computer the queue is off
+then, and whoever is new and comes with an invite from before knocks, whatever **Who gets in** says, until there is a
+new invite. A room link of your own leads to your room again once the queue is off: if it stands on your stream, choose
 **Ask to join** under **Who gets in** first.
 
 ## A guest runs the queue
@@ -127,7 +127,8 @@ same kind. The host enforces them itself, so a modified app cannot get round the
 - **Hello**: a trailing `ticket` (str8) after the wears. A host that does not know a ticket admits as
   before; a ticket that this host does not hold (missed, used up) is refused.
 - **Host**: `AddTicket(ticket, name, rights, valid_ms)`, `DropTicket`; a ticket lets its holder in past
-  "Ask to join" and a locked room, once; its rights apply from the first moment. `GuestInfo` names the
+  "Ask to join" and a locked room, once; its rights apply from the first moment. Its player comes back
+  with it for as long as the turn lasts, also without naming it (pages before 1.4.7). `GuestInfo` names the
   ticket, `SetGuestCamBlocked`, `SetGuestChatBlocked`, `EndTurn(slot)` (Bye `TurnOver`, forgets the
   player so a later knock is a knock).
 - **Session state**: a trailing byte with this guest's own rights (`kRightNoCamera`, `kRightNoChat`,

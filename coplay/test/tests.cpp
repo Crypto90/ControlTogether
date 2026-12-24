@@ -7202,22 +7202,26 @@ TEST(net_a_viewer_of_a_queue_is_in_with_its_ticket_alone)
 	TestGuest kiro(invite, "Kiro", kWantAll, 3000, {}, 0x6262, 1500, [](ClientConfig &c) { c.ticket = "t-kiro"; });
 	CHECK(luna.Connect() && kiro.Connect());
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
-	// The same player without its ticket while it plays: a knock, as from anybody, and the turn goes on
-	Knocker bare(invite, "Luna", 0x6161);
-	CHECK(WaitFor([&] { return h.host->Pending().size() == 1 && bare.waiting; }, 2000));
-	CHECK(h.host->Guests().size() == 2);
-	for(const PendingGuest &p : h.host->Pending())
-		h.host->Admit(p.id, false);
+	// Back without it, as a page whose connection broke: in at once, still for that turn alone
+	TestGuest back(invite, "Luna", kWantAll, 3000, {}, 0x6161);
+	CHECK(back.Connect());
+	CHECK(h.host->Pending().empty() && h.host->Guests().size() == 2);
+	for(const GuestInfo &g : h.host->Guests())
+		CHECK(g.ticket == (g.name == "Luna" ? "t-luna" : "t-kiro"));
 	h.host->DropTicket("t-luna");
-	h.host->EndTurn(luna.client->Welcome().slot);
-	CHECK(WaitFor([&] { return luna.disconnects == 1; }, 2000));
+	h.host->EndTurn(back.client->Welcome().slot);
+	CHECK(WaitFor([&] { return back.disconnects == 1; }, 2000));
+	CHECK(back.reason == DisconnectReason::TurnOver);
+	Knocker again(invite, "Luna", 0x6161);
+	CHECK(WaitFor([&] { return h.host->Pending().size() == 1 && again.waiting; }, 2000));
+	CHECK(h.host->Guests().size() == 1);
 	// Off: whose turn the queue did not end leaves too, and gets no new invite
 	h.host->SetQueueDoor(false);
 	CHECK(WaitFor([&] { return kiro.disconnects == 1; }, 2000));
 	CHECK(kiro.reason == DisconnectReason::TurnOver);
 	h.host->SetSecret(GenerateSecret(), NewKeyFor::GuestsInside);
 	SleepMs(300);
-	CHECK(h.host->Guests().empty() && kiro.NewInvites().empty() && luna.NewInvites().empty());
+	CHECK(h.host->Guests().empty() && kiro.NewInvites().empty() && back.NewInvites().empty());
 }
 
 TEST(net_a_room_that_goes_on_after_a_queue_lets_nobody_new_in_with_the_viewers_invite)
