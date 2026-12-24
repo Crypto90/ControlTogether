@@ -3,7 +3,7 @@
 // The setting sets (gui/src/settings.cpp), in a folder of the test's own: a set renamed keeps everything in it,
 // also by upper and lower case alone and where both names lead to one store, as on Windows. A settings file opened
 // takes the place of its own set alone, which is kept in a file first, and any other file changes nothing. And a set's
-// private invite, made new when strangers may have it.
+// private invite, made new when strangers may have it, also when it comes with an opened file.
 //
 //   build/test/settings-unit
 
@@ -359,6 +359,78 @@ static void InvitesNotNoted()
 	CHECK(s.RenewCoPlaySecretAfterStrangers());
 }
 
+/** A file whose private invite strangers may have got after it was saved: opened, it is made new, once. The set's own stays. */
+static void InvitesInFiles(const QString &dir)
+{
+	enum class Saved { NoStrangersYet, AfterTheQueue, BeforeInvitesWereNoted };
+	enum class Then { Nothing, TheQueue, AnotherComputer };
+	struct { const char *name; Saved saved; Then then; bool renewed; } files[] = {
+		{ "opened at once", Saved::NoStrangersYet, Then::Nothing, false },
+		{ "opened at once, the queue used before", Saved::AfterTheQueue, Then::Nothing, false },
+		{ "opened at once, nothing noted in it", Saved::BeforeInvitesWereNoted, Then::Nothing, false },
+		{ "the queue used for the first time since", Saved::NoStrangersYet, Then::TheQueue, true },
+		{ "the queue used again since", Saved::AfterTheQueue, Then::TheQueue, true },
+		{ "the queue used since, nothing noted in it", Saved::BeforeInvitesWereNoted, Then::TheQueue, true },
+		{ "another computer, no queue ever", Saved::NoStrangersYet, Then::AnotherComputer, false },
+		{ "another computer, the queue used before", Saved::AfterTheQueue, Then::AnotherComputer, true },
+		{ "another computer, nothing noted in it", Saved::BeforeInvitesWereNoted, Then::AnotherComputer, true },
+	};
+	// A session with the queue on, and its end
+	const auto queue = [](Settings &s) {
+		s.SetValue("coplay/queue/seats", 2);
+		s.SetCoPlaySecretWithStrangers(s.GetCoPlaySecret());
+		CHECK(s.RenewCoPlaySecretAfterStrangers());
+		s.SetCoPlayNewInviteUnsaid(false);
+	};
+	// A computer that does not have the set, nor a key for the queue
+	const auto without = []() {
+		Settings s{QString()};
+		s.SetCurrentProfile(QString());
+		s.DeleteProfile("files");
+		QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName() + "-files").clear();
+		QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName()).remove("queue/key");
+	};
+	const QString path = dir + "/invite.ini";
+	QString problem, kept;
+	for(const auto &one : files)
+	{
+		const int failed_before = failed;
+		without();
+		QFile::remove(path);
+		QString saved;
+		{
+			Settings s("files");
+			s.SetCurrentProfile("files");
+			s.SetCoPlaySecret("friends");
+			CHECK(!s.RenewCoPlaySecretAfterStrangers());
+			if(one.saved != Saved::NoStrangersYet)
+				queue(s);
+			saved = s.GetCoPlaySecret();
+			s.ExportSettings(path);
+			if(one.saved == Saved::BeforeInvitesWereNoted)
+			{
+				QSettings file(path, QSettings::IniFormat);
+				CHECK(file.contains("coplay/secret_with_strangers"));
+				file.remove("coplay/secret_with_strangers");
+			}
+			if(one.then == Then::TheQueue)
+				queue(s);
+		}
+		if(one.then == Then::AnotherComputer)
+			without();
+		CHECK(Settings(QString()).ImportSettings(path, &problem, &kept));
+		// The app looks at the set as it comes into use
+		Settings s("files");
+		CHECK(s.RenewCoPlaySecretAfterStrangers() == one.renewed);
+		CHECK((s.GetCoPlaySecret() != saved) == one.renewed);
+		CHECK(s.GetCoPlayNewInviteUnsaid() == one.renewed);
+		CHECK(!s.RenewCoPlaySecretAfterStrangers());
+		if(failed > failed_before)
+			std::printf("  (%s)\n", one.name);
+	}
+	without();
+}
+
 /** Two of the app at once: the one that was open meanwhile does not host with the invite the other one's viewers had. */
 static void AnotherOneHosts()
 {
@@ -394,13 +466,14 @@ int main(int argc, char *argv[])
 	QCoreApplication::setApplicationName(QStringLiteral("settings-unit"));
 	if(other_one)
 		return HostsWithTheQueueOn(argv[2]);
-	for(const char *set : { "", "-living room", "-sofa", "-attic", "-guest", "-friends", "-relay", "-queue", "-link", "-link given up", "-two", "-queue key" })
+	for(const char *set : { "", "-living room", "-sofa", "-attic", "-guest", "-friends", "-relay", "-queue", "-link", "-link given up", "-two", "-queue key", "-files" })
 		QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName() + set).clear();
 	NewInvites();
 	AnotherOneHosts();
 	InvitesNotNoted();
 	Renaming();
 	Opening(dir.path());
+	InvitesInFiles(dir.path());
 	std::printf("%d checks, %d failed\n", checks, failed);
 	return failed ? 1 : 0;
 }

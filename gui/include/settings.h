@@ -261,6 +261,7 @@ class Settings : public QObject
 		/**
 		 * Puts a file's settings in the place of its set's, which are kept in a file first (`kept`, one that opens
 		 * again the same way; empty where the set is new). False if nothing was changed, and why (`problem`).
+		 * Strangers may have got the file's private invite since: RenewCoPlaySecretAfterStrangers() finds it noted.
 		 */
 		bool ImportSettings(const QString &filepath, QString *problem, QString *kept);
 

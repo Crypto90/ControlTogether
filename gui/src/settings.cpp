@@ -516,6 +516,39 @@ static bool ReplaceAll(QSettings &store, const QVariantMap &before, const QVaria
 	return false;
 }
 
+/**
+ * Whether the viewer queue or a room link was used with this set, as far as it says: a choice made in the queue's
+ * window (its key is one for all sets, `all`), or a room link's name, which stays, empty, where it was given up.
+ */
+static bool HadStrangers(const QSettings &set, const QSettings &all)
+{
+	if(set.contains("supporter/room_name") || all.contains("queue/key"))
+		return true;
+	const QStringList keys = set.allKeys();
+	return std::any_of(keys.cbegin(), keys.cend(), [](const QString &key) { return key.startsWith(QLatin1String("coplay/queue/")); });
+}
+
+/**
+ * What an opened file is to note about its private invite (Settings::RenewCoPlaySecretAfterStrangers()): strangers may
+ * have got it after the file was saved. `before`: the set it replaces, `had_strangers`: what HadStrangers() says of that.
+ */
+static void NoteStrangers(QVariantMap &now, const QVariantMap &before, bool had_strangers)
+{
+	const QString noted = QStringLiteral("coplay/secret_with_strangers"), key = QStringLiteral("coplay/secret");
+	const QString invite = now.value(key).toString();
+	if(invite == now.value(noted).toString())
+		return;
+	// The invite the set has now: what is noted here holds
+	if(before.contains(noted) && before.value(key).toString() == invite)
+		now.insert(noted, before.value(noted));
+	// Another one, of a set that had strangers in the file or here: it is made new
+	else if(had_strangers || !now.value(noted).toString().isEmpty() || !before.value(noted).toString().isEmpty())
+		now.insert(noted, invite);
+	// Else what the file has of the queue and the room link says it, as where nothing is noted yet
+	else
+		now.remove(noted);
+}
+
 bool Settings::ImportSettings(const QString &filepath, QString *problem, QString *kept)
 {
 	const ImportCheck check = CheckSettingsFile(filepath);
@@ -545,6 +578,7 @@ bool Settings::ImportSettings(const QString &filepath, QString *problem, QString
 		else
 			keep.insert(i.key(), i.value());
 	}
+	NoteStrangers(now, before, HadStrangers(store, default_settings));
 	if(check.known)
 	{
 		// What CheckSettingsFile() looks for, also where a set never had a console
@@ -2837,18 +2871,6 @@ QString Settings::GetCoPlayMeetKey()
 		settings.setValue("coplay/meet_key", text);
 	}
 	return text;
-}
-
-/**
- * Whether the viewer queue or a room link was used with this set, as far as it says: a choice made in the queue's
- * window (its key is one for all sets, `all`), or a room link's name, which stays, empty, where it was given up.
- */
-static bool HadStrangers(const QSettings &set, const QSettings &all)
-{
-	if(set.contains("supporter/room_name") || all.contains("queue/key"))
-		return true;
-	const QStringList keys = set.allKeys();
-	return std::any_of(keys.cbegin(), keys.cend(), [](const QString &key) { return key.startsWith(QLatin1String("coplay/queue/")); });
 }
 
 bool Settings::RenewCoPlaySecretAfterStrangers()
