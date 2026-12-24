@@ -257,6 +257,10 @@ looks no longer install on a new computer.
 
 A code with a membership has `"member":"<name>"` too. While a move waits for its number, a code has
 `"move":{"owner":"<sha256 of the token>","number":"<hash of the number>","until":<Unix time>,"tries":<n>}`.
+One of a batch, many codes an operator made at once to be handed out, has `"batch":"<32 hex digits>"` and
+`"no":<its number>`, `"redeemed":<Unix time>` once somebody redeemed it, and where the batch has a last day,
+`"redeem_by":"<YYYY-MM-DD>"`: nobody can redeem it for the first time after that day (it ends when it is over
+everywhere, 12 hours after it is in UTC), and whoever redeemed it in time adds computers later as with any code.
 A code that a new one replaced (lost) keeps only `{"v":1,"replaced":<Unix time>}`: redeeming it
 answers that it was replaced.
 
@@ -571,7 +575,8 @@ POST v=1 action=redeem code=<code> owner=<owner token>
                            a code with a membership adds "member" ("active", "ended", "waiting" or "full"),
                            and while it is active "key" and "until" (paid until, Unix seconds);
                            403 {"code":"full","move":<bool: movable here>} when its places are taken,
-                           410 {"code":"replaced"} for a code a new one replaced
+                           410 {"code":"replaced"} for a code a new one replaced,
+                           410 {"code":"late"} for one of a batch nobody redeemed by its last day
 POST v=1 action=link owner=<owner token> email=<address> [gift=<code>]
                            {"v":1,"ok":true} always; a number of 6 digits to an address that bought (docs/kofi-link.md),
                            or to any address when this installation has a gift to keep (opened, or the gift code)

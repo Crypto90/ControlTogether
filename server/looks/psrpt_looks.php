@@ -92,6 +92,9 @@
 //                                     "mail":"<the mail mark of the order's e-mail address>",
 //                                     "seen":{"<sha256 of an owner token>":<Unix time, at most a day old>},
 //                                     "move":{"owner":"<sha256 of a token>","number":"<a hash of the number>","until":<Unix time>,"tries":<n>}}
+//                                    one of a batch, many codes made at once to be handed out, also has
+//                                    {"batch":"<32 hex digits>","no":<its number in it>,"redeem_by":"<YYYY-MM-DD>, the last day
+//                                     it can be redeemed for the first time (none: no such day)","redeemed":<when it first was>}
 //                                    a code replaced by a new one (lost): {"v":1,"replaced":<Unix time>}
 //     owners/<sha256 of a token>.json  {"codes":["<sha256 of a code>", ...]}
 //     limits/<YYYY-MM-DD>/<sha256>    how often an address asked for a new code, or a code for a number, that day
@@ -149,12 +152,13 @@
 //           active "key" (a supporter key) and "until" (paid until, Unix time); or an error
 //   (403 "code":"full" once PSRPT_LOOKS_OWNERS_PER_CODE other installations redeemed it, with
 //    "move": whether it can be moved here (action move); a membership of more places takes one
-//    installation for each. 410 "code":"replaced" for a code that lost replaced by a new one)
+//    installation for each. 410 "code":"replaced" for a code that lost replaced by a new one, "code":"late"
+//    for one nobody redeemed by its last day)
 //     v=1 action=peek code=<code>
 //   answer: {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"used":<installations>,"most":<n>}
 //           and "member" (its tier) for a code with a membership, "set" for one of a set's codes: what a code holds, without redeeming
 //           it and without writing anything (a gift: the giver's app checks the code before sending it
-//           to a friend); errors as redeem (400, 404, 410 "replaced")
+//           to a friend); errors as redeem (400, 404, 410 "replaced" or "late")
 //     v=1 action=gift code=<code>
 //   answer: {"v":1,"ok":true}, always the same: a code nobody uses yet is marked as a gift ("gift"), as the
 //           giver's app sends it to a friend, so that the friend may keep it with their own e-mail address
@@ -1243,10 +1247,11 @@ function psrpt_looks_stamp(string $order_hash): string
  * can get a new code and move it to a new computer by themselves. $emotes: emote packs it holds
  * (emotes.json's ids). $levels, $level_credits: levels of VacuumAdventure and levels to choose
  * (psrpt_looks_level_offer()). $from: "kofi" for one the shop's webhook made, "hand" for one an operator made, for
- * the operator's numbers. Gives the code, or null when it could not be stored.
+ * the operator's numbers. $batch: ["id" => 32 hex digits, "no" => its number, "redeem_by" => "YYYY-MM-DD" or ""] for
+ * one of many made at once. Gives the code, or null when it could not be stored.
  */
 function psrpt_looks_code_create(string $codes, array $looks, string $order, string $member = '', string $mail = '', array $skins = [], int $skin_credits = 0,
-    array $emotes = [], array $plates = [], array $entrances = [], array $levels = [], int $level_credits = 0, string $from = ''): ?string
+    array $emotes = [], array $plates = [], array $entrances = [], array $levels = [], int $level_credits = 0, string $from = '', array $batch = []): ?string
 {
     $emotes = psrpt_looks_code_emotes(['emotes' => $emotes]);
     // A look's full set on Ko-fi (promo/looks/RULES.md "Full set") brings its nameplate and its entrance too
@@ -1262,7 +1267,38 @@ function psrpt_looks_code_create(string $codes, array $looks, string $order, str
         + ($level_credits > 0 ? ['level_credits' => min(1000, $level_credits)] : [])
         + (in_array($from, ['kofi', 'hand'], true) ? ['from' => $from] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $member) ? ['member' => $member] : [])
-        + (preg_match('/^[0-9a-f]{64}$/', $mail) ? ['mail' => $mail] : []));
+        + (preg_match('/^[0-9a-f]{64}$/', $mail) ? ['mail' => $mail] : [])
+        + psrpt_looks_code_batch($batch + ['batch' => $batch['id'] ?? null]));
+}
+
+/**
+ * What says that a code is one of a batch: its id and its number, the last day it can be redeemed for the first time
+ * and when it first was. Empty for every other code.
+ *
+ * @return array{batch?: string, no?: int, redeem_by?: string, redeemed?: int}
+ */
+function psrpt_looks_code_batch(array $record): array
+{
+    if (!is_string($record['batch'] ?? null) || !preg_match('/^[0-9a-f]{32}$/', $record['batch'])) {
+        return [];
+    }
+    return ['batch' => $record['batch'], 'no' => max(1, (int) ($record['no'] ?? 1))]
+        + (is_string($record['redeem_by'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $record['redeem_by']) ? ['redeem_by' => $record['redeem_by']] : [])
+        + (is_int($record['redeemed'] ?? null) && $record['redeemed'] > 0 ? ['redeemed' => $record['redeemed']] : []);
+}
+
+/**
+ * The refusal for a code of a batch that nobody redeemed by its last day, or null. The day ends when it is over
+ * everywhere, 12 hours after it is in UTC; whoever redeemed it in time adds computers later as with any code.
+ */
+function psrpt_looks_code_late(array $record, int $now): ?array
+{
+    $batch = psrpt_looks_code_batch($record);
+    $day = $batch['redeem_by'] ?? '';
+    if ($day === '' || isset($batch['redeemed']) || !empty($record['owners']) || $now < (int) strtotime($day . ' 00:00:00 UTC') + 36 * 3600) {
+        return null;
+    }
+    return ['ok' => false, 'code' => 'late', 'error' => "this code could be redeemed until $day and that day is over; ask whoever gave it to you for a new one"];
 }
 
 /**
@@ -1386,6 +1422,13 @@ function psrpt_looks_owner($text): ?string
     return $raw !== null && strlen($raw) === 32 ? hash('sha256', (string) $text) : null;
 }
 
+/** Whether the file is there this moment, not as PHP remembers it. */
+function psrpt_looks_there(string $file): bool
+{
+    clearstatcache(true, $file);
+    return is_file($file);
+}
+
 /**
  * The JSON object in a file opened for reading and writing, locked until psrpt_looks_unlock().
  * Null and nothing kept open when the file is not there (unless $create) or cannot be locked.
@@ -1398,7 +1441,8 @@ function psrpt_looks_lock(string $file, bool $create): ?array
     if ($handle === false) {
         return null;
     }
-    if (!flock($handle, LOCK_EX)) {
+    // Withdrawn (moved away) while this request waited for the lock: it is not there any more
+    if (!flock($handle, LOCK_EX) || (!$create && !psrpt_looks_there($file))) {
         fclose($handle);
         return null;
     }
@@ -3351,6 +3395,11 @@ function psrpt_looks_take(string $codes, string $file, string $code_hash, string
         psrpt_looks_unlock($handle);
         psrpt_looks_answer(410, ['ok' => false, 'code' => 'replaced', 'error' => 'this code was replaced by a new one, sent by e-mail; enter the newest code']);
     }
+    $late = psrpt_looks_code_late($record, time());
+    if ($late !== null) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(410, $late);
+    }
     [$looks, $member] = psrpt_looks_code_holds($codes, $record);
     [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
     $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
@@ -3379,6 +3428,9 @@ function psrpt_looks_take(string $codes, string $file, string $code_hash, string
         }
         $record['owners'] = array_merge($owners, [$owner]);
         $record['seen'] = [$owner => $now] + psrpt_looks_seen_of($record);
+        if (isset($record['batch']) && !isset($record['redeemed'])) {
+            $record['redeemed'] = $now; // of a batch: whoever handed them out sees which were used, and when
+        }
         if (!psrpt_looks_unlock($handle, $record)) {
             psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be redeemed right now, try again']);
         }
@@ -4254,6 +4306,10 @@ if ($action === 'peek') {
     psrpt_looks_unlock($handle);
     if (isset($record['replaced'])) {
         psrpt_looks_answer(410, ['ok' => false, 'code' => 'replaced', 'error' => 'this code was replaced by a new one, sent by e-mail; enter the newest code']);
+    }
+    $late = psrpt_looks_code_late($record, time());
+    if ($late !== null) {
+        psrpt_looks_answer(410, $late);
     }
     [$looks, $member] = psrpt_looks_code_holds($codes, $record);
     [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
