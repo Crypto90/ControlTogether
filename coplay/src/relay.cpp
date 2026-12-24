@@ -32,9 +32,11 @@ static const size_t kMaxOnTheirWay = 16;
 /**
  * With the door full, a newcomer is passed on to the host at most this often, and each of them once in
  * this long: it may know them, but need not hear all the time of everybody who waits without a place.
+ * Often enough for a host that lists them: it lets somebody in with their next Hello, and forgets who
+ * has not knocked for HostConfig::pending_timeout_ms.
  */
 static const uint32_t kPastDoorMs = 100;
-static const uint32_t kTurnedAwayMs = 30000;
+static const uint32_t kTurnedAwayMs = 5000;
 static const size_t kMaxTurnedAway = 512;
 static const size_t kMaxLetIn = 256;
 /** The picture kept for answering requests for lost fragments: frames and bytes. */

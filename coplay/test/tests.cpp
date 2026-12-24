@@ -14942,7 +14942,7 @@ TEST(net_relay_guests_on_their_way_in_leave_room_for_others)
 
 /**
  * A host at a relay, spoken by hand: it answers each Hello as `lets_in` says, at once or after `answer_ms`,
- * and keeps who came. It has no limit of its own at its door.
+ * and keeps who came.
  */
 struct HostByHand
 {
@@ -15201,19 +15201,22 @@ TEST(net_relay_asks_its_host_about_everybody_once)
 		for(uint64_t i = 0; i < many; i++)
 			web.Knock(1 + i, 1000 + i, "192.0.2." + std::to_string(i) + ":1");
 	};
+	const uint64_t start = NowMs();
 	for(int round = 0; round < 30 || (h.Players() < many && round < 100); round++)
 	{
 		all_knock();
 		SleepMs(100);
 	}
-	// It heard of each of them; from then on only those with a place knock there, the others here
+	// It heard of each of them; from then on only those with a place knock there, the others here (and there
+	// again every five seconds)
 	CHECK(h.Players() == many);
+	const int again = static_cast<int>((NowMs() - start) / 5000);
 	size_t often = 0, once = 0;
 	for(uint64_t i = 0; i < many; i++)
 	{
 		const int came = h.Came(1000 + i);
 		often += came > 10;
-		once += came == 1;
+		once += came >= 1 && came <= 1 + again;
 		CHECK(web.Waits(1 + i));
 	}
 	std::printf("    %zu knock at the host, %zu came once\n", often, once);
@@ -15285,6 +15288,39 @@ TEST(net_relay_asks_its_host_about_everybody_once)
 	// Its host stops: everybody who knocked hears that, whether they had a place or not
 	h.End();
 	CHECK(WaitFor([&] { return closed() == many; }, 3000));
+}
+
+TEST(net_relay_with_a_full_door_lets_in_soon_whom_its_host_lets_in)
+{
+	// A household of six knocks. The relay has a place for four of them; one of the others is let in
+	TestRelay r(true);
+	std::atomic<bool> let_in{false};
+	const uint64_t last = 6;
+	HostByHand h(r, [&](const HelloPayload &hello) { return let_in && hello.player_id == last; });
+	h.ExpectBrowsers(r, 1, last);
+	BrowsersKnocking web(r);
+	auto all_knock = [&] {
+		for(uint64_t i = 1; i <= last; i++)
+			web.Knock(i, i, "192.0.2.7:" + std::to_string(1000 + i));
+	};
+	// (sooner than HostConfig::pending_timeout_ms, after which it forgets who knocked)
+	auto knock_until = [&](const std::function<bool()> &there) {
+		for(const uint64_t start = NowMs(); !there() && NowMs() - start < 7000;)
+		{
+			all_knock();
+			SleepMs(100);
+		}
+		return there();
+	};
+	CHECK(knock_until([&] { return h.Came(last) > 0; }));
+	const int before = h.Came(last);
+	SleepMs(100);
+	CHECK(!web.In(last) && web.Waits(last));
+	let_in = true;
+	const uint64_t start = NowMs();
+	CHECK(knock_until([&] { return web.In(last); }));
+	std::printf("    in after %llu ms\n", static_cast<unsigned long long>(NowMs() - start));
+	CHECK(h.Came(last) > before);
 }
 
 TEST(net_every_packet_of_a_burst_is_handled)
