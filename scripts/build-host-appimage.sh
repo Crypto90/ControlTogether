@@ -58,6 +58,10 @@ install -m 755 build_appimage/gui/psrpt-host build_appimage/gui/psrpt-pin-overla
 if [ -f /usr/share/doc/openh264/copyright ]; then
 	install -D -m 644 /usr/share/doc/openh264/copyright "$appdir/usr/share/doc/openh264/copyright"
 fi
+# The same for OpenSSL (scripts/build-openssl.sh)
+if [ -f /usr/share/doc/openssl3/copyright ]; then
+	install -D -m 644 /usr/share/doc/openssl3/copyright "$appdir/usr/share/doc/openssl3/copyright"
+fi
 # Where the build had libwayland-dev (scripts/ci/build-linux.sh): without it KDE's desktop asks on its screen
 if [ -x build_appimage/gui/controltogether-capture ]; then
 	install -m 755 build_appimage/gui/controltogether-capture "$appdir/usr/bin/"
@@ -111,6 +115,8 @@ cd appimage
 # with which the build checks that the PIN's card draws with the libraries in the AppImage
 export EXTRA_PLATFORM_PLUGINS="libqoffscreen.so"
 unset EXTRA_QT_MODULES QML_SOURCES_PATHS
+# Both of OpenSSL's libraries, as in the app's AppImage: Qt's TLS opens libssl.so.3 by its name
+OPENSSL_LIB_DIR="$(pkg-config --variable=libdir openssl)"
 LDAI_OUTPUT="psrpt-host-$ARCH.AppImage" ./linuxdeploy-"$ARCH".AppImage \
 	--appdir="$appdir" \
 	-e "$appdir/usr/bin/psrpt-host" \
@@ -118,6 +124,8 @@ LDAI_OUTPUT="psrpt-host-$ARCH.AppImage" ./linuxdeploy-"$ARCH".AppImage \
 	-d "$appdir/usr/share/applications/psrpt-host.desktop" \
 	-i psrpt-host.svg \
 	--custom-apprun=psrpt-host-AppRun \
+	--library="$OPENSSL_LIB_DIR/libssl.so.3" \
+	--library="$OPENSSL_LIB_DIR/libcrypto.so.3" \
 	--plugin qt \
 	--exclude-library='libva*' \
 	--exclude-library='libvulkan*' \

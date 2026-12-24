@@ -270,6 +270,13 @@ PSRPT_PIN_OVERLAY_PNG="$SMOKE_HOME/pin.png" smoke --gamescope-pin 12345678 "CI" 
 rm -rf "$SMOKE_HOME"
 ( cd dist && sha256sum "$(basename "$HOST_OUT")" > "$(basename "$HOST_OUT").sha256" )
 
+echo "== One OpenSSL in each AppImage, a version 3: the app's and Qt's (scripts/build-openssl.sh)"
+for dir in "$APPDIR_ROOT" "${PSRPT_HOST_APPDIR:-/tmp/psrpt-host-appdir}"; do
+	old="$(find "$dir" -name 'libssl.so.1*' -o -name 'libcrypto.so.1*')"
+	[ -z "$old" ] || { echo "an old OpenSSL is in it: $old" >&2; exit 1; }
+	LD_LIBRARY_PATH="$dir/usr/lib" QT_PLUGIN_PATH="$dir/usr/plugins" build_appimage/gui/tlslibrary-test "$dir/usr/lib"
+done
+
 # The install command's script for SteamOS and Linux, filled in with this build's sum (the
 # release's own is written by the release job with both): it has to be valid sh
 scripts/ci/host-installer.sh "$VERSION" dist /tmp/psrpt-install-check.sh --only "$ARCH"

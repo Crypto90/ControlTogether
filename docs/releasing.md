@@ -407,7 +407,12 @@ AppImage is for the machine's own architecture.
 The app and controltogether-host are built in the image upstream chiaki-ng builds its AppImage in:
 Qt 6.9.3 on Ubuntu 20.04 for x86_64 (glibc 2.31, so the app also starts on older systems) and on Ubuntu
 24.04 for aarch64. What Ubuntu 20.04 has too old, the build makes itself, each from a source with its
-SHA-256: NASM and OpenH264 (`scripts/build-ffmpeg.sh`).
+SHA-256: OpenSSL (`scripts/build-openssl.sh`), NASM and OpenH264 (`scripts/build-ffmpeg.sh`).
+
+**OpenSSL** is a 3.5, which gets fixes until April 2030, in the version the phones' apps have. A new one goes
+into `scripts/build-openssl.sh`, `mobile/android/scripts/build-openssl.sh` and
+`mobile/ios/scripts/build-core.sh` together. The build stops when an AppImage has one before version 3 in it, or
+when Qt's TLS and the app do not run on the same one (`test/tlslibrary.cpp`).
 
 **Images and actions.** The workflows name every image by its digest, and actions that are not GitHub's
 own by their commit, so they stay the same until somebody changes them. Today's digest of an image:

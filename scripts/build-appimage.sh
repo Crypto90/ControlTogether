@@ -23,6 +23,7 @@ rm -rf appimage && mkdir -p appimage
 
 scripts/fetch-protoc.sh appimage
 export PATH="`pwd`/appimage/protoc/bin:$PATH"
+scripts/build-openssl.sh appimage
 scripts/build-ffmpeg.sh appimage
 scripts/build-sdl2-compat.sh appimage
 scripts/build-libplacebo.sh appimage
@@ -55,6 +56,10 @@ DESTDIR="${appdir}" ninja -C build_appimage install
 # linuxdeploy takes in
 if [ -f /usr/share/doc/openh264/copyright ]; then
     install -D -m 644 /usr/share/doc/openh264/copyright "${appdir}/usr/share/doc/openh264/copyright"
+fi
+# The same for OpenSSL, where scripts/build-openssl.sh built it
+if [ -f /usr/share/doc/openssl3/copyright ]; then
+    install -D -m 644 /usr/share/doc/openssl3/copyright "${appdir}/usr/share/doc/openssl3/copyright"
 fi
 
 # linuxdeploy does not reliably pick up libSDL3 when it is only required through
@@ -128,12 +133,18 @@ for nss_module in libsoftokn3.so libfreebl3.so libfreeblpriv3.so libnssckbi.so; 
     fi
 done
 
+# Both of OpenSSL's libraries, also where a program is linked with only one of them: Qt's TLS opens libssl.so.3 by its
+# name, and the system's would not go with the libcrypto.so.3 in here
+OPENSSL_LIB_DIR="$(pkg-config --variable=libdir openssl)"
+
 ./linuxdeploy-${ARCH}.AppImage \
     --appdir="${appdir}" \
     -e "${appdir}/usr/bin/PSRemotePlayTogether" \
     -e "${appdir}/usr/bin/psrpt-host" \
     -d "${appdir}/usr/share/applications/net.gamernova.controltogether.desktop" \
     "${NSS_MODULE_ARGS[@]}" \
+    --library="${OPENSSL_LIB_DIR}/libssl.so.3" \
+    --library="${OPENSSL_LIB_DIR}/libcrypto.so.3" \
     --plugin qt \
     --exclude-library='libva*' \
     --exclude-library='libvulkan*' \
