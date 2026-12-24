@@ -468,6 +468,8 @@ export class FriendsPanel {
    * @param {(what: string) => void} [o.onGiftUse] the app shows where an opened gift is used
    * @param {(url: string) => void} [o.onOpenUrl] the app opens a link outside (Ko-fi): a web view of
    *   an app may not open windows itself
+   * @param {(name: string, text: string) => Promise<string>} [o.onSaveFile] the app saves a file (a backup) and says
+   *   how it went (friends/appfiles.js); without it (a browser) the file is a download
    * @param {() => Promise<string>} [o.looksOwner] the app's own owner token for the looks server (its
    *   purchases); a browser keeps one of its own
    * @param {(pad: object, skin: object|null) => void} [o.onPad] Get it under a friend's controller (pad.js; skin:
@@ -2112,6 +2114,12 @@ export class FriendsPanel {
       await info('Backup not saved', 'The backup could not be made.');
       return;
     }
+    // In the apps the app saves it, and says whether it did
+    if (this.o.onSaveFile) {
+      const [title, words] = V.backupSavedText(await this.o.onSaveFile(V.backupFileName(), text));
+      await info(title, words);
+      return;
+    }
     const url = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
     const a = el('a');
     a.href = url;
@@ -2121,6 +2129,11 @@ export class FriendsPanel {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     await info('Backup saved', 'Keep the file and the passphrase apart. With both, anybody can be you to your friends.');
+  }
+
+  /** The app has nothing to choose a file with (a TV): what to do instead. */
+  noFiles() {
+    info('Backup not restored', V.NO_FILES_RESTORE);
   }
 
   chooseBackup(pass) {
@@ -2141,7 +2154,7 @@ export class FriendsPanel {
       if (this.activity || this.room) this.fr.setActivity(this.activity, this.room);
       this.face = 'main';
       this.render();
-      await info('Friends restored', 'This browser is now one of your devices. Your friends get to know it the next time they write.');
+      await info('Friends restored', `This ${this.o.app ? 'device' : 'browser'} is now one of your devices. Your friends get to know it the next time they write.`);
     });
     input.click();
   }

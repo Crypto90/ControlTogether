@@ -1367,6 +1367,8 @@ class MainActivity : ComponentActivity() {
                 giftBack = true
                 openLooks()
             }
+            override fun onSaveFile(name: String, text: String, answer: (String) -> Unit) = saveFriendsFile(name, text, answer)
+            override fun onChooseFile(answer: (android.net.Uri?) -> Unit): Boolean = chooseFriendsFile(answer)
             override fun onGone() {
                 friendsOpen = false
                 friends?.detached()
@@ -1384,6 +1386,59 @@ class MainActivity : ComponentActivity() {
                 showFriendLink()
             }
         })
+    }
+
+    // ---- A backup of the friends (Friends & chats › Backup, Restore from a backup): the system's own windows for files
+
+    /** The backup being saved: its text, and how the page hears of it. */
+    private var backupSaving: Pair<String, (String) -> Unit>? = null
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val saving = backupSaving
+        backupSaving = null
+        if (uri == null) saving?.second?.invoke("cancelled")
+        else thread(name = "ct-backup") {
+            // "wt": a file chosen again is written anew as a whole; not every place knows it
+            val done = saving != null && runCatching {
+                val out = runCatching { contentResolver.openOutputStream(uri, "wt") }.getOrNull() ?: contentResolver.openOutputStream(uri)
+                out!!.use { it.write(saving.first.toByteArray(Charsets.UTF_8)) }
+            }.isSuccess
+            // Nothing left that only looks like a backup (also where Android ended the app behind its window, and the text is gone)
+            if (!done) runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
+            runOnUiThread {
+                if (saving != null) saving.second(if (done) "saved" else "failed")
+                else android.widget.Toast.makeText(this, "The backup was not saved: please save it once more.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    private var backupChoosing: ((android.net.Uri?) -> Unit)? = null
+    private val chooseBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        backupChoosing?.invoke(uri)
+        backupChoosing = null
+    }
+
+    /** Whether something here opens the system's window for files: a TV may have nothing, or only Android TV's stand-in that closes at once. */
+    private fun filesHere(action: String): Boolean {
+        val window = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").resolveActivity(packageManager)
+        return window?.packageName?.contains("frameworkpackagestubs") != true
+    }
+
+    private fun saveFriendsFile(name: String, text: String, answer: (String) -> Unit) {
+        backupSaving?.second?.invoke("cancelled")
+        backupSaving = text to answer
+        if (filesHere(Intent.ACTION_CREATE_DOCUMENT) && runCatching { saveBackup.launch(name) }.isSuccess) answer("open")
+        else {
+            backupSaving = null
+            answer("none")
+        }
+    }
+
+    private fun chooseFriendsFile(answer: (android.net.Uri?) -> Unit): Boolean {
+        backupChoosing?.invoke(null)
+        backupChoosing = answer
+        // Every kind: no app knows a backup's
+        if (filesHere(Intent.ACTION_OPEN_DOCUMENT) && runCatching { chooseBackup.launch(arrayOf("*/*")) }.isSuccess) return true
+        backupChoosing = null
+        return false
     }
 
     private var friendLink = ""

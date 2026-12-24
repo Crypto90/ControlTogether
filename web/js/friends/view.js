@@ -327,6 +327,24 @@ export function backupFileName(date = new Date()) {
 }
 
 /**
+ * What Save a backup says in the apps once the app has answered (friends/appfiles.js): a backup is there only
+ * when the app wrote the file. @returns {[string, string]} title and words
+ */
+export function backupSavedText(state) {
+  if (state === 'saved') return ['Backup saved', 'Keep the file and the passphrase apart. With both, anybody can be you to your friends.'];
+  const why = {
+    cancelled: 'You closed the window before the file was saved, so there is no backup yet.',
+    none: 'This device has no app that saves files. Use Link another device instead: a phone or computer that has your friends too can save the backup.',
+    failed: 'The file could not be written. Make sure that there is free space, or choose another place, then try again.',
+  }[state];
+  return ['Backup not saved', why || 'The app did not answer. Start the app again, then save the backup once more.'];
+}
+
+/** Restore where the device has no app that opens files (a TV): the way without a file. */
+export const NO_FILES_RESTORE = 'This device has no app that opens files. Restore the backup on a phone or computer and choose Link another device there. '
+  + 'Its link goes in here, under Link to my other device.';
+
+/**
  * What helps when the friends here can neither be read nor put aside, because what they are kept in does not open:
  * deleting it, with all else that is kept beside it. That is a page's data in the browser's settings, an app's in
  * Android's; on an iPhone or iPad only the app itself can be deleted.

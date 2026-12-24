@@ -51,6 +51,7 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
 | Identity, friend code and link, devices sharing one identity | ✅ | ✅ | ✅ | |
+| A backup of one's friends, and restoring one | ✅ | ✅ | ✅ | the page hands the file to the app (`save-file`, `web/js/friends/appfiles.js`), which opens the system's window to save it; the page says saved only once the app has written it. Restoring opens the system's window to choose the file. A TV without an app for files says to link another device instead. Untested on devices |
 | Who is online, what they play, when they are free, Join | ✅ | ✅ | ✅ | Join goes straight into the session in the app |
 | Chats with each friend and in groups, plans | ✅ | ✅ | ✅ | |
 | Removing or blocking a friend: Also make a new private invite | ✅ | – | – | the desktop's private invite stays from session to session; the phones' is new for every one, and a browser does not host |
