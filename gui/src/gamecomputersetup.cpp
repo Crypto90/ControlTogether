@@ -45,6 +45,12 @@ GameComputerSetup::GameComputerSetup(QObject *parent) : QObject(parent)
 GameComputerSetup::~GameComputerSetup()
 {
 	StopAnswering();
+	if(pairing)
+	{
+		pairing->disconnect(this);
+		pairing->kill();
+		pairing->waitForFinished(1000);
+	}
 }
 
 QString GameComputerSetup::Program()
@@ -243,6 +249,38 @@ void GameComputerSetup::setUpdates(bool on)
 			message_ = code == 0 ? QString() : (err.isEmpty() ? out : err);
 			refresh();
 		});
+}
+
+void GameComputerSetup::showPin()
+{
+	if(pairing || !available())
+		return;
+	// It says the PIN, stays until that is used or runs out, and says which it was
+	pairing = new QProcess(this);
+	pin_text_.clear();
+	auto ended = [this](const QString &how) {
+		pairing->deleteLater();
+		pairing = nullptr;
+		pin_text_ = how;
+		// The app that paired is on the list now
+		refresh();
+	};
+	auto read = [this]() {
+		pin_text_ = (pin_text_ + QLatin1Char('\n') + QString::fromUtf8(pairing->readAllStandardOutput())).trimmed();
+		emit changed();
+	};
+	connect(pairing, &QProcess::readyReadStandardOutput, this, read);
+	connect(pairing, &QProcess::finished, this, [this, read, ended](int code, QProcess::ExitStatus how) {
+		read();
+		const QString err = QString::fromUtf8(pairing->readAllStandardError()).trimmed();
+		ended(how == QProcess::NormalExit && code == 0 ? pin_text_.section(QLatin1Char('\n'), -1) : err);
+	});
+	connect(pairing, &QProcess::errorOccurred, this, [this, ended](QProcess::ProcessError error) {
+		if(error == QProcess::FailedToStart)
+			ended(tr("controltogether-host could not be started: %1").arg(pairing->errorString()));
+	});
+	pairing->start(Program(), { QStringLiteral("pair") });
+	emit changed();
 }
 
 void GameComputerSetup::UpdateAnswering()

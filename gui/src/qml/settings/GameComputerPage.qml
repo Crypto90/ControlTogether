@@ -182,6 +182,23 @@ C.SettingsPage {
             textMinimum: 200
         }
 
+        C.SettingsRow {
+            visible: page.on
+            title: qsTr("A PIN for pairing")
+            subtitle: page.thisPc && page.thisPc.pinText.length > 0 ? page.thisPc.pinText
+                      : qsTr("An app that pairs gets one shown here by itself. After too many tries that went wrong it has to wait: a PIN from here works at once.")
+            keywords: qsTr("pin pair code wrong new")
+            textMinimum: 200
+
+            C.PillButton {
+                small: true
+                iconName: "key"
+                text: qsTr("Show a PIN")
+                enabled: !!page.thisPc && !page.thisPc.pinUp
+                onClicked: page.thisPc.showPin()
+            }
+        }
+
         Repeater {
             model: page.apps
 
