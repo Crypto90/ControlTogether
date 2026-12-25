@@ -57,6 +57,32 @@ class CamAssembler
 		std::vector<uint8_t> frame;
 };
 
+/** The most webcam pictures a second taken from one player: the apps and the page send 8 to 16. */
+constexpr uint32_t kMaxCamRate = 20;
+
+/**
+ * Which webcam pictures of one player are taken: kMaxCamRate a second, and half a second's worth at
+ * once after a pause (a connection that stood still hands over several together). Each picture with
+ * all of its fragments, or none of them.
+ */
+class CamRate
+{
+	public:
+		/** Whether a fragment of this picture is taken. */
+		bool Accept(uint32_t frame_seq, uint64_t now_ms);
+		/** The webcam was switched off: the next one may start with any number. */
+		void Reset() { have = left_out = false; }
+
+	private:
+		bool have = false;
+		uint32_t taken_seq = 0;
+		bool left_out = false;
+		uint32_t left_out_seq = 0;
+		uint64_t last_ms = 0;
+		/** What there is for further pictures, in milliseconds of the time between two. */
+		uint64_t credit_ms = 0;
+};
+
 /**
  * Tells new voice frames of one speaker from late and duplicate ones. A
  * speaker that was silent for a while may start over with any number (it left

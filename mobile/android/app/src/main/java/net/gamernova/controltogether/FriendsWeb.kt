@@ -42,6 +42,10 @@ class FriendsWeb(context: Context, private val events: Events) {
         fun ownerToken(): String = ""
         /** This installation's key (its seed), which signs Bring your friends' vouch (Native.vouchSign). */
         fun installationSeed(): ByteArray? = null
+        /** A backup's file with the system's window: answer with "open" once it is up, then "saved", "cancelled" or "failed"; "none" without an app for it. */
+        fun onSaveFile(name: String, text: String, answer: (String) -> Unit) = answer("none")
+        /** Restore: the system's window to choose the file; answer with it, or null (closed). False where there is no app for it. */
+        fun onChooseFile(answer: (android.net.Uri?) -> Unit): Boolean = false
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -89,6 +93,16 @@ class FriendsWeb(context: Context, private val events: Events) {
         webChromeClient = object : android.webkit.WebChromeClient() {
             override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
                 android.util.Log.i("ControlTogether", "friends page: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                return true
+            }
+            // The page's file field (Restore from a backup): the web view has no window of its own for it. Each call
+            // is answered once, also with nothing, or the field never opens again
+            override fun onShowFileChooser(v: WebView, answer: android.webkit.ValueCallback<Array<android.net.Uri>>, params: FileChooserParams): Boolean {
+                val there = events.onChooseFile { uri -> answer.onReceiveValue(uri?.let { arrayOf(it) }) }
+                if (!there) {
+                    answer.onReceiveValue(null)
+                    js("ctFriends.noFiles()")
+                }
                 return true
             }
         }
@@ -204,6 +218,11 @@ class FriendsWeb(context: Context, private val events: Events) {
                 val signed = events.installationSeed()?.let { Native.vouchSign(it, m.optString("r")) }
                 view.evaluateJavascript("ctVouchDone(${m.optInt("id")}, ${JSONObject.quote(signed?.getOrNull(0) ?: "")}, " +
                     "${JSONObject.quote(signed?.getOrNull(1) ?: "")})", null)
+            }
+            // A backup of the friends: "Backup saved" only once the file is written
+            "save-file" -> {
+                val id = m.optInt("id")
+                events.onSaveFile(m.optString("name"), m.optString("text")) { state -> js("ctFileSaved($id, ${JSONObject.quote(state)})") }
             }
             "close" -> events.onClose()
         }

@@ -7,6 +7,7 @@
 #include "ctmobile.h"
 #include "ctlive.h"
 #include "ctqueue_internal.h"
+#include "ctsearch.h"
 
 #include <coplay/client.h>
 #include <coplay/gamecomputer.h>
@@ -20,9 +21,16 @@
 
 #include <opus.h>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1271,6 +1279,91 @@ static ct_callbacks ExtrasCallbacks(ExtrasSeen &seen)
 	return cb;
 }
 
+/** Consoles and game computers looked for address by address (ctsearch.h), as on iOS. */
+static void SearchAddressByAddress()
+{
+	using namespace ctinternal;
+	const auto n = [](const char *text) { return AddressNumber(text); };
+	CHECK(n("192.168.1.5") == 0xc0a80105 && AddressText(0xc0a80105) == "192.168.1.5" && n("deck.local") == 0);
+	const std::vector<uint32_t> home = AddressesAround(n("192.168.1.5"), 0xffffff00);
+	CHECK(home.size() == 253 && home.front() == n("192.168.1.1") && home.back() == n("192.168.1.254"));
+	CHECK(std::find(home.begin(), home.end(), n("192.168.1.5")) == home.end());
+	// A larger network: only those near us; a small one: only its own
+	const std::vector<uint32_t> large = AddressesAround(n("10.4.7.9"), 0xff000000);
+	CHECK(large.size() == 255 && large.front() == n("10.4.7.0") && large.back() == n("10.4.7.255"));
+	CHECK(AddressesAround(n("172.31.0.1"), 0xfffffffc) == std::vector<uint32_t>{ n("172.31.0.2") });
+	// Nobody at home has these
+	CHECK(AddressesAround(n("198.51.100.7"), 0xffffff00).empty() && AddressesAround(n("172.32.0.1"), 0xffffff00).empty());
+	CHECK(AddressesAround(n("192.168.1.5"), 0xffffffff).empty());
+
+	std::vector<std::pair<uint64_t, uint32_t>> asked;
+	int answer = 0;
+	uint64_t t = 1000;
+	const uint32_t known = n("192.168.1.77");
+	SearchEach search({ known }, [&] { return home; }, [&](uint32_t a) { asked.emplace_back(t, a); return answer; });
+	const auto run = [&](uint64_t ms) { for(const uint64_t end = t + ms; t < end;) t += std::max<uint32_t>(search.Tick(t), 1); };
+	const auto times = [&](uint32_t a) { return std::count_if(asked.begin(), asked.end(), [&](const std::pair<uint64_t, uint32_t> &x) { return x.second == a; }); };
+	run(5000);
+	// Who is known first and every second, everybody else once, never many at a time
+	CHECK(asked.front().second == known && times(known) == 6 && times(n("192.168.1.1")) == 1 && times(n("192.168.1.254")) == 1);
+	std::map<uint64_t, int> at_once;
+	for(const auto &a : asked)
+		at_once[a.first]++;
+	CHECK(std::all_of(at_once.begin(), at_once.end(), [](const std::pair<const uint64_t, int> &x) { return x.second <= 2; }));
+	CHECK(asked.back().first >= 5000 && !search.Blocked());
+	// Whoever answered is asked every second too; the network again after 20 seconds
+	search.Answered(n("192.168.1.20"));
+	asked.clear();
+	run(10000);
+	CHECK(times(n("192.168.1.20")) == 10 && times(n("192.168.1.1")) == 0);
+	run(10000);
+	CHECK(times(n("192.168.1.1")) == 1);
+
+	// The system lets nothing out: said soon, not the whole network tried, and one address tries on
+	answer = EHOSTUNREACH;
+	SearchEach closed({}, [&] { return home; }, [&](uint32_t a) { asked.emplace_back(t, a); return answer; });
+	const auto run_closed = [&](uint64_t ms) { for(const uint64_t end = t + ms; t < end;) t += std::max<uint32_t>(closed.Tick(t), 1); };
+	asked.clear();
+	run_closed(3000);
+	CHECK(closed.Blocked() && asked.size() < 15);
+	// Allowed now: the whole network at once
+	answer = 0;
+	asked.clear();
+	run_closed(4000);
+	CHECK(!closed.Blocked() && times(home.front()) >= 1 && times(home.back()) == 1);
+	// Addresses where nobody is say the same, but not all of them do
+	SearchEach some({}, [&] { return home; }, [&](uint32_t a) { return a == home.front() ? 0 : EHOSTUNREACH; });
+	for(uint64_t end = t + 60000; t < end;)
+	{
+		t += std::max<uint32_t>(some.Tick(t), 1);
+		CHECK(!some.Blocked());
+	}
+
+	// A game computer among addresses where nobody is, asked one after the other
+	GameComputerServerConfig gc;
+	gc.port = 0;
+	gc.info.id = RandomGameComputerId();
+	gc.info.name = "Deck";
+	GameComputerServer server(gc);
+	std::string error;
+	CHECK(server.Start(&error));
+	std::vector<Address> to;
+	Address a;
+	for(const char *host : { "127.0.0.9", "127.0.0.8", "127.0.0.1" })
+	{
+		CHECK(ParseAddress(host, server.Port(), a));
+		to.push_back(a);
+	}
+	const auto from = std::chrono::steady_clock::now();
+	const std::vector<GameComputerInfo> found = FindGameComputers(to, 200, 60);
+	const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from).count();
+	CHECK(found.size() == 1 && found[0].name == "Deck" && found[0].address == "127.0.0.1" && took >= 380);
+	char list[2048] = "";
+	CHECK(ct_gc_find_each(("127.0.0.1:" + std::to_string(server.Port())).c_str(), 0, 300, list, sizeof(list)) == 1);
+	CHECK(std::string(list).find("\"Deck\"") != std::string::npos);
+	server.Stop();
+}
+
 static void PadExtras()
 {
 	// The stream menu's buttons, held together: once, and the D-pad as the touchpad
@@ -1954,6 +2047,7 @@ static void RoomControls()
 				in = d ? ct_session_connect(d, w, sizeof(w)) : 0;
 			});
 			CHECK(WaitFor([&] { return ks.Heard("\"event\":\"knock\"") && ks.Heard("\"name\":\"Dee\""); }, 5000));
+			CHECK(ks.Heard("\"more\":0"));
 			std::string id;
 			{
 				std::lock_guard<std::mutex> lock(ks.mutex);
@@ -2007,7 +2101,7 @@ static void RoomControls()
 			shown = true;
 			left = 300;
 		};
-		gcfg.take_pin_try = [&](std::string &out, bool &) {
+		gcfg.take_pin_try = [&](const Address &, std::string &out, bool &) {
 			std::lock_guard<std::mutex> lock(gm);
 			if(gpin.empty())
 				return false;
@@ -2047,7 +2141,7 @@ static void RoomControls()
 		const std::string where = "127.0.0.1:" + std::to_string(server.Port());
 		char app_id[64] = "", pairing[512] = "";
 		ct_gc_new_app_id(app_id, sizeof(app_id));
-		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone") == 1);
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 1);
 		std::string shown;
 		{
 			std::lock_guard<std::mutex> lock(gm);
@@ -2539,7 +2633,7 @@ static void HostTurnsEachChat()
 		shown = true;
 		left_s = 300;
 	};
-	gcfg.take_pin_try = [&](std::string &o, bool &) {
+	gcfg.take_pin_try = [&](const Address &, std::string &o, bool &) {
 		std::lock_guard<std::mutex> lock(gm);
 		if(gpin.empty())
 			return false;
@@ -2583,7 +2677,7 @@ static void HostTurnsEachChat()
 	const std::string where = "127.0.0.1:" + std::to_string(server.Port());
 	char app_id[64] = "";
 	ct_gc_new_app_id(app_id, sizeof(app_id));
-	CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone") == 1);
+	CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 1);
 	std::string shown;
 	{
 		std::lock_guard<std::mutex> lock(gm);
@@ -3120,10 +3214,28 @@ static void ViewerQueueHosting()
 	CHECK(WaitFor([&] { return hs.Field("action=sync", "state").find("\"e3e3e3e3e3e3e3e3\":{\"p\":0,\"s\":\"removed\"") != std::string::npos; }, 5000));
 
 	// Off: the server forgets it, the room link leads to the room again
+	ct_host_set_join_policy(h, 0);
 	ct_host_queue_on(h, 0);
 	CHECK(WaitFor([&] { return hs.Count("action=close") == 1 && hs.Field("action=close", "queue") == qid; }, 5000));
 	CHECK(WaitFor([&] { return hs.Says("\"queue\":{\"on\":false,\"id\":\"\""); }, 3000));
 	CHECK(WaitFor([&] { return !hs.Field("action=set&name=nova", "invite").empty() && hs.Field("action=set&name=nova", "queue").empty(); }, 5000));
+	// The room has a new invite: who is in is handed it, the one the viewers had leads in no more, however open the door
+	CHECK(WaitFor([&] { return hs.Says("The viewer queue is off, so there is a new invite") && hs.Says("your room link leads to your room again"); }, 3000));
+	const std::string fresh = TextOf(hs.State(), "invite");
+	CHECK(!fresh.empty() && fresh != inv);
+	const std::string fresh_key = fresh.substr(fresh.rfind('/') + 1, 22);
+	CHECK(WaitFor([&] { return hs.Field("action=set&name=nova", "invite").find(fresh_key) != std::string::npos; }, 5000));
+	CHECK(WaitFor([&] { return ava.Heard("{\"event\":\"invite\",\"invite\":"); }, 5000));
+	for(const bool with_new : { false, true })
+	{
+		QueueGuest late;
+		ct_callbacks lcb = QueueGuestCallbacks(late);
+		ct_session *l = ct_session_new(with_new ? fresh.c_str() : inv, "Late", 705, CT_CONTROLLER_DUALSENSE, &lcb, why, sizeof(why));
+		CHECK(l && JoinWithin(l, 2500) == (with_new ? 1 : 0));
+		CHECK(!late.waited);
+		if(l)
+			ct_session_free(l);
+	}
 	// On again, and the host stops: the queue is closed before the room goes
 	ct_host_queue_on(h, 1);
 	CHECK(WaitFor([&] { return hs.Count("action=open") == 2; }, 5000));
@@ -3414,7 +3526,7 @@ static void ViewerQueueManager()
 		raw.SendQueueControl(proof);
 		CHECK(WaitFor([&] {
 			const std::string e = ObjectOf(hs.Field("action=sync", "state"), "e6e6e6e6e6e6e6e6");
-			return e.find("\"tw\":true") != std::string::npos;
+			return e.find("\"tw\":true,\"c\":\"Z9TT\"") != std::string::npos;
 		}, 6000));
 		CHECK(WaitFor([&] { return ObjectOf(hs.State(), "queue").find("\"twitch\":true,\"sub\":true") != std::string::npos; }, 3000));
 		ct_host_queue_manager(h, 0);
@@ -3713,6 +3825,14 @@ int main(int argc, char **argv)
 		std::printf("ctmobile %s (queue): %s\n", ct_version(), failures ? "FAILED" : "all passed");
 		return failures ? 1 : 0;
 	}
+	// "ctmobile-test search": looking for consoles and game computers address by address alone
+	if(argc > 1 && std::string(argv[1]) == "search")
+	{
+		SearchAddressByAddress();
+		std::printf("ctmobile %s (search): %s\n", ct_version(), failures ? "FAILED" : "all passed");
+		return failures ? 1 : 0;
+	}
+	SearchAddressByAddress();
 	TestVideoColour();
 	TestLiveGame();
 	TestRender();
@@ -4443,15 +4563,22 @@ int main(int argc, char **argv)
 			out = it->second;
 			return true;
 		};
+		// How long the next PIN waits after too many wrong ones, and whether it shows on its screen
+		std::atomic<uint32_t> pin_waits{0};
+		std::atomic<bool> pin_shows{true};
+		gcfg.pin_wait = [&]() { return pin_waits.load(); };
 		gcfg.open_pin = [&](const std::string &, bool &shown, uint32_t &left) {
 			std::lock_guard<std::mutex> lock(gm);
+			if(pin_waits > 0)
+				return;
 			gpin = RandomGameComputerPin();
-			shown = true;
+			shown = pin_shows;
 			left = 300;
 		};
-		gcfg.take_pin_try = [&](std::string &out, bool &) {
+		gcfg.take_pin_try = [&](const Address &, std::string &out, bool &no_tries) {
 			std::lock_guard<std::mutex> lock(gm);
-			if(gpin.empty())
+			no_tries = pin_waits > 0;
+			if(gpin.empty() || no_tries)
 				return false;
 			out = gpin;
 			return true;
@@ -4556,16 +4683,33 @@ int main(int argc, char **argv)
 				host_id = l.substr(at + 6, 32);
 		}
 		CHECK(host_id == GameComputerIdToString(gcfg.info.id));
-		char app_id[64] = "";
+		char app_id[64] = "", pairing[512] = "", why[512] = "";
 		ct_gc_new_app_id(app_id, sizeof(app_id));
 		CHECK(std::strlen(app_id) == 32);
-		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone") == 1);
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 1);
 		std::string shown;
 		{
 			std::lock_guard<std::mutex> lock(gm);
 			shown = gpin;
 		}
-		char pairing[512] = "", why[256] = "";
+		CHECK(std::string(why).empty());
+		// Too many wrong PINs there: how long the next one waits, asked for one and with one typed; and one
+		// that only its own programs show
+		pin_waits = 3000;
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 0);
+		CHECK(std::string(why).find("It shows a new PIN in 50 minutes.") != std::string::npos);
+		CHECK(std::string(why).find("or controltogether-host pair.") != std::string::npos);
+		why[0] = '\0';
+		CHECK(ct_gc_pair(where.c_str(), app_id, "Phone", host_id.c_str(), shown.c_str(), pairing, sizeof(pairing), why, sizeof(why)) == 0);
+		CHECK(std::string(why).find("It shows a new PIN in 50 minutes.") != std::string::npos);
+		pin_waits = 0;
+		pin_shows = false;
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone", why, sizeof(why)) == 0);
+		CHECK(std::string(why).find("It shows no PIN on its screen.") == 0);
+		{
+			std::lock_guard<std::mutex> lock(gm);
+			shown = gpin;
+		}
 		CHECK(ct_gc_pair(where.c_str(), app_id, "Phone", host_id.c_str(), "00000000", pairing, sizeof(pairing), why, sizeof(why)) == 0);
 		{
 			std::lock_guard<std::mutex> lock(gm);
@@ -4835,6 +4979,50 @@ int main(int argc, char **argv)
 		ct_finder *finder = ct_finder_new("127.0.0.1", [](void *, const char *) {}, nullptr);
 		CHECK(finder != nullptr);
 		ct_finder_free(finder);
+		// Address by address: a stand-in for a PS5 at a known address, first awake, then in rest mode
+		const int ps5 = socket(AF_INET, SOCK_DGRAM, 0);
+		sockaddr_in here = {};
+		here.sin_family = AF_INET;
+		here.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		here.sin_port = htons(9302);
+		const timeval soon = { 0, 50000 };
+		setsockopt(ps5, SOL_SOCKET, SO_RCVTIMEO, &soon, sizeof(soon));
+		if(bind(ps5, reinterpret_cast<sockaddr *>(&here), sizeof(here)) == 0)
+		{
+			std::atomic<bool> quit{false}, rests{false};
+			std::thread console([&] {
+				char buf[512];
+				while(!quit)
+				{
+					sockaddr_in from = {};
+					socklen_t size = sizeof(from);
+					if(recvfrom(ps5, buf, sizeof(buf), 0, reinterpret_cast<sockaddr *>(&from), &size) <= 0 || std::strncmp(buf, "SRCH", 4) != 0)
+						continue;
+					const std::string answer = std::string(rests ? "HTTP/1.1 620 Server Standby\n" : "HTTP/1.1 200 Ok\n")
+						+ "host-id:0011223344AA\nhost-type:PS5\nhost-name:PS5-7\nhost-request-port:9295\ndevice-discovery-protocol-version:00030010\nsystem-version:07000000\n";
+					sendto(ps5, answer.data(), answer.size(), 0, reinterpret_cast<sockaddr *>(&from), size);
+				}
+			});
+			setenv("CTMOBILE_SEARCH_KNOWN_ONLY", "1", 1);
+			struct Told { std::mutex mutex; std::string last; } told;
+			if(ct_finder *each = ct_finder_new_each("localhost,", [](void *user, const char *json) {
+					auto *t = static_cast<Told *>(user);
+					std::lock_guard<std::mutex> lock(t->mutex);
+					t->last = json;
+				}, &told))
+			{
+				const auto says = [&](const char *what) { std::lock_guard<std::mutex> lock(told.mutex); return told.last.find(what) != std::string::npos; };
+				CHECK(WaitFor([&] { return says("\"state\":\"ready\""); }, 5000));
+				CHECK(says("\"host\":\"127.0.0.1\"") && says("\"id\":\"0011223344AA\""));
+				rests = true;
+				CHECK(WaitFor([&] { return says("\"state\":\"standby\""); }, 5000));
+				CHECK(ct_finder_blocked(each) == 0);
+				ct_finder_free(each);
+			}
+			quit = true;
+			console.join();
+		}
+		close(ps5);
 		char out[512] = "", why[256] = "";
 		CHECK(ct_console_register("127.0.0.1", 1, 0, "AAAAAAAAAAA=", "1234", out, sizeof(out), why, sizeof(why)) == 0);
 		CHECK(why[0] != '\0'); // the PIN has eight digits

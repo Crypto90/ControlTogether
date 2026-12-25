@@ -18,7 +18,7 @@ machine.
 | The relay, Windows and macOS | a step of the Windows and of the macOS job | `controltogether-relay-<version>-windows-x64.exe`, `controltogether-relay-<version>-macos-arm64`: OpenSSL and the C++ runtime linked in |
 | The relay's container image | "Publish the relay's container image", for a tag only, after the release | `ghcr.io/crypto90/controltogether-relay:<version>` and `:latest`, for amd64 and arm64, made of the two Linux files |
 | Android: phones, tablets, Android TV, Fire TV, the AYN Thor ([mobile/README.md](../mobile/README.md)) | "Android APK and iOS IPA", for a tag only: `.github/workflows/mobile.yml`'s Android job, called with `release: true` (every push to `mobile` and `main` builds it in the Mobile workflow) | `ControlTogether-<version>-android.apk`, signed with the project's key from the repository's secrets |
-| iPhone and iPad | the same job: `mobile.yml`'s iOS job, on a macOS 15 runner | `ControlTogether-<version>-ios-unsigned.ipa`, unsigned (AltStore or Sideloadly sign it with the user's Apple ID) |
+| iPhone and iPad | the same job: `mobile.yml`'s iOS job, on a macOS 15 runner | `ControlTogether-<version>-ios-unsigned.ipa`, signed ad hoc only, to carry its entitlements (AltStore or Sideloadly sign it with the user's Apple ID) |
 
 Every file comes with a `.sha256` next to it. The install command's script has a fixed name, so
 that `releases/latest/download/install-controltogether-host.sh` is always the latest release's; it only
@@ -216,7 +216,7 @@ What a release carries for phones, tablets and TVs:
 | File | For | Made by |
 | --- | --- | --- |
 | `ControlTogether-<version>-android.apk` and its `.sha256` | Android 7 or newer: phones, tablets, Android TV, Fire TV, the AYN Thor | `mobile.yml`'s Android job, signed with the project's key |
-| `ControlTogether-<version>-ios-unsigned.ipa` and its `.sha256` | iPhone and iPad, iOS 16 or newer | `mobile.yml`'s iOS job, unsigned |
+| `ControlTogether-<version>-ios-unsigned.ipa` and its `.sha256` | iPhone and iPad, iOS 16 or newer | `mobile.yml`'s iOS job, signed ad hoc only |
 
 For a tag, `build.yml`'s "Android APK and iOS IPA" job calls `.github/workflows/mobile.yml` with
 `release: true`: of that workflow only the Android and the iOS jobs run (not the core's test, the
@@ -391,6 +391,7 @@ image, so the same build works on any machine with Docker:
 
 ```bash
 # Linux AppImage (about 5 minutes on 8 cores)
+# (the workflow names both images by their digests as well: .github/workflows/build.yml)
 docker run --rm -v "$PWD:/work" -w /work docker.io/streetpea/chiaki-ng-builder:qt6.9.3 scripts/ci/build-linux.sh
 
 # Windows zip (about 10 minutes the first time)
@@ -400,6 +401,33 @@ docker run --rm -v "$PWD:/work" -w /work debian:trixie scripts/ci/build-windows.
 The results land in `dist/` (the Linux build also makes controltogether-host's own AppImage there). Both also work on an arm64 machine (an Apple
 silicon Mac, for example); the Windows build is for x64 either way, the
 AppImage is for the machine's own architecture.
+
+## What the Linux build is made with
+
+The app and controltogether-host are built in the image upstream chiaki-ng builds its AppImage in:
+Qt 6.9.3 on Ubuntu 20.04 for x86_64 (glibc 2.31, so the app also starts on older systems) and on Ubuntu
+24.04 for aarch64. What Ubuntu 20.04 has too old, the build makes itself, each from a source with its
+SHA-256: OpenSSL (`scripts/build-openssl.sh`), NASM and OpenH264 (`scripts/build-ffmpeg.sh`).
+
+**OpenSSL** is a 3.5, which gets fixes until April 2030, in the version the phones' apps have. A new one goes
+into `scripts/build-openssl.sh`, `mobile/android/scripts/build-openssl.sh` and
+`mobile/ios/scripts/build-core.sh` together. The build stops when an AppImage has one before version 3 in it, or
+when Qt's TLS and the app do not run on the same one (`test/tlslibrary.cpp`).
+
+**Images and actions.** The workflows name every image by its digest, and actions that are not GitHub's
+own by their commit, so they stay the same until somebody changes them. Today's digest of an image:
+`docker buildx imagetools inspect docker.io/library/alpine:3.22`; Alpine's is also in
+`scripts/relay/Dockerfile.release`. What `apk` and `apt-get` install inside is the day's.
+
+**What packs the AppImages** (linuxdeploy, its Qt plugin, and the runtime each AppImage starts with) has its
+versions and SHA-256 in `scripts/build-appimage.sh`. After a change, compare what is in the AppImage before
+and after.
+
+**The tests** are ctest's: every `*-test` program of `gui/CMakeLists.txt`, the ones in `test/` and the QML in
+`test/qml` run in both Linux builds, new ones by themselves. Left out are those with the label `hardware`, for a
+computer that has what they need (`ctest --test-dir build -L hardware`): `pcsource-retarget` an encoder that makes
+120 pictures a second, `program-sound` a program that plays, `webpages` a display with OpenGL (Xvfb with Mesa's
+software drawing does). The servers' PHP tests are a job of their own, "Server tests".
 
 ## The Windows build's libraries
 

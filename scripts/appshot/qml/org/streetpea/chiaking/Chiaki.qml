@@ -12,11 +12,18 @@ BackendBase {
     // How often the console was sent to its home screen (test/qml/tst_overgame.qml)
     property int wentHome: 0
     function sessionGoHome() { wentHome++; }
+    // The new private invites asked for, and whom without (test/qml/tst_newinvite.qml)
+    property var newInvites: []
+    function coplayNewInvite(fp, name) { newInvites = newInvites.concat([[fp || "", name || ""]]); }
+    // How often a new code for the place in a viewer queue was asked for (test/qml/tst_queuecard.qml)
+    property int newCodesAsked: 0
+    function coplayQueueNewCode() { newCodesAsked++; }
     readonly property url people: Qt.resolvedUrl("../../../../data/people/")
     readonly property url rooms: Qt.resolvedUrl("../../../../data/rooms/")
     readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")
 
     settings: SettingsBase {
+        function coplayNewInviteSaid() { coplayNewInviteUnsaid = false; }
         // Emotes: their sounds on, the controller's wheel on, the free pack
         coplayEmoteSounds: true
         coplayEmoteCombo: true
@@ -469,7 +476,7 @@ BackendBase {
             players: [who(0, "Alex"), who(1, "Nova", { talking: true, camera: true, camUrl: "image://coplaycam/1/1" }),
                       who(2, "Leo"), who(3, "Mia", { camera: true, camUrl: "image://coplaycam/3/1" })],
             playerCount: 4, maxPlayers: 5, freePlaces: 1, inVoice: 4, hostName: "Alex", ownName: "Alex",
-            game: "Hollow Crown", roomTitle: "Late night boss practice", public: true, browsers: true,
+            game: "Hollow Crown", roomTitle: "Late night boss practice", "public": true, browsers: true,
             mixText: "Everybody plays together", policyText: "Ask to join", joinLink: false, joinMode: "web",
             steps: ["Open the link below in Chrome, Edge, Firefox or Safari.",
                     "Pick “Late night boss practice” under Public rooms.",
@@ -611,6 +618,10 @@ BackendBase {
         property var said: ({})
         property var sent: []
         property var removed: []
+        // whom it removed or blocked (test/qml/tst_newinvite.qml)
+        property var gone: []
+        function unfriend(fp) { gone = gone.concat([["removed", fp]]); }
+        function block(fp) { gone = gone.concat([["blocked", fp]]); }
         function removeFromGroup(chat, fp, ban) { removed = [chat, fp, ban]; }
         function messages(chat) { return said[chat] || []; }
         function send(chat, text, answers) { sent = sent.concat([[chat, text, answers]]); }

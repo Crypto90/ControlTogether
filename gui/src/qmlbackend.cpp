@@ -756,6 +756,14 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
             connect(s, &StreamSession::CoPlayChanged, this, &QmlBackend::updateFriendsActivity, Qt::UniqueConnection);
         updateFriendsActivity();
     });
+    // Over for good, however it ended (not for the computer's nap, after which the room goes on): the private invite
+    // goes with it if strangers may have it, and at the start what a crash left
+    connect(this, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
+        session_announced = s != nullptr;
+        if (!s && !resume_session)
+            settings_qml->coplayRenewKeyAfterStrangers();
+    });
+    settings_qml->coplayRenewKeyAfterStrangers();
     // The tray: the friends status as a dot, the friends who host, notifications, and the app
     // kept there when the window closes (Settings, General)
     {
@@ -1074,6 +1082,12 @@ QmlBackend::~QmlBackend()
     companion_host->Shutdown();
     live_controller->Shutdown();
     teardownSession();
+    settings->RenewCoPlaySecretAfterStrangers();
+    // Joining, and looking for the sessions joined before, end only while there is an application (CoPlayMeet::GiveUp()).
+    // Any other job goes without one: if it takes longer, the application waits for it as it goes
+    coplayCancelJoin();
+    CoPlayMeet::GiveUp();
+    QThreadPool::globalInstance()->waitForDone(3000);
 #ifdef CHIAKI_HAVE_WEBENGINE
     if(request_interceptor)
         request_interceptor->deleteLater();
@@ -1181,6 +1195,7 @@ void QmlBackend::goToSleep()
     if (session) {
         // The room goes on after the nap: the same one, as its host left it
         session->CoPlayRemember(session_info);
+        resume_session = true;
         if (this->settings->GetSuspendAction() == SuspendAction::Sleep)
             session->GoToBed();
         // Just talk and a sleeping console's room end at once, and are gone here
@@ -1188,7 +1203,6 @@ void QmlBackend::goToSleep()
             session->Stop();
         if(!session_info.duid.isEmpty())
             psnCancel(true);
-        resume_session = true;
     }
 }
 void QmlBackend::resumeFromSleep()
@@ -1266,6 +1280,8 @@ void QmlBackend::profileChanged()
     connect(settings, &Settings::CurrentProfileChanged, this, &QmlBackend::profileChanged);
     connect(settings, &Settings::ControllerMappingsUpdated, this, &QmlBackend::updateControllerMappings);
     settings_qml->setSettings(settings);
+    if (!session)
+        settings_qml->coplayRenewKeyAfterStrangers();
     discovery_manager.SetSettings(settings);
     window->setSettings(settings);
     if (device_check)
@@ -1396,6 +1412,9 @@ void QmlBackend::setConnectState(PsnConnectState connect_state)
     psn_connect_state = connect_state;
     if(connect_state == PsnConnectState::ConnectFailed)
     {
+        // Without the way to the console again after the computer's nap, the room does not go on
+        if(!session && !resume_session)
+            settings_qml->coplayRenewKeyAfterStrangers();
         if(!this->settings->GetGeometry().isEmpty())
         {
             window->setGeometry(this->settings->GetGeometry());
@@ -1543,17 +1562,17 @@ void QmlBackend::checkPsnConnection(const ChiakiErrorCode &err)
             break;
         case CHIAKI_ERR_HOST_DOWN:
             setConnectState(PsnConnectState::ConnectFailedStart);
-            teardownSession();
+            dropUnannouncedSession();
             setDiscoveryEnabled(true);
             break;
         case CHIAKI_ERR_HOST_UNREACH:
             setConnectState(PsnConnectState::ConnectFailedConsoleUnreachable);
-            teardownSession();
+            dropUnannouncedSession();
             setDiscoveryEnabled(true);
             break;
         default:
             setConnectState(PsnConnectState::ConnectFailed);
-            teardownSession();
+            dropUnannouncedSession();
             setDiscoveryEnabled(true);
             break;
     }
@@ -1856,6 +1875,22 @@ void QmlBackend::finishSession()
     emit sessionEnded();
 }
 
+/**
+ * A session that waited for its console, or for the way to it, goes before it was announced (sessionChanged). Where it
+ * was to go on with a room (a sleeping console woken, another source), everybody still knows the one before it: over.
+ */
+void QmlBackend::dropUnannouncedSession()
+{
+    asleep_console.reset();
+    teardownSession();
+    // (the computer's nap announced the end already, and the room it was to go on with does not)
+    settings_qml->coplayRenewKeyAfterStrangers();
+    if (!session_announced)
+        return;
+    emit sessionChanged(nullptr);
+    sleep_inhibit->release();
+}
+
 void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 {
     pending_recovered_frame.storeRelaxed(0);
@@ -1883,6 +1918,12 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     }
 
     session_info = switching ? switched : connect_info;
+    // A room that goes on (coplay_memory) keeps its invite. Any other session begins without one strangers may have
+    if (!session_info.coplay_memory && !session_info.coplay_public) {
+        settings_qml->coplayRenewKeyAfterStrangers();
+        if (!session_info.coplay_secret.isEmpty())
+            session_info.coplay_secret = settings->GetCoPlaySecret();
+    }
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy = !settings->GetUseZeroCopy();
     {
@@ -2039,6 +2080,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         session_info.coplay_locked = false;
     } catch (const Exception &e) {
         emit error(tr("Couldn’t start the stream"), QString::fromLocal8Bit(e.what()));
+        if (switching)
+            dropUnannouncedSession();
         return;
     }
 
@@ -2232,13 +2275,17 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     connect(session, &StreamSession::CoPlayNotice, this, [this](const QString &text) {
         emit error(tr("Play Together"), text);
     });
+    connect(session, &StreamSession::CoPlayTurnOver, this, [this] {
+        if (coplay_queue)
+            coplay_queue->TurnOver();
+    });
     // Said as on the page for web browsers, on a card that stays until answered, with Join again
     connect(session, &StreamSession::CoPlayEnded, this, [this](bool kicked) {
         if (kicked)
             emit coplaySessionOver(tr("You were removed"), tr("The host removed you from the session."), coplay_join_text);
         else
             emit coplaySessionOver(tr("The session is over"),
-                tr("The host has stopped sharing. When they share again, the same invite lets you back in."), coplay_join_text);
+                tr("The host has stopped sharing. When they share again, the same invite lets you back in, unless they have a new one by then."), coplay_join_text);
     });
 
     // A guest left and asked for the console to sleep, which the host has allowed: the same
@@ -3226,7 +3273,7 @@ void QmlBackend::stopAutoConnect()
         if(wakeup_start)
         {
             wakeup_start = false;
-            teardownSession();
+            dropUnannouncedSession();
         }
     }
     emit autoConnectChanged();

@@ -19,11 +19,9 @@
 
 import { button, el } from './dom.js';
 import { EMOJI_GROUPS, MAX_READER_PICTURES, QUICK_REACTIONS, mentionChoices, mentionQuery, splitMentions } from './chatmarks.js';
+import { SAFE_PICTURE } from './imagecheck.js';
 import { icon } from './menu.js';
 import { ask } from './setparts.js';
-
-/** Pictures only as data the page made (a JPEG as base64) or a picture it holds (blob:). */
-const SAFE_PICTURE = /^(data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}|blob:[A-Za-z0-9:/._-]+)$/;
 
 const LONG_PRESS_MS = 500;
 /** The bar closes once the pointer has been away from the message and the bar for this long. */

@@ -596,6 +596,8 @@ std::string Word(Queue &q, uint64_t now_ms)
 		w += ",\"s\":\"" + std::string(QueueStateName(e.state)) + "\",\"n\":" + Js(e.Shown());
 		if(!e.twitch_id.empty())
 			w += ",\"tw\":true";
+		// The code we know it by: the server gives it a new one only to an app that says so
+		w += ",\"c\":" + Js(e.code);
 		w += ",\"r\":\"" + RightsWord(queue.RightsOf(e)) + "\"";
 		// Only a called one gets the way in, and only while the relay is there and the room has an invite to give
 		if(e.state == QueueState::Called && (q.room.relay || q.any_relay) && !q.room.invite.empty())
@@ -781,10 +783,12 @@ void TurnOff(Queue &q)
 	QueueActions a;
 	// Whose turn ends is who is there now: a viewer's place may be a friend's since (the relay went)
 	const std::vector<std::pair<std::string, uint8_t>> in = InRoomNow(ctinternal::HostCore(q.h));
+	bool goes_on = false;
 	{
 		std::lock_guard<std::mutex> lock(q.mutex);
 		if(!q.on)
 			return;
+		goes_on = !q.stop;
 		q.queue.InRoom(in, SteadyMs(), a);
 		q.queue.Close(a);
 		q.on = false;
@@ -794,6 +798,8 @@ void TurnOff(Queue &q)
 	Apply(q, a);
 	if(Host *host = ctinternal::HostCore(q.h))
 		host->SetQueueDoor(false);
+	if(goes_on)
+		ctinternal::HostQueueOver(q.h);
 	// The room link leads back to the room
 	ctinternal::HostPokeLink(q.h);
 	ctinternal::HostSendState(q.h);

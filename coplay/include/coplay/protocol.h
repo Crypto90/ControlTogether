@@ -1353,6 +1353,26 @@ uint32_t SmallerPictureKbps(uint16_t width, uint16_t height, uint8_t fps);
 /** The codec of parameter sets (a VideoConfig): an H.264 SPS or PPS, or an H.265 VPS; fallback if neither. */
 VideoCodec CodecOfConfig(const uint8_t *data, size_t size, VideoCodec fallback);
 
+/**
+ * Who may wait at a host's door at once (JoinPolicy::Ask, the viewer queue), and how many of them from
+ * one network (Address::Network()); a relay takes as many of each session's. Whoever waits knocks
+ * four times a second: silent for kKnockQuietMs, it makes room for the next one.
+ */
+constexpr size_t kMaxKnocks = 32;
+constexpr size_t kMaxKnocksPerNetwork = 4;
+constexpr uint32_t kKnockQuietMs = 3000;
+/** One who waits there: where they come from, and when they last knocked. */
+struct AtTheDoor
+{
+	std::string network;
+	uint64_t last_ms = 0;
+};
+/**
+ * Whether one more from this network may wait with those who do, the same for a host and its relay.
+ * goes: who of them makes room for it; waiting.size() where there is a free place.
+ */
+bool RoomAtTheDoor(const std::vector<AtTheDoor> &waiting, const std::string &network, uint64_t now_ms, size_t &goes);
+
 /** One entry of a Nack packet. An empty list of fragments asks for the whole frame. */
 struct NackEntry
 {

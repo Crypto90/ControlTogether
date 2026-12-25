@@ -121,6 +121,7 @@ QtObject {
     function setCoPlayBitrate() { return undefined; }
     function setCoPlayPcSound() { return undefined; }
     function coplayNewInvite() { return undefined; }
+    function coplayLookForFriends() { return undefined; }
     function coplayStartOver() { return undefined; }
     function coplaySendChat() { return undefined; }
     function coplayDeleteChat() { return undefined; }
@@ -186,7 +187,7 @@ QtObject {
     function coplayOwnPlayer() { return ({}); }
     function coplaySetWantInputs() { return undefined; }
     signal coplayChatMessage(var a0)
-    signal coplayKnock(var a0)
+    signal coplayKnock(var a0, var a1)
     signal coplayEmote(var a0)
     signal clipSavedBy(var a0, var a1)
     signal clipComboPressed()

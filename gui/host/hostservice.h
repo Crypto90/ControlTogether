@@ -110,6 +110,10 @@ class HostService : public QObject
 		QStringList wake_said;
 		QTimer pin_timer;
 		QString pin_shown;
+		/** The PIN an app was last told about (its card comes once, however often apps ask); network thread only. */
+		QString pin_told;
+		/** Until when an app was told to wait for a PIN (the log says it once); network thread only. */
+		qint64 pin_wait_told = 0;
 
 		void StartSession(const coplay::GcPairedApp &app, const coplay::GcHello &hello);
 		/** Linux: the system's screen sharing for a session; `again` after it was restarted once. */
@@ -214,6 +218,8 @@ class HostService : public QObject
 		coplay::GcStatus Status() const;
 		void ShowPin(const QString &app_name);
 		void CheckPin();
+		/** A PIN's last try was taken a moment ago: says so in the log, unless it was the right one. */
+		void PinUsedUp();
 		void Log(const QString &line) const;
 
 		/** An app plays on it (or waits for its picture), or a PIN is up for pairing. */

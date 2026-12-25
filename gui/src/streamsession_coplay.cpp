@@ -13,6 +13,7 @@
 #include <streamsession.h>
 #include <coplayaddress.h>
 #include <coplaycamera.h>
+#include <camdecoder.h>
 #include <voicechat.h>
 #include <roommusic.h>
 #include <presssounds.h>
@@ -114,6 +115,8 @@ struct CoPlayState
 	// host
 	std::unique_ptr<coplay::Host> host;
 	std::atomic<bool> hosting{false};
+	/** The host starts, stops and gets a new invite (CoPlayNewInvite()) one after the other, whichever thread it is. */
+	QMutex host_mutex;
 	QString host_name;
 
 	// guest
@@ -356,6 +359,8 @@ struct CoPlayState
 	QHash<int, QByteArray> cam_jpeg;
 	QHash<int, quint64> cam_serial;
 	std::atomic<int> cam_serial_total{0};
+	/** The other players' webcam pictures, decoded beside our thread. */
+	std::unique_ptr<CamDecoder> cam_decoder;
 	// Going live (livestream.h): we stream right now, and we ask the others to leave us out of theirs
 	bool live = false;
 	bool no_streams = false;
@@ -600,6 +605,16 @@ static QString JoinPolicyName(int policy)
 void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 {
 	coplay = new CoPlayState;
+	coplay->cam_decoder = std::make_unique<CamDecoder>([this](int slot, const QByteArray &jpeg, const QImage &image) {
+		{
+			QMutexLocker locker(&coplay->cam_mutex);
+			coplay->cam_jpeg[slot] = jpeg;
+			coplay->cam_serial[slot]++;
+		}
+		CoPlayCamProvider::Set(slot, image);
+		coplay->cam_serial_total++;
+		emit CoPlayCamChanged();
+	});
 	CoPlayChatInit(connect_info.coplay_chat_previews);
 	chiaki_opus_decoder_get_sink(&opus_decoder, &coplay->opus_sink);
 	coplay->mix_mode = connect_info.coplay_mix_mode;
@@ -796,6 +811,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	config.join_policy = JoinPolicyFromSetting(coplay->join_policy);
 	callbacks.on_pending_changed = [this] {
 		QMetaObject::invokeMethod(this, [this] { CoPlayUpdatePending(); }, Qt::QueuedConnection);
+	};
+	callbacks.on_knock = [this](const coplay::PendingGuest &who, size_t more) {
+		const QString name = QString::fromStdString(who.name);
+		QMetaObject::invokeMethod(this, [this, name, more] { emit coplayKnock(name, static_cast<int>(more)); }, Qt::QueuedConnection);
 	};
 	// Friends may control this computer: a guest proved who it is; the friends list decides
 	callbacks.on_friend_proven = [this](uint8_t, const std::string &, const std::array<uint8_t, 16> &) {
@@ -1377,9 +1396,6 @@ void StreamSession::CoPlayUpdatePending()
 {
 	if(!coplay || !coplay->host)
 		return;
-	QSet<QString> before;
-	for(const QVariant &v : std::as_const(coplay->pending))
-		before.insert(v.toMap().value("id").toString());
 	QVariantList now;
 	for(const coplay::PendingGuest &p : coplay->host->Pending())
 	{
@@ -1388,8 +1404,6 @@ void StreamSession::CoPlayUpdatePending()
 		m["name"] = QString::fromStdString(p.name);
 		m["web"] = p.web;
 		now.append(m);
-		if(!before.contains(m["id"].toString()))
-			emit coplayKnock(m["name"].toString());
 	}
 	coplay->pending = now;
 	emit CoPlayChanged();
@@ -1525,6 +1539,7 @@ void StreamSession::CoPlayStopHost()
 	if(!coplay->host)
 		return;
 	CoPlayPictureStop();
+	QMutexLocker locker(&coplay->host_mutex);
 	// Guests wait for a host that is getting its console back, or that keeps its room while the
 	// console sleeps or wakes, and leave one that is done
 	if(reconnect_wanted || keep_guests)
@@ -1617,6 +1632,11 @@ bool StreamSession::IsCoPlayGuest() const
 bool StreamSession::IsCoPlayHosting() const
 {
 	return coplay && coplay->host && coplay->hosting;
+}
+
+bool StreamSession::CoPlayHasRoom() const
+{
+	return coplay && coplay->host;
 }
 
 QList<StreamStats::GuestValues> StreamSession::GetCoPlayGuestStats() const
@@ -2540,12 +2560,31 @@ void StreamSession::coplaySetTurnOrder(const QVariantList &places)
 
 void StreamSession::coplayNewInvite()
 {
-	if(!IsCoPlayHosting())
+	CoPlayNewInvite(coplay::NewKeyFor::GuestsInside);
+}
+
+void StreamSession::CoPlayNewInvite(coplay::NewKeyFor tell)
+{
+	if(!CoPlayHasRoom())
 		return;
 	const coplay::Secret secret = coplay::GenerateSecret();
-	coplay->host->SetSecret(secret, coplay::NewKeyFor::GuestsInside);
+	bool waits = false;
+	{
+		// A room that waits for its console starts with it, here or in the session after this one (CoPlayRememberKey())
+		QMutexLocker locker(&coplay->host_mutex);
+		waits = !coplay->hosting;
+		coplay->host->SetSecret(secret, tell);
+	}
 	CoPlayUseSecret(secret);
 	CHIAKI_LOGI(GetChiakiLog(), "Play Together: new invite; the ones handed out before do not get in any more");
+	// Nobody is connected who could be handed it
+	if(waits && coplay->had_friend)
+		emit CoPlayNotice(CoPlayInviteForThoseWhoWereIn());
+}
+
+QString StreamSession::CoPlayInviteForThoseWhoWereIn()
+{
+	return tr("Your session has a new invite, and nobody who was in has it: send it to them, so that they can join again. Friends in your Friends list get in through your status.");
 }
 
 void StreamSession::coplayStartOver()
@@ -3503,11 +3542,17 @@ void StreamSession::coplayQueueOn(bool on)
 		CoPlayKeyWentToStrangers();
 		CoPlayQueueRoom();
 		coplay->queue->Start(coplay->host.get());
+		// The room link leads to the queue
+		CoPlayUpdateRoomLink();
 	}
 	else
+	{
 		coplay->queue->Stop();
-	// The room link leads to the queue (or back to the room)
-	CoPlayUpdateRoomLink();
+		// The viewers it called had the invite: the room gets another one, which who is in is handed, and the
+		// room link leads to that
+		coplayNewInvite();
+		emit CoPlayNotice(QString::fromStdString(coplay::QueueOffText(!GetCoPlayRoomLink().isEmpty())));
+	}
 	emit CoPlayQueueChanged();
 }
 
@@ -3864,9 +3909,14 @@ void StreamSession::CoPlayOnEvent(ChiakiEvent *event)
 	{
 		case CHIAKI_EVENT_CONNECTED: {
 			std::string error;
-			if(host->Start(&error))
+			bool started = false;
 			{
-				coplay->hosting = true;
+				QMutexLocker locker(&coplay->host_mutex);
+				started = host->Start(&error);
+				coplay->hosting = started;
+			}
+			if(started)
+			{
 				CHIAKI_LOGI(GetChiakiLog(), "Play Together: sharing this session on UDP port %u", host->Port());
 				QMetaObject::invokeMethod(this, [this] { CoPlayStartMedia(); }, Qt::QueuedConnection);
 				QMetaObject::invokeMethod(this, [this] { CoPlayOnSharingStarted(); }, Qt::QueuedConnection);
@@ -4627,6 +4677,7 @@ void StreamSession::CoPlayGuestLost(coplay::DisconnectReason reason)
 		// From a streamer's viewer queue: the turn is over, nothing went wrong
 		case coplay::DisconnectReason::TurnOver:
 			emit CoPlayNotice(tr("Your turn is over. Thanks for playing!"));
+			emit CoPlayTurnOver();
 			break;
 	}
 	CoPlayGuestQuit();
@@ -5399,25 +5450,11 @@ void StreamSession::CoPlayOnVoice(int slot, const uint8_t *data, size_t size)
 
 void StreamSession::CoPlayOnCamFrame(int slot, const QByteArray &jpeg)
 {
-	// On a network thread; decoding the picture is work for ours
+	// On a network thread
 	if(!coplay->show_cams)
 		return;
 	ClipCam(slot, jpeg);
-	QMetaObject::invokeMethod(this, [this, slot, jpeg] {
-		if(!coplay)
-			return;
-		const QImage image = safeimage::Read(jpeg, QSize(), coplay::kMaxCamSide);
-		if(image.isNull())
-			return;
-		{
-			QMutexLocker locker(&coplay->cam_mutex);
-			coplay->cam_jpeg[slot] = jpeg;
-			coplay->cam_serial[slot]++;
-		}
-		CoPlayCamProvider::Set(slot, image);
-		coplay->cam_serial_total++;
-		emit CoPlayCamChanged();
-	}, Qt::QueuedConnection);
+	coplay->cam_decoder->Push(slot, jpeg);
 }
 
 void StreamSession::CoPlaySyncPlayers(const QVariantList &players)
@@ -5452,6 +5489,7 @@ void StreamSession::CoPlaySyncPlayers(const QVariantList &players)
 			coplay->voice->ForgetPlayer(slot);
 		if(!camera[slot])
 		{
+			coplay->cam_decoder->Forget(slot);
 			QMutexLocker locker(&coplay->cam_mutex);
 			if(coplay->cam_jpeg.remove(slot))
 			{

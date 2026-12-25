@@ -220,8 +220,8 @@ and a web page may talk to it as long as it answers with
   while the browser still asks, a microphone or webcam is let go again as soon as it opens.
 - **The host stays in control.** Browser guests can be muted, set to watching
   and removed like everybody else, "Make a new invite" locks all old links
-  out (the page of who is in gets the new key and comes back with it), and **Browsers allowed** on the Host page switches
-  the whole thing off.
+  out (the page of who is in gets the new key and comes back with it; one that still waits with an old link says that
+  the host did not let it in), and **Browsers allowed** on the Host page switches the whole thing off.
 
 The page is as trustworthy as where it is served from: whoever can change the
 files a guest loads could read the key. The built-in page is served straight
@@ -252,6 +252,14 @@ A browser's connection has its own flow control. When a guest's line cannot
 keep up, the host notices that packets pile up in front of it, holds the
 picture back for that guest only, and starts it again with a fresh key frame
 once the pile is gone. Sound, chat and the others are not affected.
+
+A guest whose decoder needs a key frame asks until one is here, every half
+second at first and every two seconds later, since each one is made for
+everybody on that picture (`Session` in the page, `coplay::Client` in the apps).
+The page looks after its decoder (`VideoPlayer`): one that fell behind catches
+up before it asks, one that fails, or gives nothing back for two seconds, starts
+again, after three failures in a row as the browser's software decoder, and
+after three more the page says so and asks for the smaller picture.
 
 ### The page
 
@@ -328,7 +336,8 @@ it tries the original again; when that fails within 45 seconds, the next try
 waits twice as long, up to 16 minutes, and a try that holds starts the waiting
 over at a minute. The first three seconds after a start or a switch do not
 count: a new start always costs a key frame. A browser that cannot play the
-console's H.265 says so, and Auto gives it the smaller picture for good.
+console's H.265, or whose decoder keeps failing at the original, says so, and
+Auto gives it the smaller picture for good.
 
 **On the host.** **Settings → Picture → Offer a smaller picture** is on where
 the graphics card has an H.264 encoder (VideoToolbox, NVENC, AMF, Quick Sync,
@@ -352,7 +361,10 @@ parameter sets too (the top bit of the VideoConfig id): a relay's cache keeps
 them apart, and a guest drops what still comes of the picture it left. A switch
 waits for a key frame of the new picture, which comes with its parameter sets;
 the guest's decoder follows their codec (the app's FFmpeg decoder and the page's
-WebCodecs alike). Key frames are per picture: a guest on the smaller one that
+WebCodecs alike). Where they got lost on the way (nothing but the other picture
+comes for 300 ms, or the session state names other parameter sets than the
+guest has), the guest asks for a key frame, and they come with it. Key frames
+are per picture: a guest on the smaller one that
 falls behind asks the host's encoder, not the console, so it no longer makes
 the picture start over for everybody. With a relay each picture that is in use
 goes up once. Hosts and guests from before 0.8.0 ignore the new messages: such
@@ -458,7 +470,8 @@ or a room link that the page shows with Join also gets **Open in the app**, afte
 options: the same invite as the apps for phones open it (`mobile/`), `controltogether://-/KEY`
 for the page's link (with `?meet=` for a meeting point other than the default; the host is found
 there, as for a public room), an invite of the app as it is under the new scheme, and
-`controltogether://r/<name>` for a supporter's room link, which the app looks up itself. Joining
+`controltogether://r/<name>` for a supporter's room link, which the app looks up itself. The app
+asks before it joins, with the microphone off unless the player says otherwise. Joining
 in the browser stays first and as it was. Without the app on the device the browser does nothing
 or says it cannot open the address, so a line under it leads to **Get the app**, as the page's
 foot does there: `https://controltogether.com/app`, the apps' page, instead of the download for

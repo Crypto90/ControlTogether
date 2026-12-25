@@ -84,7 +84,7 @@ struct AVFrame;
 namespace coplay { class Client; class Host; struct ClientConfig; struct Invite; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
 namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; struct Emote; struct QueueControl; }
 struct CoPlayState;
-namespace coplay { struct HostMemory; }
+namespace coplay { struct HostMemory; enum class NewKeyFor : uint8_t; }
 struct CoPlayChatState;
 struct CoPlayRejoin;
 
@@ -1377,6 +1377,8 @@ class StreamSession : public QObject
 		/** A guest whose host lets guests put the console to sleep when they leave. */
 		bool CoPlayGuestMaySleep() const;
 		bool IsCoPlayHosting() const;
+		/** It has a room of its own: IsCoPlayHosting(), or not now, as its console is not there yet or was lost. */
+		bool CoPlayHasRoom() const;
 		QString GetCoPlayInvite() const;
 		/** The invites as people see and copy them ("controltogether://…"); the ones above go to servers and apps. */
 		QString GetCoPlayInviteShown() const;
@@ -1431,6 +1433,8 @@ class StreamSession : public QObject
 		void CoPlayArmTurnNotice();
 		/** A new session key is in use: the invites, the public room, and who wants to know. */
 		void CoPlayUseSecret(const std::array<uint8_t, 16> &secret); // a coplay::Secret
+		/** coplayNewInvite(), and who in the room is handed it. */
+		void CoPlayNewInvite(coplay::NewKeyFor tell);
 		/** Empties the chat (a new group). */
 		void CoPlayClearChat();
 		void SetCoPlayMixMode(int mode);
@@ -1441,8 +1445,20 @@ class StreamSession : public QObject
 		 * The host: a new invite while the session runs. The ones handed out before do not get
 		 * in any more; who is in stays, and is handed the new one (not who came through the viewer queue),
 		 * so that they get back in when their connection breaks. The new key is kept for later sessions (CoPlayNewKey).
+		 * A room that waits for its console comes back with it, and the host is told that who was in needs it.
 		 */
 		Q_INVOKABLE void coplayNewInvite();
+		/** What the host is told then. */
+		static QString CoPlayInviteForThoseWhoWereIn();
+		/**
+		 * The host removed or blocked a friend: out of the room first, if they are in, then a new invite for who else is.
+		 * Who proved to be a friend (coplayLookForFriends()) is that one, whatever their name; of anybody else the
+		 * name says it. They stay out for the rest of the session. Where that finds nobody, the new invite goes only to
+		 * those who proved to be somebody else, and the host is told (coplay::FindFriend()).
+		 */
+		void CoPlayNewInviteWithout(const QString &fp, const QString &name);
+		/** Asks who in the room is on the friends list, for a while: only friends answer, with their own app (docs/remote-desktop.md). */
+		Q_INVOKABLE void coplayLookForFriends();
 		/**
 		 * Host: starts over with a new group while the game goes on: a new invite, everybody
 		 * leaves (they are told the session has ended), the chat starts empty.
@@ -1861,6 +1877,8 @@ class StreamSession : public QObject
 		void CoPlayNotice(const QString &text);
 		/** A guest's session is over: the host ended it, or removed this guest (kicked). */
 		void CoPlayEnded(bool kicked);
+		/** A viewer from a streamer's queue: the host ended the turn. */
+		void CoPlayTurnOver();
 		/** coplayNewInvite() made a new key: the private sessions' one, or the public room's. */
 		void CoPlayNewKey(const QString &key, bool public_room);
 		/** A guest: the host made a new invite and handed it to us. The one we came with (`before`) leads in no more. */
@@ -1869,8 +1887,8 @@ class StreamSession : public QObject
 		void CoPlaySleepRequested(const QString &name);
 		/** Somebody in the room wants the sleeping console woken: a guest's name, or empty for the host. */
 		void CoPlayWakeRequested(const QString &name);
-		/** Host: somebody knocks on the public room (QML: onCoplayKnock). */
-		void coplayKnock(const QString &name);
+		/** Host: somebody knocks on the public room, and `more` others with them (QML: onCoplayKnock). */
+		void coplayKnock(const QString &name, int more);
 		/** Somebody's emote, ours too: {slot, id, pack, index, mine} (QML: onCoplayEmote). */
 		void coplayEmote(const QVariantMap &emote);
 		/** Somebody else in the session saved a clip of the last seconds. */

@@ -239,7 +239,7 @@ replaces its entry there instead of adding a second one.
 | `app_only` | the ControlTogether app is open there, but no `controltogether-host` runs: nothing to pair with |
 | `wrong_pin` | not the PIN it shows; run `pair` again (the same PIN stays up, with a few tries) |
 | `pin_expired` | it has no PIN up any more: 5 minutes passed, or the PIN was used; `pair` again shows a new one |
-| `too_many_tries` | the PIN was typed wrong too often; `pair` again shows a new one |
+| `too_many_tries` | the PIN was typed wrong too often; `pair` again shows a new one, after a wait that gets longer each time (the message says how long; at the game computer itself `controltogether-host pair` shows one at once) |
 | `cancelled` | `{"cmd":"stop"}` or the end of stdin came instead of the PIN (exit 1, nothing paired) |
 | `bad_input` | the line was not a PIN of 8 digits (exit 2) |
 

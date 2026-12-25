@@ -49,6 +49,7 @@ import { DEFAULT_ROOMS_URL, LANGUAGES, consoleName, fetchRooms, filterRooms, lan
 import { DesktopControl, KeyMouse, canvasPictureRect } from './keymouse.js';
 import { STATS_COMPACT, STATS_DETAILED, STATS_OFF, compactLine, nextLevel } from './statsline.js';
 import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
+import { MAX_CAM_SIDE, pictureBlob } from './imagecheck.js';
 import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
@@ -809,9 +810,10 @@ function livePicture(address) {
     try {
       const reply = await fetch(address, { credentials: 'omit' });
       if (!reply.ok) return '';
-      const blob = await reply.blob();
-      if (blob.type !== 'image/jpeg' || blob.size > 64 * 1024) return '';
-      return URL.createObjectURL(blob);
+      const file = await reply.blob();
+      if (file.type !== 'image/jpeg' || file.size > 64 * 1024) return '';
+      const blob = pictureBlob(new Uint8Array(await file.arrayBuffer()));
+      return blob ? URL.createObjectURL(blob) : '';
     } catch {
       return '';
     }
@@ -1365,6 +1367,8 @@ let queueWait = null;
 let queueId = '';
 let queueLinkName = '';
 let queueTicket = '';
+/** The one the session was joined with, or '': a connection that breaks comes back with it. */
+let turnTicket = '';
 /** After a turn of the queue: "Get in line again" on the card that says so. */
 let afterTurn = '';
 /** What the host does not let us do right now (P.RIGHT_*): the webcam stays off, the chat closed. */
@@ -1380,11 +1384,7 @@ function openQueue(id, linkName) {
   queueId = id;
   queueLinkName = linkName || '';
   afterTurn = '';
-  try {
-    sessionStorage.setItem('psrpt.invite', linkName ? '#r=' + linkName : '#q=' + id);
-  } catch (e) {
-    // only for this visit, then
-  }
+  rememberQueue();
   const name = ($('join-name').value || recall('psrpt.name') || '').trim();
   queueWait = new QueueWait({ queue: id, name, kind: onPhoneOrTablet() ? 'phone' : 'browser',
     url: LOCAL_QUEUE || undefined, storage: window.sessionStorage }, {
@@ -1401,26 +1401,56 @@ function openQueue(id, linkName) {
   show(ui.queue);
 }
 
-/** Our turn: into the room with the invite and the ticket, at once. */
+/** What a reload opens again: the queue, by the link we came with. */
+function rememberQueue() {
+  try {
+    sessionStorage.setItem('psrpt.invite', queueLinkName ? '#r=' + queueLinkName : '#q=' + queueId);
+  } catch (e) {
+    // only for this visit, then
+  }
+}
+
+/** Whether we are in the line of the queue `id` already, or in our turn from it: the place stays, and its card is there. */
+function stillInLine(id) {
+  if (!queueWait || queueId !== id || queueWait.stopped || afterTurn) return false;
+  rememberQueue();
+  renderQueue();
+  show(ui.queue);
+  return true;
+}
+
+/** Our turn: into the room with the invite and the ticket, at once. False while another room is being joined: said again then, should that not work. */
 function queueCalled(link, ticket) {
+  // A link opened meanwhile is still looked up: the turn goes first. Not before a room that is being joined
+  if (joining && joining.lookup) cancelJoin();
+  if (joining) return false;
   let text = link;
   if (LOCAL_MEET && !text.includes('?meet=')) text += '?meet=' + LOCAL_MEET;
   const parsed = parseInvite(text, LOCAL);
   if (!parsed) {
     renderQueue('The queue sent an invite this page does not know. The app may be newer than this page.');
-    return;
+    return true;
   }
   invite = parsed;
   invite.text = queueLinkName ? `#r=${queueLinkName}` : `#q=${queueId}`;
+  invite.turn = true;
+  rememberQueue(); // the link of another room may have been opened since
   queueTicket = ticket;
   join();
+  return true;
 }
 
-function leaveQueue() {
+/** Out of the line (or a turn that is over forgotten). */
+function endQueue() {
   if (queueWait) queueWait.leave();
   queueWait = null;
   queueId = '';
+  afterTurn = '';
   document.title = PAGE_TITLE;
+}
+
+function leaveQueue() {
+  endQueue();
   try {
     sessionStorage.removeItem('psrpt.invite');
   } catch (e) {
@@ -1435,6 +1465,8 @@ function renderQueue(problem = '') {
   const q = queueWait.state;
   const host = q.host || 'the streamer';
   const over = QUEUE_OVER.includes(q.state);
+  // Our turn goes on without us in the room, say after a reload: back in with what the queue called us with
+  const back = (q.state === 'called' || q.state === 'playing') && !session && !joining ? queueWait.turn : null;
   queueWait.setReady(!!pad.kind);
   const card = ui.queue;
   card.textContent = '';
@@ -1443,7 +1475,8 @@ function renderQueue(problem = '') {
   face.append(DOOR_ICON.cloneNode(true));
   const head = el('div', 'head-text');
   const kicker = el('p', 'invite-kicker', q.channel ? `${host} · live on Twitch` : host);
-  const title = q.state === 'called' ? 'Your turn: joining…'
+  const title = back ? "It's your turn"
+    : q.state === 'called' ? 'Your turn: joining…'
     : q.state === 'next' ? "You're next"
     : q.state === 'playing' ? "You're playing"
     : q.state === 'missed' ? 'You missed your turn'
@@ -1464,7 +1497,7 @@ function renderQueue(problem = '') {
 
   if (!over) {
     // The code proves the name in the chat (Twitch, YouTube, TikTok): shown until the streamer's app heard it
-    if (!q.twitch && q.code && q.chat !== false) {
+    if (!back && !q.twitch && q.code && q.chat !== false) {
       const step = el('div', 'queue-step');
       step.append(el('p', 'queue-step-title', `Type this in ${host}'s chat`));
       const row = el('div', 'queue-code');
@@ -1483,14 +1516,22 @@ function renderQueue(problem = '') {
         : `The code shows the queue which name in the chat is yours, so nobody can take your place. Without it you wait as "${q.name || 'Viewer'}".`));
       card.append(step);
     } else if (q.twitch) {
-      card.append(el('p', 'queue-note', `In line as ${q.name}, proven in the chat.`));
+      const proven = el('p', 'queue-note', `In line as ${q.name}, proven in the chat.`);
+      if (q.newCode) {
+        const other = el('button', 'queue-new-code', 'Not you? Get a new code');
+        other.type = 'button';
+        other.addEventListener('click', () => queueWait && queueWait.askNewCode());
+        proven.append(' ', other);
+      }
+      card.append(proven);
     }
     if ((q.playing || []).length || (q.next || []).length) {
       card.append(el('p', 'queue-line', `Playing: ${(q.playing || []).join(', ') || '–'}   ·   Next: ${(q.next || []).join(', ') || '–'}`));
     }
     const r = q.rights || {};
     card.append(el('p', 'queue-note', `While you play: microphone ${r.microphone ? 'on' : 'off'}, webcam ${r.camera ? 'on' : 'off'}, chat ${r.chat ? 'on' : 'off'}.`
-      + ' Keep this page open: you hear a sound when you are next, and it joins by itself when it is your turn.'));
+      + (back ? ' Join again brings you back in for the rest of your turn.'
+        : ' Keep this page open: you hear a sound when you are next, and it joins by itself when it is your turn.')));
   }
   if (problem || q.error) card.append(el('p', 'problem', problem || q.error));
   const slot = el('div', 'you-slot');
@@ -1501,6 +1542,12 @@ function renderQueue(problem = '') {
   leave.type = 'button';
   leave.addEventListener('click', leaveQueue);
   foot.append(leave);
+  if (back) {
+    const again = el('button', 'primary', 'Join again');
+    again.type = 'button';
+    again.addEventListener('click', () => queueCalled(back.invite, back.ticket));
+    foot.append(again);
+  }
   card.append(foot);
   placeYou();
 }
@@ -1548,10 +1595,15 @@ async function openRoomLink(name, now = false) {
   showJoining();
   // Its streamer's viewer queue is on: in line first, the room with a ticket when it is our turn
   if (r.ok && r.queue) {
-    openQueue(r.queue, name);
+    if (!stillInLine(r.queue)) openQueue(r.queue, name);
     return;
   }
   if (!r.ok || !r.live) {
+    // It leads nowhere: still in the line we are in
+    if (stillInLine(queueId)) {
+      info('Room link', r.error);
+      return;
+    }
     frontError(r.error);
     // The way on: the same link in the field, so that Join tries again; or a room of the list
     if (!ui.landing.hidden) $('landing-invite').value = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}r/${name}`;
@@ -1955,11 +2007,12 @@ function shownController(s) {
   else s.setController(shownKind(pad.shownKind, sessionShape), pad.battery);
 }
 
-function makeSession() {
+function makeSession(again = false) {
   // Controller shape (Controller skins…): for this session, as the look is
   sessionShape = skins.shape;
-  // Called by a streamer's viewer queue: its ticket, for this join only
-  const ticket = queueTicket;
+  // Called by a streamer's viewer queue: its ticket, for this join and for coming back during this turn (rejoin())
+  const ticket = again ? turnTicket : queueTicket;
+  turnTicket = ticket;
   queueTicket = '';
   const s = new Session({
     ticket,
@@ -2143,6 +2196,7 @@ function focusJoinCancel() {
 function cancelJoin() {
   if (!joining) return;
   const hadFocus = document.activeElement && document.activeElement.classList.contains('join-cancel');
+  const lookup = !!joining.lookup;
   joinSeq++;
   joining = null;
   const s = session;
@@ -2151,6 +2205,8 @@ function cancelJoin() {
   if (s) s.close();
   sound.stopMic();
   showJoining();
+  // A link was looked up while we wait in a line: back to its card
+  if (lookup && stillInLine(queueId)) return;
   if (hadFocus) $(ui.join.hidden ? 'landing-invite' : 'join-button').focus();
 }
 
@@ -2219,6 +2275,8 @@ async function join(from = {}) {
   // Cancelled while the browser asked for the microphone, which cancelJoin() has stopped
   if (seq !== joinSeq) return;
 
+  // Our turn from a queue lets us in as often as it takes, not only at the first try
+  if (invite.turn && !queueTicket && !afterTurn && queueWait && !queueWait.stopped && queueWait.turn) queueTicket = queueWait.turn.ticket;
   session = makeSession();
   const mine = session;
   try {
@@ -2241,6 +2299,8 @@ async function join(from = {}) {
     return;
   }
   joining = null;
+  // In another room than our turn's: out of the line, as in the apps
+  if (queueWait && !invite.turn) endQueue();
   // For the list of sessions joined before: who hosted it, and on what; a public room's title and
   // game also when it was joined with its invite rather than from the list, as the app does
   if (invite.text) {
@@ -2347,12 +2407,17 @@ function makePlayer() {
       syncConnect();
     },
     onError: (text) => {
-      // It cannot play the console's own picture (H.265): Auto takes the smaller one the host makes
-      if (player && player.codec !== P.CODEC_H264 && session) {
+      // It cannot play the console's own picture (H.265, or its decoder keeps failing): Auto takes the smaller one the host makes
+      if (player && session && P.configStep(session.videoConfigId) === P.STEP_ORIGINAL) {
+        const codec = player.codec === P.CODEC_H264 ? 'H.264' : 'H.265';
         session.setPicture(prefs.picture, true);
-        if (session.picture && session.picture.offered && prefs.picture !== P.PICTURE_ORIGINAL) {
-          notice('This browser cannot play the host\'s original picture (H.265): you get the smaller one.');
-          return;
+        if (session.picture && session.picture.offered) {
+          if (prefs.picture !== P.PICTURE_ORIGINAL) {
+            notice(player.unsupported ? `This browser cannot play the host's original picture (${codec}): you get the smaller one.`
+              : 'This browser\'s video decoder keeps failing at the host\'s original picture: you get the smaller one.');
+            return;
+          }
+          text += ' The smaller one may play: choose Auto or Smaller in the menu.';
         }
       }
       notice(text);
@@ -2529,7 +2594,7 @@ const clips = new Clips({
 function clipFace(slot) {
   const p = lastState && lastState.participants.find((q) => q.slot === slot);
   if (!p) return null;
-  return (session && session.blob(p.avatar)) || (slot === lastState.yourSlot && avatar ? avatar.data : null);
+  return (session && session.pictureBytes(p.avatar)) || (slot === lastState.yourSlot && avatar ? avatar.data : null);
 }
 
 /** A player's controller as everybody sees it, for a clip: its shape, its free colour, its skin's file once it was checked. */
@@ -2849,7 +2914,7 @@ function onClosed(reason) {
   if (reason === 'kicked' || reason === 'ended') {
     leaveStage();
     message(reason === 'kicked' ? 'You were removed' : 'The session is over',
-      reason === 'kicked' ? 'The host removed you from the session.' : 'The host has stopped sharing. When they share again, the same link lets you back in.',
+      reason === 'kicked' ? 'The host removed you from the session.' : 'The host has stopped sharing. When they share again, the same link lets you back in, unless they have a new one by then.',
       'Join again', reason === 'kicked');
     return;
   }
@@ -2875,7 +2940,7 @@ async function rejoin(text) {
   const deadline = performance.now() + REJOIN_MS;
   let lastProblem = '';
   while (!leaving && performance.now() < deadline) {
-    const attempt = makeSession();
+    const attempt = makeSession(true);
     attempt.h.onStatus = () => {};
     session = attempt;
     try {
@@ -3518,10 +3583,7 @@ function showMusicNow() {
   const key = musicNow.cover.valid ? P.hashKey(musicNow.cover.hash) : '';
   let coverUrl = '';
   if (key && session) {
-    if (!blobUrls.has(key)) {
-      const data = session.blob(musicNow.cover);
-      if (data) blobUrls.set(key, URL.createObjectURL(new Blob([data], { type: 'image/jpeg' })));
-    }
+    keepPicture(key, session.blob(musicNow.cover));
     coverUrl = blobUrls.get(key) || '';
   }
   // A friend's music, by name (the app's card says the same)
@@ -3630,6 +3692,13 @@ function pressMusic(action, positionMs = 0) {
   session.sendMusicControl(action, musicNow.track, positionMs);
 }
 
+/** Holds a picture under its name for the page to draw; what is none, or of an absurd size, as none ('': imagecheck.js). */
+function keepPicture(key, data) {
+  if (!data || blobUrls.has(key)) return;
+  const blob = pictureBlob(data);
+  blobUrls.set(key, blob ? URL.createObjectURL(blob) : '');
+}
+
 function onBlob(ref, data) {
   const key = P.hashKey(ref.hash);
   // The host's list
@@ -3641,7 +3710,7 @@ function onBlob(ref, data) {
   }
   // The cover of the room's music
   if (musicNow && musicNow.cover.valid && P.hashKey(musicNow.cover.hash) === key) {
-    if (!blobUrls.has(key)) blobUrls.set(key, URL.createObjectURL(new Blob([data], { type: 'image/jpeg' })));
+    keepPicture(key, data);
     showMusicNow();
     return;
   }
@@ -3657,7 +3726,7 @@ function onBlob(ref, data) {
     });
     return;
   }
-  if (!blobUrls.has(key)) blobUrls.set(key, URL.createObjectURL(new Blob([data])));
+  keepPicture(key, data);
   showPlayers();
   // In the chat: a player's picture, or the one of a link's preview
   drawRoomChat();
@@ -3770,10 +3839,12 @@ function showStats() {
 
 // ------------------------------------------------------------------ webcams
 
-/** Puts a webcam picture on screen and gives the one before the last back. */
+/** Puts a webcam picture on screen and gives the one before the last back; one that is none, or of an absurd size, not. */
 function showCamFrame(slot, jpeg) {
+  const blob = pictureBlob(jpeg, MAX_CAM_SIDE);
+  if (!blob) return;
   clips.cam(slot, jpeg);
-  const url = URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' }));
+  const url = URL.createObjectURL(blob);
   let shown = camShown.get(slot);
   if (!shown) {
     shown = [];
@@ -4854,7 +4925,7 @@ function start() {
     const queue = queueInHash($('landing-invite').value.replace(/^[^#]*/, ''));
     if (queue) {
       $('landing-invite').value = '';
-      openQueue(queue, '');
+      if (!stillInLine(queue)) openQueue(queue, '');
       return;
     }
     // A supporter's room link: looked up, then joined at once, as the app's Join does
@@ -4914,7 +4985,7 @@ function start() {
     const next = readInvite();
     if (!next) return;
     if (next.queue) {
-      openQueue(next.queue, '');
+      if (!stillInLine(next.queue)) openQueue(next.queue, '');
       return;
     }
     if (next.roomLinkName) {

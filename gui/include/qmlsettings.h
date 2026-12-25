@@ -218,6 +218,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool coplayControllerOnly READ coplayControllerOnly WRITE setCoplayControllerOnly NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayAutoReconnect READ coplayAutoReconnect WRITE setCoplayAutoReconnect NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayInvite READ coplayInvite NOTIFY coplayChanged)
+    /** The app made a new private invite by itself and has not said so yet (Main.qml says it, once). */
+    Q_PROPERTY(bool coplayNewInviteUnsaid READ coplayNewInviteUnsaid NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayLocalAddress READ coplayLocalAddress CONSTANT)
     Q_PROPERTY(QString coplayInviteLan READ coplayInviteLan NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayInvitePublic READ coplayInvitePublic NOTIFY coplayChanged)
@@ -1001,6 +1003,13 @@ public:
     QString coplayLocalAddress() const;
     /** Replaces the session key: invites handed out before stop working. */
     Q_INVOKABLE void coplayNewKey();
+    /**
+     * The session is over: a private invite that strangers may have (a viewer of the queue, whoever followed the room
+     * link) goes with it. @return whether there is a new one
+     */
+    bool coplayRenewKeyAfterStrangers();
+    bool coplayNewInviteUnsaid() const;
+    Q_INVOKABLE void coplayNewInviteSaid();
     Q_INVOKABLE void coplayCopyInvite();
 
     // One invite for each way of reaching this computer, see qmlsettings_coplay.cpp

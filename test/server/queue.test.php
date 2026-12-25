@@ -127,6 +127,37 @@ check('... and what the line looks like', ($b['line']['playing'] ?? null) === ['
 check('a waiting one its place, its proven name, and no ticket', ($b['you']['place'] ?? 0) === 3 && ($b['you']['twitch'] ?? false) === true
     && !isset($b['you']['ticket']) && !isset($b['you']['invite']), $b);
 
+// A new code: only instead of one whose name from the chat the streamer's app knows by it
+$fresh = $v2 + ['action' => 'code'];
+$own = $b['you']['code'] ?? '';
+check('an app that does not say which code it knows: no new one is offered', ($b['you']['new_code'] ?? null) === false, $b);
+[$s, $b] = call($url, 'POST', $fresh);
+check('... and the place keeps its code', $s === 200 && $b['ok'] === true && ($b['code'] ?? '') === $own, [$s, $b]);
+$known = function (string $code, bool $tw) use ($url, $q, $host, $state, $entries): void {
+    $entries['2222222222222222'] = ['p' => 3, 's' => 'wait', 'n' => $tw ? 'somebody' : 'tobi_rx', 'r' => '--c', 'c' => $code] + ($tw ? ['tw' => true] : []);
+    call($url, 'POST', ['v' => '1', 'action' => 'sync', 'queue' => $q, 'token' => $host, 'state' => $state($entries)]);
+};
+$known($own, false);
+[$s, $b] = call($url, 'POST', $fresh);
+check('no new one while the code is not used', ($b['code'] ?? '') === $own, $b);
+$known($own, true);
+[$s, $b] = call($url, 'POST', $v2 + ['action' => 'poll']);
+check('a name from the chat, and a new code to have', ($b['you']['name'] ?? '') === 'somebody' && ($b['you']['twitch'] ?? null) === true && ($b['you']['new_code'] ?? null) === true, $b);
+[$s, $b] = call($url, 'POST', ['token' => str_repeat('9', 32)] + $fresh);
+check('only the place\'s own device gets one', $s === 403, [$s, $b]);
+[$s, $b] = call($url, 'POST', $fresh);
+$new = $b['code'] ?? '';
+check('a new code', $s === 200 && $b['ok'] === true && $new !== $own && preg_match('/^[A-HJ-NP-Z2-9]{4}$/', $new) === 1, [$s, $b]);
+[$s, $b] = call($url, 'POST', $fresh);
+check('asked twice, still that one', ($b['code'] ?? '') === $new, $b);
+[$s, $b] = call($url, 'POST', $v2 + ['action' => 'poll']);
+check('the name that came with the code before is gone at once, the place stays', ($b['you']['code'] ?? '') === $new && ($b['you']['name'] ?? '') === 'tobi_rx'
+    && ($b['you']['twitch'] ?? null) === false && ($b['you']['new_code'] ?? null) === false && ($b['you']['place'] ?? 0) === 3, $b);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'sync', 'queue' => $q, 'token' => $host, 'state' => $state($entries)]);
+check('the streamer\'s app hears of the new code', ($b['entries'][1]['id'] ?? '') === '2222222222222222' && ($b['entries'][1]['code'] ?? '') === $new, $b);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'queue' => $q, 'entry' => str_repeat('8', 16), 'token' => str_repeat('8', 32), 'action' => 'code']);
+check('no new code without a place', $s === 200 && $b['ok'] === false && $b['code'] === 'out', [$s, $b]);
+
 // A tag in a name or a title is no tag any more, whoever wrote it
 $tagged = ['v' => '1', 'queue' => $q, 'entry' => '2222222222222222', 'token' => str_repeat('2', 32)];
 call($url, 'POST', $tagged + ['action' => 'join', 'name' => '<b>tobi</b> <3', 'kind' => 'phone']);

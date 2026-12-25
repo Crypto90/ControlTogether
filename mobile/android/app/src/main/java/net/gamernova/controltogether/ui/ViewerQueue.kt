@@ -90,7 +90,7 @@ internal fun queueTitle(q: QueueView): String {
  * joins by itself when it is one's turn. Back leaves the app in the background, the place kept.
  */
 @Composable
-fun QueueWaitScreen(q: QueueView, viewerName: String, problem: String, onLeave: () -> Unit, onBack: () -> Unit) {
+fun QueueWaitScreen(q: QueueView, viewerName: String, problem: String, onLeave: () -> Unit, onNewCode: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val screen = LocalCtScreen.current
     BackHandler { onBack() }
@@ -140,6 +140,7 @@ fun QueueWaitScreen(q: QueueView, viewerName: String, problem: String, onLeave: 
                         color = Ct.textDim, fontSize = 12.5.sp)
                 } else if (q.twitch) {
                     Text("In line as ${q.name}, proven in the chat.", color = Ct.textDim, fontSize = 12.5.sp)
+                    if (q.newCode) CtButton("Not you? Get a new code", primary = false, onClick = onNewCode)
                 }
                 if (q.playing.isNotEmpty() || q.next.isNotEmpty())
                     Text("Playing: ${q.playing.joinToString(", ").ifEmpty { "–" }}   ·   Next: ${q.next.joinToString(", ").ifEmpty { "–" }}",

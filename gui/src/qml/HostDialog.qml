@@ -2164,7 +2164,7 @@ DialogView {
                                         lineHeight: 1.15
                                         text: dialog.publicRoom
                                               ? qsTr("Players find your room in the list. To send friends straight to it, copy its invite. It is new for every public session.")
-                                              : qsTr("Send this to your friends, now or while you play. It stays the same every time you host privately, until you make a new one in the Play Together settings, or the app has to: then it says so.")
+                                              : qsTr("Send this to your friends, now or while you play. It stays the same every time you host privately, until you make a new one under Settings › Network & invites, or strangers may have it from the viewer queue or your room link: then the app makes a new one and says so.")
                                     }
                                 }
 

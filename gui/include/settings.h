@@ -261,6 +261,7 @@ class Settings : public QObject
 		/**
 		 * Puts a file's settings in the place of its set's, which are kept in a file first (`kept`, one that opens
 		 * again the same way; empty where the set is new). False if nothing was changed, and why (`problem`).
+		 * Strangers may have got the file's private invite since: RenewCoPlaySecretAfterStrangers() finds it noted.
 		 */
 		bool ImportSettings(const QString &filepath, QString *problem, QString *kept);
 
@@ -412,6 +413,15 @@ class Settings : public QObject
 		 */
 		QString GetCoPlaySecretWithStrangers() const	{ return settings.value("coplay/secret_with_strangers").toString(); }
 		void SetCoPlaySecretWithStrangers(const QString &s)	{ settings.setValue("coplay/secret_with_strangers", s); }
+		/**
+		 * No session goes on with the private invite: where strangers have it, it is made new. @return whether it was,
+		 * which is then to be said once (GetCoPlayNewInviteUnsaid()), in this run of the app or the next. Where nothing
+		 * is noted yet, the set is looked through once: settings of the viewer queue or a room link in it mean that
+		 * strangers may have the invite, a relay alone does not. Reads what another one of the app wrote meanwhile.
+		 */
+		bool RenewCoPlaySecretAfterStrangers();
+		bool GetCoPlayNewInviteUnsaid() const	{ return settings.value("coplay/new_invite_unsaid", false).toBool(); }
+		void SetCoPlayNewInviteUnsaid(bool unsaid)	{ settings.setValue("coplay/new_invite_unsaid", unsaid); }
 		/** This app's own at the meeting point (coplay::MeetConfig::host_key), made the first time it is asked for. */
 		QString GetCoPlayMeetKey();
 		QString GetCoPlayName() const			{ return settings.value("coplay/name").toString(); }

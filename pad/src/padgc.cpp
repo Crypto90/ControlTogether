@@ -535,6 +535,13 @@ void pad_gc_search_stop(PadGcSearch *search)
 
 // ---- pair ----------------------------------------------------------------------------------
 
+/** The next PIN waits after too many tries that went wrong, as the app says it */
+static std::string WaitText(uint32_t seconds)
+{
+	return "Too many tries to pair with it went wrong. It shows a new PIN in " + coplay::GcWaitText(seconds) + ". On the computer itself "
+		"you get one at once: Show a PIN in its app under Settings › Game computer, or controltogether-host pair.";
+}
+
 int pad_gc_pair(const PadArgs *args, const PadIo *io)
 {
 	coplay::Address to;
@@ -563,7 +570,12 @@ int pad_gc_pair(const PadArgs *args, const PadIo *io)
 	Log(io, 'I', "Asking \"%s\" (%s) to show a PIN for \"%s\"", info.name.c_str(), HostOf(to).c_str(), name);
 	const coplay::GcPinAsk ask = coplay::AskGameComputerForPin(to, app_id, name, kAskTimeoutMs);
 	if(!ask.answered)
-		return Fail(io, PAD_EXIT_FAILED, "no_answer", "The game computer did not answer when asked to show a PIN.");
+		return Fail(io, PAD_EXIT_FAILED, "no_answer", coplay::IsHomeAddress(to)
+			? "The game computer did not answer when asked to show a PIN."
+			: "The game computer did not answer when asked to show a PIN. From another network it pairs only where that is allowed: "
+			"controltogether-host set pairing anywhere.");
+	if(ask.wait_seconds > 0)
+		return Fail(io, PAD_EXIT_FAILED, "too_many_tries", WaitText(ask.wait_seconds));
 
 	PadOut out;
 	pad_out_begin(&out, "pin_shown");
@@ -601,7 +613,8 @@ int pad_gc_pair(const PadArgs *args, const PadIo *io)
 			return Fail(io, PAD_EXIT_FAILED, "pin_expired",
 				"The game computer has no PIN up any more: it ran out after 5 minutes, or was used. Pair again for a new one.");
 		case coplay::GcPairResult::NoTriesLeft:
-			return Fail(io, PAD_EXIT_FAILED, "too_many_tries", "The PIN was typed wrong too often. Pair again for a new one.");
+			return Fail(io, PAD_EXIT_FAILED, "too_many_tries", outcome.wait_seconds > 0 ? WaitText(outcome.wait_seconds)
+				: "The PIN was typed wrong too often. Pair again for a new one.");
 		case coplay::GcPairResult::NoAnswer:
 		case coplay::GcPairResult::Failed:
 		default:

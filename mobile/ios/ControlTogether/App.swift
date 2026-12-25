@@ -35,7 +35,10 @@ struct ControlTogetherApp: App {
 
 final class AppModel: ObservableObject {
     @Published var session: Session?
-    @Published var link = ""
+    /// An invite from outside the app, while the player is asked about it (OutsideInvite.swift).
+    @Published var outside: OutsideInvite?
+    /// This session or place in a line was joined from outside with the microphone and the webcam off: also once more after a drop.
+    private var joinedQuiet = false
     @Published var name: String {
         didSet {
             UserDefaults.standard.set(name, forKey: "name")
@@ -786,18 +789,21 @@ final class AppModel: ObservableObject {
     @Published var queueWait: QueueWait?
     /// The queue our session came from (its id and the room link it came through): "Get in line again" after the turn.
     private(set) var queueFrom: (id: String, link: String)?
-    /// Our turn's invite and ticket: Try again with them while the queue still calls us.
+    /// Our turn's invite and ticket: Try again and Join again with them until the turn is over.
     private var queueTurn: (invite: String, ticket: String)?
     private var queueReady: AnyCancellable?
 
     /// Gets in line in a streamer's queue (`link`: the room link it came through, "" for a link with "#q=") and shows
-    /// the page that waits; the same queue again keeps the place.
-    func openQueue(_ id: String, link: String) {
+    /// the page that waits; the same queue again keeps the place. `quiet`: the room then too, as join().
+    func openQueue(_ id: String, link: String, quiet: Bool = false) {
+        // Another session ends; our turn from this queue goes on
+        if session != nil, queueFrom?.id != id || queueWait?.now.over != false { leave() }
+        joinedQuiet = quiet
         if let q = queueWait, q.queue == id, !q.now.over { return }
         queueWait?.leave()
         let q = QueueWait(queue: id, name: name.isEmpty ? "Player" : name, link: link)
         q.onSound = { kind in CtSound.turn(kind) }
-        q.onCalled = { [weak self] invite, ticket in self?.queueCalled(invite, ticket) }
+        q.onCalled = { [weak self] invite, ticket in self?.queueCalled(invite, ticket) ?? true }
         queueWait = q
         // A controller is there: the streamer sees "Controller ready"
         queueReady = pads.$connected.sink { [weak q] on in q?.setReady(on) }
@@ -814,24 +820,27 @@ final class AppModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = session != nil
     }
 
-    /// Our turn: into the room with the invite and the ticket, at once (as the desktop's and the page's).
-    private func queueCalled(_ invite: String, _ ticket: String) {
-        guard let q = queueWait, session == nil, consoleSession == nil else { return }
+    /// Our turn: into the room with the invite and the ticket, at once (as the desktop's and the page's). False while a
+    /// session is on: the turn begins once that one is over, for as long as the queue calls us.
+    private func queueCalled(_ invite: String, _ ticket: String) -> Bool {
+        guard let q = queueWait, session == nil, consoleSession == nil else { return false }
         guard Rooms.isInvite(invite) else {
             q.say("The queue sent an invite this app does not know. The streamer's app may be newer than this one.")
-            return
+            return true
         }
         queueFrom = (id: q.queue, link: q.link)
         queueTurn = (invite: invite, ticket: ticket)
         // Join again goes by the room link (which leads to the queue while it is on); Recent sessions keep only that
-        join(invite, remembered: q.link.isEmpty ? invite : q.link, ticket: ticket, recentAs: q.link)
+        join(invite, remembered: q.link.isEmpty ? invite : q.link, ticket: ticket, recentAs: q.link, quiet: joinedQuiet)
+        return true
     }
 
     /// The turn is over: back into the same queue (a new place at its end).
     func queueAgain() {
         guard let from = queueFrom else { return }
+        let quiet = joinedQuiet && session?.talking != true
         leave()
-        openQueue(from.id, link: from.link)
+        openQueue(from.id, link: from.link, quiet: quiet)
     }
 
     // Your game computer
@@ -923,7 +932,8 @@ final class AppModel: ObservableObject {
 
     /// Plays the console chosen to start right away as soon as it shows up on the network, once after the app opened (as the desktop's).
     private func startRightAway(_ map: [String: FoundConsole]) {
-        guard !startedRightAway, session == nil, consoleSession == nil, Date().timeIntervalSince(openedAt) < 60 else { return }
+        guard !startedRightAway, session == nil, consoleSession == nil, outside == nil, queueWait == nil,
+              Date().timeIntervalSince(openedAt) < 60 else { return }
         let key = own.startRightAway
         guard !key.isEmpty, let c = myConsoles.first(where: { OwnSettings.consoleKey($0) == key }),
               map.values.contains(where: { (!$0.consoleId.isEmpty && $0.consoleId == c.consoleId) || $0.host == c.host }) else { return }
@@ -1099,6 +1109,7 @@ final class AppModel: ObservableObject {
                 f.view.backgroundColor = UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
                 f.view.scrollView.backgroundColor = f.view.backgroundColor
                 if self?.friendsOpen != true { f.view.removeFromSuperview() }
+                f.rest()
             }
         case "companion":
             let c = CompanionWeb()
@@ -1506,28 +1517,46 @@ final class AppModel: ObservableObject {
             if friends.ready { friendsOpen = true; friends.showLink(text) } else { friendLink = text }
             return
         }
-        // A streamer's viewer queue without a room link ("…#q=<16 hex>"): in line at once
-        if !ViewerQueues.idIn(text).isEmpty {
-            if session == nil { openQueue(ViewerQueues.idIn(text), link: "") } else { link = text }
-            return
+        let room = Rooms.isInvite(text) ? "" : RoomLinks.nameIn(text)
+        if !ViewerQueues.idIn(text).isEmpty { // a streamer's viewer queue without a room link ("…#q=<16 hex>")
+            outside = OutsideInvite(text: text, queue: true)
+        } else if !room.isEmpty { // a supporter's room link: join() looks up where it leads (to its streamer's queue too)
+            outside = OutsideInvite(text: text, room: room)
+        } else if Rooms.isInvite(text) {
+            outside = OutsideInvite.of(Rooms.shown(text), recent: recent)
         }
-        // A supporter's room link: join() looks up where it leads (to its streamer's queue too)
-        if !RoomLinks.nameIn(text).isEmpty {
-            if session == nil { join(text) } else { link = text }
-            return
+        // Back to the line we are in, or to our turn from it: nothing to ask, the place stays
+        if let q = queueWait, !q.now.over, consoleSession == nil, session == nil || queueFrom != nil,
+           outside?.leads(to: q.queue, by: RoomLinks.nameIn(q.link)) == true { outside = nil }
+    }
+
+    /// The answer to an invite from outside: in, with what is played here over first. Where a room link leads is looked
+    /// up before anything ends: join() does it then.
+    func joinOutside(quiet: Bool) {
+        guard let invite = outside else { return }
+        outside = nil
+        startedRightAway = true // one's own console does not start in between
+        if invite.room.isEmpty {
+            // To a line: openQueue() keeps the place where it is the one we are in
+            if !invite.queue {
+                if session != nil { leave() }
+                if queueWait != nil { leaveQueue() }
+            }
+            if consoleSession != nil { leaveConsole() }
         }
-        guard Rooms.isInvite(text) else { return }
-        if session == nil { join(text) } else { link = Rooms.shown(text) }
+        join(invite.text, quiet: quiet)
     }
 
     /// `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
     /// keep the invite itself, as the desktop's, so that Open now can look for its host; `recentAs` instead (a turn from a
     /// streamer's viewer queue: its room link, or "" for nothing). `ticket`: our turn's one-time ticket from the queue.
-    func join(_ invite: String, remembered: String? = nil, fromPage: Bool = false, ticket: String = "", recentAs: String? = nil) {
+    /// `quiet`: with the microphone and the webcam off, whatever Settings start (an invite from outside the app).
+    func join(_ invite: String, remembered: String? = nil, fromPage: Bool = false, ticket: String = "", recentAs: String? = nil,
+              quiet: Bool = false) {
         // A streamer's viewer queue without a room link ("…#q=<16 hex>"): in line first
         let queue = ViewerQueues.idIn(invite)
         if !queue.isEmpty {
-            openQueue(queue, link: "")
+            openQueue(queue, link: "", quiet: quiet)
             return
         }
         // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join), or in line
@@ -1537,9 +1566,15 @@ final class AppModel: ObservableObject {
             let text = invite.trimmingCharacters(in: .whitespacesAndNewlines)
             Task { @MainActor in
                 do {
-                    switch try await RoomLinks.lookup(name: roomLink) {
-                    case .invite(let resolved): join(resolved, remembered: text, fromPage: fromPage)
-                    case .queue(let id): openQueue(id, link: text)
+                    let target = try await RoomLinks.lookup(name: roomLink)
+                    if consoleSession != nil { leaveConsole() }
+                    switch target {
+                    case .invite(let resolved):
+                        // Into the room, out of any session and line
+                        if session != nil { leave() }
+                        if queueWait != nil { leaveQueue() }
+                        join(resolved, remembered: text, fromPage: fromPage, quiet: quiet)
+                    case .queue(let id): openQueue(id, link: text, quiet: quiet)
                     }
                 } catch {
                     hostNotice(error.localizedDescription)
@@ -1558,7 +1593,7 @@ final class AppModel: ObservableObject {
         if session != nil { SupportNotice.shared.guestLeft() }
         session?.close()
         lastInvite = remembered ?? invite
-        link = ""
+        joinedQuiet = quiet
         touch = PadState()
         sentKind = -1
         // What comes to us, as Settings and the join card's "With my controller only" say
@@ -1633,7 +1668,7 @@ final class AppModel: ObservableObject {
             default: return false
             }
         }.sink { [weak self, weak s] p in
-            guard let self, let s, p == .playing else { return }
+            guard let self, let s, p == .playing, !quiet else { return }
             self.startVoiceAndCam(s)
         }
         UIApplication.shared.isIdleTimerDisabled = true
@@ -1668,17 +1703,20 @@ final class AppModel: ObservableObject {
     }
 
     func again() {
-        // Our turn from a viewer queue that could not join: once more with its ticket, while the queue still calls us
-        if let t = queueTurn, queueWait?.now.state == "called" {
+        // Joined from outside with the microphone off: off again, unless it was switched on meanwhile
+        let quiet = joinedQuiet && session?.talking != true
+        // Our turn from a viewer queue that could not join, or lost its connection: once more with its ticket, for as
+        // long as the queue still calls us or the turn goes on
+        if let t = queueTurn, let q = queueWait, q.now.state == "called" || q.now.state == "playing" {
             let back = lastInvite
             let recentAs = queueFrom?.link
             leave(rejoining: true)
-            join(t.invite, remembered: back, ticket: t.ticket, recentAs: recentAs)
+            join(t.invite, remembered: back, ticket: t.ticket, recentAs: recentAs, quiet: quiet)
             return
         }
         let invite = lastInvite
         leave(rejoining: true)
-        join(invite)
+        join(invite, quiet: quiet)
     }
 
     /// A picture from the photo library: square from its middle, 256 points, JPEG of at most 48 KB.
@@ -2058,6 +2096,15 @@ struct RootView: View {
                 .ctDialog(item: model.ownInfo.map { OwnInfo(kicker: $0.kicker, title: $0.title, text: $0.text) }) { info in
                     .ownInfo(info) { model.ownInfo = nil }
                 }
+            // An invite from a link or Shortcuts: whose it is, and whether to join (another one meanwhile: a box of its own)
+            Color.clear.frame(width: 0, height: 0)
+                .ctDialog(item: model.outside) { invite in
+                    .outside(invite, microphone: model.settings.voiceOn && !model.settings.voiceStartMuted,
+                             webcam: model.settings.camOnStart && Webcam.available,
+                             playing: model.consoleSession != nil, session: model.session != nil,
+                             onJoin: { model.joinOutside(quiet: $0) }, onClose: { model.outside = nil })
+                }
+                .id(model.outside?.text ?? "")
             if let hud = model.hud {
                 HudLayer(web: hud).besideLiveChat()
             }

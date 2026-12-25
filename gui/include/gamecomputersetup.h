@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 
+class QProcess;
 class QTimer;
 
 namespace coplay { class OpenAppAnswerer; }
@@ -18,7 +19,7 @@ namespace coplay { class OpenAppAnswerer; }
  * This computer as a game computer (docs/game-computer.md), from the app: Settings › Game computer
  * and the start page's card. It runs the controltogether-host that comes with the app (next to the app's
  * program: in the Mac's bundle, the Windows folder, the AppImage) for what it knows and does:
- * `status --json`, `install`, `uninstall`, `apps remove`, `set updates`.
+ * `status --json`, `install`, `uninstall`, `apps remove`, `set updates`, `pair`.
  *
  * While this computer is no game computer, the open app answers the apps that look for game
  * computers ("the app is open here", coplay::OpenAppAnswerer), so that they can say how to make it
@@ -39,6 +40,10 @@ class GameComputerSetup : public QObject
 	Q_PROPERTY(bool enabled READ enabled NOTIFY changed)
 	/** What the last switch, removal or change did or why not, in words; empty when nothing to say. */
 	Q_PROPERTY(QString message READ message NOTIFY changed)
+	/** The PIN for pairing that showPin() opened, in controltogether-host's words, and how it ended; empty before. */
+	Q_PROPERTY(QString pinText READ pinText NOTIFY changed)
+	/** That PIN is up: not used yet, nor run out. */
+	Q_PROPERTY(bool pinUp READ pinUp NOTIFY changed)
 	/** The open app answers searches right now. */
 	Q_PROPERTY(bool answering READ answering NOTIFY changed)
 	/** Whether the open app answers searches while this computer is no game computer. */
@@ -67,6 +72,8 @@ class GameComputerSetup : public QObject
 		QVariantMap status() const { return status_; }
 		bool enabled() const { return status_.value(QStringLiteral("installed")).toBool(); }
 		QString message() const { return message_; }
+		QString pinText() const { return pin_text_; }
+		bool pinUp() const { return pairing != nullptr; }
 		bool answering() const;
 		bool answerSearches() const;
 		void setAnswerSearches(bool on);
@@ -82,6 +89,8 @@ class GameComputerSetup : public QObject
 		/** Removes the paired app at this place of status.apps (0 first). */
 		Q_INVOKABLE void removeApp(int index);
 		Q_INVOKABLE void setUpdates(bool on);
+		/** A PIN for pairing at once, also after too many wrong ones (controltogether-host pair), until it is used. */
+		Q_INVOKABLE void showPin();
 		/** The start page's card goes for good. */
 		Q_INVOKABLE void dismissHint();
 		Q_INVOKABLE void copy(const QString &text);
@@ -98,6 +107,9 @@ class GameComputerSetup : public QObject
 		QVariantMap status_;
 		QString message_;
 		int running = 0;
+		QString pin_text_;
+		/** controltogether-host pair, while its PIN is up. */
+		QProcess *pairing = nullptr;
 		std::unique_ptr<coplay::OpenAppAnswerer> answerer;
 		QTimer *timer = nullptr;
 };

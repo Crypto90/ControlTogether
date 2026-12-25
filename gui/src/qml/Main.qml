@@ -231,7 +231,7 @@ Item {
 
     /**
      * A question over the window (ConfirmDialog.qml): its answers named by what they do.
-     * options: { kind, kicker, icon, yes, no, danger, size, xCancels } (ConfirmDialog.ask).
+     * options: { kind, kicker, icon, yes, no, danger, size, xCancels, choice } (ConfirmDialog.ask).
      */
     function showConfirmDialog(title, text, callback, rejectCallback = null, options = null) {
         confirmDialog.restoreFocusItem = Window.window.activeFocusItem;
@@ -791,6 +791,25 @@ Item {
         repeat: true
         running: !!(Chiaki.scenes && Chiaki.scenes.weeklyNotice && Chiaki.scenes.weeklyNotice.id)
         onTriggered: root.showWeeklyLookNotice()
+    }
+
+    // The app made a new private invite by itself: strangers may have had the one before, from the viewer queue or by
+    // the room link. Said once, on the start page, after that session or when the app opens next
+    function sayNewInvite() {
+        if (!Chiaki.settings.coplayNewInviteUnsaid || Chiaki.session || Chiaki.window.visibility === Window.Hidden
+            || Chiaki.window.visibility === Window.Minimized || !stack.currentItem || stack.currentItem.objectName !== "mainView" || toast.shown
+            || confirmDialog.visible || infoDialog.visible || sessionOverDialog.visible || supportNotice.visible || weeklyLookNotice.visible)
+            return;
+        toast.show(qsTr("You have a new private invite"),
+                   qsTr("Strangers may have the one before, from the viewer queue or your room link, so it no longer works. Friends in your Friends list get in through your status. Send the new one to everybody else."));
+        Chiaki.settings.coplayNewInviteSaid();
+    }
+
+    Timer {
+        interval: 1500
+        repeat: true
+        running: !!Chiaki.settings.coplayNewInviteUnsaid && !Chiaki.session
+        onTriggered: root.sayNewInvite()
     }
 
     // The card after a good session (SupportNotice.qml): half an hour or more with somebody, host or

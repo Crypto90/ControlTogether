@@ -63,6 +63,7 @@ streamers are gone are cleared away.
 | `close` | streamer | `queue`, `token` | |
 | `join` | viewer | `queue`, `entry` (16 hex), `token` (32 hex), `name`, `kind` (`browser`, `app`, `phone`), `ready` | `code`, `poll` |
 | `poll` | viewer | `queue`, `entry`, `token`, `ready` | `you`, `line`, `queue`, `poll` |
+| `code` | viewer | `queue`, `entry`, `token` | `code`, `poll` |
 | `leave` | viewer | `queue`, `entry`, `token` | |
 
 The first `open` or `sync` with a token makes the queue that token's; nobody else speaks for it until it
@@ -70,8 +71,12 @@ has been quiet for a minute. The streamer's `state` holds `title`, `host`, `twit
 `ends` (milliseconds left in the round, 0 without a limit), `open`, `only_twitch`, `chat` (the streamer's app reads
 `!join CODE` in its Twitch chat; without it the pages show no code), `count`, `playing`
 and `next` (names), and `entries`: for each viewer its place `p`, state `s` (`wait`, `next`, `called`,
-`playing`, `missed`, `done`, `removed`), name `n`, `tw` (proven by Twitch chat), rights `r` (`m`, `c`,
-`h` for microphone, webcam, chat, `-` for not), and for a called one its ticket `t` and invite `i`.
+`playing`, `missed`, `done`, `removed`), name `n`, `tw` (proven by Twitch chat), `c` (the code the app
+knows the place by, from 1.4.7), rights `r` (`m`, `c`, `h` for microphone, webcam, chat, `-` for not), and
+for a called one its ticket `t` and invite `i`.
+With `code` a viewer whose place has a name from the chat that is not its own gets a new code in place of the used one,
+and keeps the place; `new_code` in its `poll` says whether it can. The name in `state` counts only for the code in `c`. An
+app that does not send `c` learns of no new codes, so with it the code stays as it is.
 A viewer's `poll` gets only its own entry, the ticket only while it is called. `‹` and `›` stand for `<` and
 `>` in every name and in `title`, so that no app finds a tag in them.
 

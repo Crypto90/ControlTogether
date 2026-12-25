@@ -14,7 +14,8 @@ or in the app, wait outside your room, and come in by themselves when it is thei
 4. Viewers type `!join` and the code their page shows in your chat: that ties their place to their name there. The app
    reads Twitch's chat while you are logged in to Twitch in Settings, and since 1.4.5 every chat under Settings, *Chat*
    ([one chat for every platform](live-streaming.md#one-chat-for-every-platform); *!join from every chat* there). Subscribers,
-   VIPs and moderators can go first; with *Only with a name from the chat* nobody else is called.
+   VIPs and moderators can go first; with *Only with a name from the chat* nobody else is called. The place itself
+   belongs to the viewer's page or app: the first one to type its code gives it a name, and nobody after that.
 5. The first ones are called at once. With a time limit (5, 15 or 30 minutes) a round ends by itself; with *No limit*
    it ends when you press *Round over* (the window's button, the key you choose there, a Stream Deck button or the
    [local automation](automation.md)'s `round-over`). Everybody from the queue leaves and the next ones come in.
@@ -31,6 +32,15 @@ then: send your friends the new invite.
 Who is called and does not come in within a minute loses the turn (*Skip who isn't there*). *Newcomers may get in
 line* off stops new places; switching the queue off ends every turn. On phones and tablets the queue works the same;
 they read the chat while you are live from them (since 1.4.5).
+
+**Your invite afterwards.** To play, a viewer's app gets your room's invite, for one turn. So when you switch the queue
+off, the room gets a new invite, and a notice says so: who is in has it by themselves, the viewers do not. And once
+the session is over, a computer makes a new private invite for the next one (phones and tablets have a new one for every
+session anyway). Friends in your Friends list get in through your status as before; send everybody else the new one. A
+console that reconnects, sleeps or gives way to another source is still the same session. On a computer the queue is off
+then, and whoever is new and comes with an invite from before knocks, whatever **Who gets in** says, until there is a
+new invite. A room link of your own leads to your room again once the queue is off: if it stands on your stream, choose
+**Ask to join** under **Who gets in** first.
 
 ## A guest runs the queue
 
@@ -53,6 +63,10 @@ Open the streamer's link on a computer, or scan the QR code with a phone. The pa
 code in the streamer's chat. Keep the page open: it shows your place and who plays, you hear a sound when you
 are next, and it joins by itself when it is your turn. Connect your controller meanwhile. When the turn is over,
 *Get in line again* puts you back in line.
+
+Your place belongs to the page or app you wait with. If it shows somebody else's name, press *Not you? Get a new code*
+(since 1.4.7, where the streamer's app has it too): you keep your place, and type the new code. Your name is on one place
+at a time: with `!join` and the code of a second one it moves there, and the first one waits without it.
 
 ## How it is made
 
@@ -82,10 +96,22 @@ queue (`"queue": "<id>"`) and **without** the room's invite: nobody gets into th
 A streamer without a room link (own relay, no membership) gets `play.controltogether.com/#q=<id>`.
 
 The page shows a code (4 characters, no look-alikes). The viewer types `!join K7P2` in the streamer's
-Twitch chat; the streamer's app, reading chat already (`user:read:chat`), ties that entry to the Twitch
-account (id, login, display name, badges). Only the holder of the page knows the code and only that
-account could write the message, so the name is proven without a Twitch login for viewers and without the
-app writing in chat. "Only with a name from the chat" calls nobody without one; otherwise a typed name works too.
+Twitch chat; the streamer's app, reading chat already (`user:read:chat`), gives that place the name and the
+badges of the Twitch account (id, login, display name). Only that account could write the message, so the name is
+its own without a Twitch login for viewers and without the app writing in chat. "Only with a name from the chat"
+calls nobody without one; otherwise a typed name works too.
+
+The place is not the account's but the device's, which holds it with its token at the queue server. The chat is open to
+everybody, so a code typed there gives a place a name and nothing more:
+
+- The first account that types a code names that place; another account after it changes nothing.
+- One name is on one place in line. An account that types the code of a second place takes its name there; the first one
+  stays where it is, under the name typed on its page, and its code can be used again.
+- A device whose place shows a name that is not its own gets a new code from the server (`action=code`): the streamer's
+  app sees another code on that place at the next sync and drops the name, the place stays. The app says in its word
+  which code it knows each place by (`c`); the server gives out new ones only to an app that does, so that with an
+  older one the code on the page stays the one that works.
+
 An account of another platform goes the same way in the same field: `UC…` for YouTube, `t` and the number for TikTok
 (`coplay::QueueAccountFrom()`), so older apps and the server need no change.
 
@@ -96,8 +122,13 @@ An account of another platform goes the same way in the same field: `UC…` for 
   (button, a key of its own, Stream Deck action `round-over`). With a limit the round ends by itself.
 - **Round over**: everybody who came from the queue leaves with "Your turn is over" (Bye `TurnOver`), and
   the next ones are called at once. **Keep them a round** starts the round again with the same players.
-- **Called**: the viewer's page gets the ticket and the room's invite and joins by itself. Who has not come
-  in within 60 s (**Skip who isn't there**) loses the turn, and the next one is called.
+- **Called**: the viewer's page gets the ticket and the room's invite and joins by itself. It is the invite itself, not a
+  link that leads to one. Who has not come in within 60 s (**Skip who isn't there**) loses the turn, and the next one is
+  called. The page keeps both until the turn is over: loaded again meanwhile, it has **Join again**. Called while another
+  room is being joined, the page and the apps join once nothing stands in the way; the apps for computers, iPhone and iPad
+  also once another session is over. The page gives the place up when it is in another room, the Android app when one leaves
+  the other session. The link of a queue one waits in keeps the place (on the page: opened in the same tab), and in one's
+  turn it leads back in.
 - **Nobody new in line** stops new entries; **End the queue** closes it for everybody.
 - A viewer hears `turn-soon` when they are next (with a limit: 30 s before the round ends) and `turn-now`
   when called.
@@ -118,7 +149,8 @@ same kind. The host enforces them itself, so a modified app cannot get round the
 - **Hello**: a trailing `ticket` (str8) after the wears. A host that does not know a ticket admits as
   before; a ticket that this host does not hold (missed, used up) is refused.
 - **Host**: `AddTicket(ticket, name, rights, valid_ms)`, `DropTicket`; a ticket lets its holder in past
-  "Ask to join" and a locked room, once; its rights apply from the first moment. `GuestInfo` names the
+  "Ask to join" and a locked room, once; its rights apply from the first moment. Its player comes back
+  with it for as long as the turn lasts, also without naming it (pages before 1.4.7). `GuestInfo` names the
   ticket, `SetGuestCamBlocked`, `SetGuestChatBlocked`, `EndTurn(slot)` (Bye `TurnOver`, forgets the
   player so a later knock is a knock).
 - **Session state**: a trailing byte with this guest's own rights (`kRightNoCamera`, `kRightNoChat`,
@@ -154,6 +186,7 @@ same kind. The host enforces them itself, so a modified app cannot get round the
 | `close` | streamer | `queue`, `token` | |
 | `join` | viewer | `queue`, `entry`, `token`, `name`, `kind`, `ready` | `code` |
 | `poll` | viewer | `queue`, `entry`, `token`, `ready` | `you`, `line`, `call` |
+| `code` | viewer | `queue`, `entry`, `token` | `code` (a new one, from 1.4.7) |
 | `leave` | viewer | `queue`, `entry`, `token` | |
 
 `state` is the streamer's word as JSON: title, host name, seats, round, round end, open (new entries

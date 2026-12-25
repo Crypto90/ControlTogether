@@ -71,13 +71,20 @@ final class ConsoleStore {
     var fps: Int { let f = d.integer(forKey: "console_fps"); return f == 0 ? 60 : f }
 }
 
-/// Looking for consoles on the network while it lives.
+/// Looking for consoles on the network while it lives: one's own at their addresses and `address` first, then the
+/// others of the network one by one. iOS sends no question to everybody at once for an app without Apple's
+/// multicast entitlement, which a copy signed with one's own Apple ID cannot have.
 final class ConsoleFinder: ObservableObject {
     @Published private(set) var found: [String: FoundConsole] = [:]
+    /// iOS lets the app ask nobody in the local network (Settings › Privacy & Security › Local Network).
+    @Published private(set) var blocked = false
     private var handle: OpaquePointer?
+    private var look: Timer?
+    private var refused = 0
 
     init(address: String = "") {
-        handle = ct_finder_new(address, { user, json in
+        let known = ([address] + ConsoleStore().list.map(\.host)).filter { !$0.isEmpty }.joined(separator: ",")
+        handle = ct_finder_new_each(known, { user, json in
             guard let user, let json, let data = String(cString: json).data(using: .utf8),
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             let finder = Unmanaged<ConsoleFinder>.fromOpaque(user).takeUnretainedValue()
@@ -87,17 +94,27 @@ final class ConsoleFinder: ObservableObject {
                                  titleId: o["titleId"] as? String ?? "")
             DispatchQueue.main.async { finder.found[c.host] = c }
         }, Unmanaged.passUnretained(self).toOpaque())
+        // Said after a few seconds of it: iOS says no as well while its own question is on the screen
+        look = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self, let h = self.handle else { return }
+            self.refused = ct_finder_blocked(h) != 0 ? self.refused + 1 : 0
+            if self.blocked != (self.refused >= 5) { self.blocked = self.refused >= 5 }
+        }
     }
 
     var works: Bool { handle != nil }
 
     func close() {
+        look?.invalidate()
         guard let h = handle else { return }
         handle = nil
         DispatchQueue.global().async { ct_finder_free(h) }
     }
 
-    deinit { if let h = handle { ct_finder_free(h) } }
+    deinit {
+        look?.invalidate()
+        if let h = handle { ct_finder_free(h) }
+    }
 }
 
 /// Signing in with PlayStation on Sony's own page (as the desktop app does it): its redirect's code
@@ -276,18 +293,22 @@ final class GameComputerStore {
     }
 }
 
-/// Looking for game computers every few seconds while it lives.
+/// Looking for game computers every few seconds while it lives: the paired ones, `address` and whoever answered, and
+/// every fifth time the other addresses of the network one by one (ConsoleFinder says why).
 final class GameComputerFinder: ObservableObject {
     @Published private(set) var found: [String: FoundGameComputer] = [:]
     private var running = true
-    private let address: String
 
     init(address: String = "") {
-        self.address = address
+        let known = [address] + GameComputerStore().list.map(\.address)
         Thread.detachNewThread { [weak self] in
+            var times = 0
+            var seen: [String] = []
             while let self, self.running {
                 var out = [CChar](repeating: 0, count: 16384)
-                ct_gc_find(self.address, 800, &out, out.count)
+                let ask = Set(known + seen).filter { !$0.isEmpty }.joined(separator: ",")
+                ct_gc_find_each(ask, times % 5 == 0 ? 1 : 0, 800, &out, out.count)
+                times += 1
                 if let data = String(cString: out).data(using: .utf8), let a = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
                     var map: [String: FoundGameComputer] = [:]
                     for o in a where !(o["openApp"] as? Bool ?? false) {
@@ -300,6 +321,7 @@ final class GameComputerFinder: ObservableObject {
                                                   system: o["system"] as? String ?? "", kind: o["kind"] as? String ?? "")
                         map[g.id] = g
                     }
+                    seen = map.values.map(\.address)
                     DispatchQueue.main.async { self.found = map }
                 }
                 for _ in 0..<30 where self.running { Thread.sleep(forTimeInterval: 0.1) }
@@ -1765,7 +1787,7 @@ struct KnockNote: View {
                     host.knocked = nil
                     open()
                 } label: {
-                    Text("\(k.name.isEmpty ? "?" : k.name) wants to join" + (k.web ? " · from a web browser" : ""))
+                    Text(k.words("?") + (k.web && k.more == 0 ? " · from a web browser" : ""))
                         .font(Ct.font(14, .semibold)).foregroundColor(.white).lineLimit(1)
                 }
                 .buttonStyle(.plain)
@@ -1812,8 +1834,8 @@ struct PairView: View {
             FormCard(title: "Type the PIN it shows",
                      text: !asked ? "Asking \(there) to show a PIN…"
                         : shown ? "\(there) shows an 8-digit PIN on its screen now. Type it here to pair this app with it, once."
-                        : "\(there) has a PIN ready. Type it here to pair this app with it, once.",
-                     footnote: "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run controltogether-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.") {
+                        : "Type the 8-digit PIN of \(there) here to pair this app with it, once.",
+                     footnote: "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (closed, or a computer without a desktop)? On that computer, press Show a PIN in its app under Settings › Game computer, or run controltogether-host pair in a terminal or over SSH. The PIN works for 5 minutes.") {
                 FormLabel("PIN")
                 FormField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true) { if ready { pair() } }
                     .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(8)); if d != v { pin = d } }
@@ -1833,11 +1855,13 @@ struct PairView: View {
         let id = model.gcStore.appId
         let name = model.appName
         DispatchQueue.global().async {
-            let shown = ct_gc_ask_pin(c.address, id, name) != 0
+            var why = [CChar](repeating: 0, count: 512)
+            let shown = ct_gc_ask_pin(c.address, id, name, &why, why.count) != 0
+            let reason = String(cString: why)
             DispatchQueue.main.async {
                 asked = true
                 self.shown = shown
-                if !shown { error = "It shows no PIN. On the computer: controltogether-host pair, or the notification of its service." }
+                if !shown { error = reason }
             }
         }
     }
@@ -1851,7 +1875,7 @@ struct PairView: View {
         let digits = pin.filter(\.isNumber)
         DispatchQueue.global().async {
             var out = [CChar](repeating: 0, count: 1024)
-            var why = [CChar](repeating: 0, count: 256)
+            var why = [CChar](repeating: 0, count: 512)
             let ok = ct_gc_pair(c.address, id, name, c.id, digits, &out, out.count, &why, why.count) != 0
             let answer = String(cString: out)
             let reason = String(cString: why)

@@ -20,6 +20,8 @@ void Say(const char *text, char *out, size_t size)
 extern "C" {
 
 ct_finder *ct_finder_new(const char *, void (*)(void *, const char *), void *) { return nullptr; }
+ct_finder *ct_finder_new_each(const char *, void (*)(void *, const char *), void *) { return nullptr; }
+int ct_finder_blocked(ct_finder *) { return 0; }
 void ct_finder_free(ct_finder *) {}
 
 int ct_console_register(const char *, int, int, const char *, const char *, char *, size_t, char *error, size_t error_size)

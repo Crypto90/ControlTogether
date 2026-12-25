@@ -113,6 +113,8 @@ struct QueueEntry
 
 	/** The name to show: the Twitch one, else the typed one, else "Viewer". */
 	std::string Shown() const;
+	/** Without its name from the chat, and its badges. */
+	void Unname();
 	bool InLine() const { return state == QueueState::Waiting || state == QueueState::Next; }
 	bool Plays() const { return state == QueueState::Called || state == QueueState::Playing; }
 };
@@ -170,12 +172,16 @@ class ViewerQueue
 		 */
 		void SetSettings(const QueueSettings &s, uint64_t now_ms, QueueActions &a);
 
-		/** The line as the queue server has it now: newcomers get in line, who left or is gone leaves it. */
+		/**
+		 * The line as the queue server has it now: newcomers get in line, who left or is gone leaves it. A place
+		 * with another code than before (its device asked for one) keeps its place and loses its name from the chat.
+		 */
 		void Seen(const std::vector<QueueSeen> &line, uint64_t now_ms, QueueActions &a);
 		/**
-		 * "!join <code>" from Twitch chat by an account (its id, login, name as shown, QueueBadges):
-		 * that entry is that account's. An account keeps one place: an older one of it leaves the line.
-		 * False when no entry has that code.
+		 * "!join <code>" from a chat by an account (its id, login, name as shown, QueueBadges): the place with
+		 * that code gets that name and those badges. The place itself is its device's (the queue server's token):
+		 * the first account names it, another one after it changes nothing. A name is on one place in line: an
+		 * older one of that account stays in line without it. False when nothing is proven.
 		 */
 		bool Proven(const std::string &code, const std::string &id, const std::string &login, const std::string &name,
 			uint8_t badges, uint64_t now_ms, QueueActions &a);
@@ -231,6 +237,9 @@ class ViewerQueue
 		uint64_t round_started_ms = 0;
 		uint64_t round_ends_ms = 0;
 };
+
+/** For the host, once its queue is off and the room has the new invite: why there is one, and where its room link leads. */
+std::string QueueOffText(bool room_link);
 
 /** The code after "!join" in a chat message ("!join k7p2" -> "K7P2"), or "" when it is not one. */
 std::string JoinCommandCode(const std::string &text);

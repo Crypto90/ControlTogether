@@ -163,8 +163,9 @@ As in Signal's specification, with these choices:
   nonce `x[32..44]`; `Seal(key, nonce, AD || header, payload)`.
 - **Header**: `bytes ratchet.pub (65) || u32 pn || u32 n`.
 - At most 1000 skipped message keys per conversation, each kept at most 30 days.
-- The ratchet's state is saved before a message is sent, and after one is opened, so that a crash
-  never makes a device send twice with the same key.
+- The ratchet's state is saved before a message is sent, and after one is opened, together with what
+  the message brought, so that a crash never makes a device send twice with the same key, and never
+  loses a message.
 
 ## Envelopes
 
@@ -212,13 +213,15 @@ find duplicates) and `at` (the writer's clock, milliseconds since 1970):
 | `join` | a join card | `chat`, `invite`, `title`, `game`, `console` |
 | `plan` / `vote` | agreeing on a time | `chat`, `plan` (id), `times` (a list), `pick` (an index) / `answers` |
 | `seen` | read up to here (a read receipt; the apps show each reader's picture under the newest message they have read or written, as Instagram does) | `upto` (the newest message's id), `upto_at` (its `at`); in a group sent as a group message. A player with read receipts off sends none (only to the own other devices, inside `sync`) and shows none |
-| `senderkey` | a group sender key | `group`, `chain` (u32), `iter` (u32), `ck` (hex), `pub` (the public signing key) |
+| `senderkey` | a group sender key | `group`, `chain` (u32), `iter` (u32), `ck` (hex), `pub` (the public signing key), and since 1.4.7 `gone` when a device was taken off the sender's card in the last week ("Devices taken off" below) |
+| `askkeys` | asks for sender keys of a group (since 1.4.7, "Devices that come later" below) | `group`, `of` (whose: a list of `"<FP>:<device id in hex>"`; to an own other device without it: all it has) |
+| `senderkeys` | sender keys of others, from one own device to another (since 1.4.7, the same place) | `group`, `chains`: `"<FP>:<device id in hex>"` → `chain`, `iter`, `ck`, `pub` |
 | `group` | a group's version | as in "Groups" below: `group`, `version`, `name`, `add`, `members`, `admins`, `banned`, `by`, `sig`, `names`, and `token` (members), `owner` (admins) |
 | `sync` | for the writer's own other devices | `of` (the payload sent to a friend), `to` (the friend's FP) |
 | `unfriend` | ends a friendship | nothing |
 | `lk` | the sender's new link key (after **New friend link**), so friends can still open the profile | `lk` |
 | `own` | to the writer's own other devices: a friend's record changed, or the own friends key or link key | `friend` (the record: `fp`, `state`, `lk`, `token`, `my_token`, `fk`, `checked`, …; `removed: true` if it went), `fk`, `lk` |
-| `card` | the sender's card changed (a device came): fetch it again before the next message | nothing |
+| `card` | the sender's card changed (a device came, or another controller or nameplate; to the own other devices also when one was taken off), once the server has it: fetch it again before the next message | nothing |
 | `leave` | to every member of a group: the sender leaves; an admin takes them out | `group` |
 | `delete` | deletes one of the writer's own messages for everybody (1:1 as a payload, in a group as a group message, to the own devices inside `sync`) | `msg` (the message's `id`). A client deletes it only if that message is the sender's own; it keeps a stand-in ("Message deleted") in its place, without text, preview, card, plan, votes, reactions or quote |
 | `react` | a reaction to a message, given or taken back (1:1 as a payload, in a group as a group message, to the own devices inside `sync`) | `msg` (the message's `id`), `emoji` (one emoji, at most 16 bytes of UTF-8, the same rule as a session's chat: `coplay::ValidReaction`), `on`. At most 3 different ones per player and 12 per message |
@@ -256,7 +259,8 @@ no previews (a page cannot look at other sites) but shows the ones apps make. Th
 The plan and vote fields in detail: a `plan` carries `plan` = `{"title": "...", "times": [ms, ...]}` (1 to 8
 times) and `text` (for whoever shows only text); a `vote` carries `plan` (the plan's `id`) and `answers`, one
 number per time (0 no, 1 maybe, 2 yes); a newer vote of the same player replaces the one before. A
-`senderkey` carries `group`, `chain`, `iter`, `ck` (hex), `pub` (the public signing key, base64url). A
+`senderkey` carries `group`, `chain`, `iter`, `ck` (hex), `pub` (the public signing key, base64url) and
+`gone` (a card's `seq`). A
 `join` carries `join` = the session card: `invite`, `web`, `title`, `host`, `game`, `cover`, `console`,
 `policy`, `control`, `players`, `max`, `talk`; a client keeps only these, and a `cover` only on
 `https://image.api.playstation.com/` (any other address would tell its owner who looked).
@@ -351,7 +355,9 @@ and told by the friends panel of the same app).
 - **Sender key** of a device: chain key `CK = Rand(32)`, `chain: u32` (counting), a signing key pair
   `SSK` (ECDSA); sent to every member's device (and the own other ones) in a `senderkey` payload
   through the box. Message keys: `mk = HMAC(CK, 0x01)`, next `CK = HMAC(CK, 0x02)`, as the ratchet's
-  chains. A device makes a new one whenever who is in the group changes, and after a week.
+  chains. A device makes a new one whenever who is in the group changes, when a device was taken off a
+  member's card ("Devices taken off" below), and after a week. It goes to the devices on the members'
+  cards, fetched for it, and the device notes which ones have the newest one.
 - **Group message**:
   ```
   u8      version = 1
@@ -364,6 +370,42 @@ and told by the friends panel of the same app).
   ```
   `json` is a `text`, `join`, `plan` or `vote` payload. A message of a chain whose key has not come
   yet waits (7 days, 200 messages at most); one of an older chain is over.
+- **Devices that come later** (linked, or from a backup, after the group was made):
+  - A device that sees one on a member's card, or an own other one, that does not have its sender key
+    sends it the key as it is then: the newest `chain`, with `iter` and `ck` of its next message, so
+    that nothing written before opens with it. It looks at a member's card when a `card` payload says
+    so, when a device writes that is not on the card it knows, and, by the cards it knows, before each
+    group message; a card it fetched more than ten minutes ago is then fetched again beside it. Only
+    devices on the card get a key, only while their player is a member.
+  - A device new on its own card sends its sender key to every group (which is how members who are no
+    friends hear of it), at each poll again to the devices that do not have it yet, and asks its own
+    other devices with `askkeys` for the sender keys they have if it came from a backup. One linked got
+    them with the bundle ("Linking a device"). It is new until the server answered that it has the card
+    with it.
+  - A message that has waited a minute for its key: the device asks for it with `askkeys`, once a day
+    at most and only when it has read the box to its end (the key may be further on): the writer's
+    device, and its own other devices. The writer's answers with its `senderkey`; an own other device
+    also hands on others' keys as they are there (`senderkeys`, about 20 in one note), which count only
+    from an own device and never replace a newer chain. An answer goes only to a device that is on its
+    card, fetched again for it.
+  - The same key once more (the same `chain` and `pub`) counts only where it reaches further back (a
+    smaller `iter`): then what was written in between opens, too.
+  - An app before 1.4.7 does none of this and ignores both payloads: its sender key reaches a later
+    device with the next new one, a week later at the latest.
+- **Devices taken off** a card: the sender keys such a device may have, from the members' devices or
+  from another one of its player, are not used any more:
+  - The device that took it off seals nothing for it from then on and makes a new sender key with its
+    next message, also while the server has not taken the card yet.
+  - Once the server answered that it has the card without it, that device makes a new sender key for
+    every group at once. Its `senderkey` payloads, and those of the own other devices that heard of it,
+    carry `gone` for a week: the `seq` of that card. They go out again at each poll to the devices that
+    do not have the key yet.
+  - A device that gets a `gone` larger than the last one from that player (its own identity's other
+    devices count, too) makes a new sender key with its next message in every group with them, and gives
+    none out by a card with a smaller `seq`.
+  - So does one that finds a gap in the ids of a group's box: notes left the box before it saw them.
+  - A device that was on the card known here, has the key, and is not on the card fetched since: a new
+    sender key with the next message, whether or not anybody said `gone`.
 - **A version of the group** (`group` payload): `group`, `version` (counting up), `name`, `add`
   (`admins` or `all`: who may add people), `members`, `admins`, `banned` (fingerprints), `by` (who
   signed), `sig`, `names` (what the members are called, for those who are no friends of each other;
@@ -383,14 +425,16 @@ and told by the friends panel of the same app).
 - **Versions** count up by at most 16 at a time and stay below 2^31. A version's `token` and `owner`
   count only when `by` is an admin; a member who only adds somebody hands on neither.
 - **One device acts** where two would clash: a member's `leave` is carried out by the admin with the
-  lowest fingerprint, on that identity's device with the lowest id.
+  lowest fingerprint, on that identity's device with the lowest id, of the card as it is on the server
+  then.
 - **Owner key**: whenever an admin is taken out, stops being one or leaves, the remaining admins make
   a new one (`group_owner`, signed with the one before) before anything else.
 - **Removing or banning**: the admin makes a new write token (`group_token`), then a new version
   without them (banned ones in `banned`), and every remaining device makes a new sender key. The one
-  taken out gets that version without the token. **Leaving**: an admin leaves with a new version of
-  their own (the last admin hands it on to the longest member); a member sends `leave` to everybody
-  and an admin takes them out.
+  taken out gets that version without the token. Several are taken out one after the other, each from
+  the group as the one before left it. **Leaving**: an admin leaves with a new version of their own
+  (the last admin hands it on to the longest member); a member sends `leave` to everybody and an admin
+  takes them out.
 
 ## Linking a device
 
@@ -404,8 +448,9 @@ and told by the friends panel of the same app).
 3. `K = HKDF(L, DH(e_self, E_other), "psrpt link key", 32)`. Both show the six digits
    `u32(H("psrpt link code" || K)[0..4]) mod 1000000` as `123 456`; the player compares them, and only
    on side 1 confirms.
-4. Side 1 puts `nonce || Seal(K, nonce, LB, bundle)` (the bundle as in a backup) in parts of at most
-   192 KB, numbered from 2: part 2 starts with `u16 n` (how many parts there are) and is put last,
+4. Side 1 puts `nonce || Seal(K, nonce, LB, bundle)` (the bundle as in a backup, and since 1.4.7 with
+   each group's `chains`: the sender keys as side 1 has them, its own with them, so that the new
+   device reads on where side 1 is) in parts of at most 192 KB, numbered from 2: part 2 starts with `u16 n` (how many parts there are) and is put last,
    parts 3 to n + 1 before it. Side 2 reads part 1, then the others, opens it, becomes a new device of the identity (its own
    device id and prekeys, the card with itself added, `card` to every friend) and takes the box away
    (an empty `link_put`).
@@ -423,7 +468,7 @@ PSRPT-BACKUP 1
 anything from 100 000 to 10 000 000 (fewer would make a weak key, more would hang the app);
 `sealed = Seal(key, nonce, "psrpt backup", json)` with the same `bundle` as linking, but no device:
 the client's whole state (JSON) without `device`, `sessions` and `bundle_opks`, and without the
-groups' `mine`, `chains` and `waiting`. Its `identity` holds the private scalars of `IKs` and `IKd`
+groups' `mine`, `chains`, `waiting` and `asked`. Its `identity` holds the private scalars of `IKs` and `IKd`
 (hex, 32 bytes each; the public points are worked out again), `fp` the fingerprint they have to give,
 `lk` the link key, `fk` the friends key, `friends`, `groups`, `chats` (the history) and `settings`.
 A restore keeps the server the device uses, not the one in the bundle.
@@ -435,7 +480,8 @@ UTF-8 after Unicode normalisation (NFC), at least 8 characters.
 
 A host asks the guests of a session whether one of them is its friend, and a friend proves it, so
 that the host can give its friends something by itself (since 1.0.0: **Friends may control this
-computer**, `docs/remote-desktop.md`). It travels inside the session (`coplay/include/coplay/protocol.h`,
+computer**, `docs/remote-desktop.md`), or tell which player the friend is that it is about to remove or
+block (since 1.4.7, for half a minute from when that question opens; `docs/friends.md`, "Moderation"). It travels inside the session (`coplay/include/coplay/protocol.h`,
 `FriendAsk` and `FriendProof`), never through the friends server. What the guest is called in the
 session counts for nothing: only the identity it proves.
 
@@ -590,6 +636,11 @@ Details:
 - `card_put` carries `fp` like every signed request; it has to be the card's own `FP`. The server
   checks the card as `DecodeCard` does, and refuses two devices with one `device_id`. When a card
   leaves out a device, its prekeys, inbox and push subscription go.
+  So a client puts a card only after `card_get` gave it the one that is there, whose other devices
+  stay on it, or answered `unknown` (there is none yet). With any other answer, or none, it puts
+  nothing and tries again at its next poll, as it does when `card_put` was not answered. A device the
+  player took off stays noted on the device that took it off until the server answered that it has a
+  card without it.
 - `prekeys_put`: `opk_id` 0 is refused (it means "none" in a first message); when more than 100
   would be kept, the oldest go.
 - `requests_set` with an empty `box` leaves the identity without one. A box another identity has is
@@ -603,8 +654,15 @@ Details:
 - `inbox_put` and `request_put` refuse an envelope whose sender (bytes 2 to 18) is banned,
   `group_put` a group message whose writer (bytes 17 to 33) is banned. A write token is checked as
   `H(token)` over the token's bytes (not its base64url text).
-- `group_put` keeps the newest 2000; the oldest go. A note whose byte 1 is 1 or 2 is an envelope (its
-  writer at bytes 2 to 18), any other a group message (its writer at bytes 17 to 33).
+- `group_put` keeps the newest 2000 group messages and, apart from them, the newest 32 MB of envelopes
+  (each counts as whole blocks of 4 KB); the oldest go. A note whose byte 1 is 1 or 2 is an envelope
+  (its writer at bytes 2 to 18), any other a group message (its writer at bytes 17 to 33). A box's ids
+  count up by one, so a gap in them says that notes went.
+- `more` in an answer: a client asks for the rest at once only if the answer brought it on (the server
+  took notes away, or a larger id came), else at its next poll.
+- `card_get`: a client asks for one card 60 times in a row at most and then once in ten seconds,
+  whatever the notes that come say. Until it may ask, a message goes to the devices on the card it
+  knows; a sender key waits.
 - `report`: `text` is JSON: `why`, `by` (the reporter's FP), `group` (a group chat or not), and
   `messages`, each `from`, `at`, `text`, as the reporter's app shows them. Only what the player chose.
 - Link boxes: `side` is 1 (the old device) or 2 (the new one), `part` a number from 0 to 999 (the
@@ -645,7 +703,7 @@ something is new.
 
 As in `docs/friends.md`: cards a year after the last use, one-time prekeys until used (100 per
 device), request boxes 50 notes for 14 days, inboxes 1000 notes of at most 8 KB for 30 days, status
-notes 3 minutes, group boxes 30 days and 2000 notes, link boxes 2 minutes and 4 MB, reports 90 days,
+notes 3 minutes, group boxes 30 days, 2000 messages and 32 MB of envelopes, link boxes 2 minutes and 4 MB, reports 90 days,
 friend code aliases 30 days after the last put (one per identity, 256 bytes).
 
 ## Test vectors

@@ -650,6 +650,48 @@ void StreamSession::CoPlayApplyFriendsDesktop()
 	}
 }
 
+void StreamSession::coplayLookForFriends()
+{
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	coplay::friends::Identity identity;
+	// (with Friends may control this computer they are asked all the time)
+	if(!host || desktop_for_friends || !friends_list || !friends_list->SessionIdentity(identity))
+		return;
+	host->SetFriendCheck(&identity);
+	QTimer::singleShot(30000, this, [this] {
+		if(IsCoPlayHosting() && !desktop_for_friends)
+			CoPlayHost()->SetFriendCheck(nullptr);
+	});
+}
+
+void StreamSession::CoPlayNewInviteWithout(const QString &fp, const QString &name)
+{
+	coplay::Host *host = CoPlayHost();
+	if(!host)
+		return;
+	coplay::friends::Id16 id{};
+	std::vector<uint8_t> bytes;
+	if(coplay::Base64UrlDecode(fp.toStdString(), bytes) && bytes.size() == id.size())
+		std::copy(bytes.begin(), bytes.end(), id.begin());
+	const QString known_as = QString::fromStdString(coplay::PlainName(name.toStdString())).simplified();
+	const std::vector<coplay::GuestInfo> here = host->Guests();
+	const coplay::FriendInRoom found = coplay::FindFriend(here, id, [&known_as](const std::string &guest) {
+		return !known_as.isEmpty() && QString::fromStdString(guest).simplified().compare(known_as, Qt::CaseInsensitive) == 0;
+	});
+	for(const coplay::GuestInfo &g : found.guests)
+	{
+		CHIAKI_LOGI(GetChiakiLog(), "Play Together: %s, no friend any more, leaves the room", g.name.c_str());
+		coplayBlock(g.slot);
+	}
+	CoPlayNewInvite(found.NewKey());
+	// The room is back, and the others are still on their way
+	if(here.empty() && GetCoPlayHadFriend())
+		emit CoPlayNotice(CoPlayInviteForThoseWhoWereIn());
+	if(found.unsure)
+		emit CoPlayNotice(tr("Nobody in your session was recognised as %1. If one of the players is them, remove that player. Who is in may need the new invite from you once their connection breaks.")
+			.arg(known_as.isEmpty() ? tr("this player") : known_as));
+}
+
 bool StreamSession::GetCoPlayDesktopPossible() const
 {
 	// A computer's picture (a game on this one, or a game computer that takes it) in a session only

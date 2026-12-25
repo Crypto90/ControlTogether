@@ -157,9 +157,29 @@ struct ConsoleGridSection: View {
     let shareDevice: () -> Void
 
     var body: some View {
-        FoundWatch(finder: model.finder, gcFinder: model.gcFinder) { found, computers in
-            ConsoleGrid(found: found, foundComputers: computers, looking: model.finder != nil, narrow: narrow,
-                        add: add, shareDevice: shareDevice)
+        VStack(alignment: .leading, spacing: 14) {
+            if let f = model.finder { LocalNetworkNote(finder: f) }
+            FoundWatch(finder: model.finder, gcFinder: model.gcFinder) { found, computers in
+                ConsoleGrid(found: found, foundComputers: computers, looking: model.finder != nil, narrow: narrow,
+                            add: add, shareDevice: shareDevice)
+            }
+        }
+    }
+}
+
+/// iOS keeps the app out of the local network: what that means, and where it is switched on.
+private struct LocalNetworkNote: View {
+    @ObservedObject var finder: ConsoleFinder
+
+    var body: some View {
+        if finder.blocked {
+            NoteBox(text: "iOS keeps this app out of your network at home, so it finds and plays no console or game computer there. In iOS's Settings, switch on Local Network for ControlTogether.",
+                    tone: .bad, leading: { NoteDot(color: BadgeTone.bad.colours.2) }, trailing: {
+                        Button("Open Settings") {
+                            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                        }
+                        .buttonStyle(SmallButton(primary: false))
+                    })
         }
     }
 }
@@ -688,7 +708,7 @@ private struct DeviceCard: View {
                     .padding(.top, 6)
             }
             if !share.possible {
-                Text("This copy of the app is signed without its app group, so it cannot share its screen.")
+                Text(ShareChannel.noGroup)
                     .font(Ct.font(12)).foregroundColor(Ct.textDim)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(idealWidth: 240, maxWidth: .infinity, alignment: .leading)

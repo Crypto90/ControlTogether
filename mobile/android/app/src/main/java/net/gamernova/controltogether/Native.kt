@@ -112,8 +112,8 @@ object Native {
     /** Game computers on the network and at the addresses (comma-separated): a JSON array. Blocking. */
     external fun gcFind(addresses: String, timeoutMs: Int): String
     external fun gcNewAppId(): String
-    /** Asks it to show a PIN: true when it shows one. Blocking. */
-    external fun gcAskPin(address: String, appId: String, appName: String): Boolean
+    /** Asks it to show a PIN: "" when it shows one, else why not. Blocking. */
+    external fun gcAskPin(address: String, appId: String, appName: String): String
     /** Pairing with the PIN it shows: {"key",...} as JSON, or "!" and why. Blocking. */
     external fun gcPair(address: String, appId: String, appName: String, hostId: String, pin: String): String
     external fun gcCreate(address: String, appId: String, appName: String, pairing: String, height: Int, fps: Int,

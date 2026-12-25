@@ -1,6 +1,6 @@
 // Twitch alerts for OBS: the card of the app's stream alerts (qml/scenes/StreamAlert.qml),
-// one at a time, with its sound. The data comes from the app (LiveAlerts) as server-sent
-// events. Names and messages come from viewers: they only ever go in as text.
+// one at a time, with its sound. The data comes from the app (LiveAlerts) over feed.js.
+// Names and messages come from viewers: they only ever go in as text.
 //
 // A look dresses the alerts (docs/stream-scenes.md, "Alerts in a look"): the data's `style`
 // has the card's colours and how cards come and go and what flies around them. How they move
@@ -880,5 +880,5 @@ function receive(json) {
 }
 
 fetch('/alerts/data').then((r) => r.text()).then(receive).catch(() => {});
-const events = new EventSource('/events?alerts=1');
+const events = window.psrptFeed('alerts=1');
 events.addEventListener('alert', (e) => receive(e.data));

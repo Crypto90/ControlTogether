@@ -64,6 +64,8 @@ struct HostMemory
 	Secret meet_host_key{};
 	/** The invites' keys that strangers hold (Host::KeyWentToStrangers()): a room that goes on knows it too. */
 	std::set<Secret> stranger_keys;
+	/** The key a queue's viewers got (Host::SetQueueDoor()): who comes with it knocks in the next room, too. */
+	Secret viewers_key{};
 };
 
 /** Who is told the key of a new invite (Host::SetSecret()). */
@@ -76,6 +78,8 @@ enum class NewKeyFor : uint8_t
 	 * of the viewer queue (HelloPayload::ticket): the queue lets them in, for one turn.
 	 */
 	GuestsInside = 1,
+	/** Of those only who proved who they are on a friends list (GuestInfo::friend_proven). */
+	ProvenInside = 2,
 };
 
 /** Somebody who knocked and waits for the host to let them in (JoinPolicy::Ask). */
@@ -279,6 +283,21 @@ struct GuestInfo
 	std::string ticket;
 };
 
+/** Who in a room is a friend the host removed or blocked (FindFriend()). */
+struct FriendInRoom
+{
+	/** The guests who are: by the friends identity they proved, or without one by their name. */
+	std::vector<GuestInfo> guests;
+	/** Nobody is, as far as it can be told: who proved no friends identity may be them, under another name. */
+	bool unsure = false;
+
+	/** Who else gets the key of the new invite, once `guests` are out (Host::SetSecret()). */
+	NewKeyFor NewKey() const { return unsure ? NewKeyFor::ProvenInside : NewKeyFor::GuestsInside; }
+};
+
+/** Looks for a friend in a room (Host::Guests()): `fp` is their fingerprint, `named` whether a guest's name is theirs. */
+FriendInRoom FindFriend(const std::vector<GuestInfo> &guests, const friends::Id16 &fp, const std::function<bool(const std::string &name)> &named);
+
 /** What a guest who comes in with a ticket of the viewer queue may use from its first moment (Host::AddTicket). */
 struct TicketRights
 {
@@ -409,8 +428,13 @@ struct HostCallbacks
 	std::function<void(const MusicNow &now)> on_dj_now;
 	/** One Opus frame of a guest's music, for the host to hear it too. */
 	std::function<void(const uint8_t *data, size_t size)> on_dj_music;
-	/** Somebody knocked, or stopped waiting; see Host::Pending(). */
+	/** Somebody knocked, or stopped waiting; see Host::Pending(). A few times a second at most. */
 	std::function<void()> on_pending_changed;
+	/**
+	 * For a notice: somebody new waits to be let in, and `more` others came since the last call. The
+	 * first one at once, then at most every few seconds, and less often the longer they keep coming.
+	 */
+	std::function<void(const PendingGuest &who, size_t more)> on_knock;
 	/**
 	 * A guest proved who it is on the friends list (Host::SetFriendCheck): its fingerprint, checked
 	 * to be signed for this host and this connection. Whether it is a friend is for the host's list.
@@ -543,7 +567,8 @@ class Host
 		/**
 		 * While a viewer queue runs: who comes without a ticket and was not in this session knocks, whatever
 		 * the door (JoinPolicy) says; a viewer who got the room's invite with its ticket cannot come back
-		 * on its own later. On also means KeyWentToStrangers().
+		 * on its own later. On also means KeyWentToStrangers(). Off, the turns of those still in end, and the
+		 * door stays like that until there is a new key (SetSecret()), also in a later Host (Memory()).
 		 */
 		void SetQueueDoor(bool on);
 		/** The tickets nobody has used yet. */
@@ -647,8 +672,9 @@ class Host
 		 * A new invite, while the session runs: from now on only the new key gets in, through
 		 * the address and through the meeting point (whose note moves to the new key's room).
 		 * Who is in stays, with the keys of their own connection; who knocks with the old invite
-		 * is forgotten. A guest whose connection breaks needs the new key to come back: `tell` says
-		 * whether those who are in get it (NewKey). Apps before 1.4.6 cannot take it.
+		 * is forgotten, and in a web browser turned away. A guest whose connection breaks needs the new
+		 * key to come back: `tell` says whether those who are in get it (NewKey). Apps before 1.4.6 cannot take it.
+		 * Before Start() and after Stop() nobody is in, and Start() goes by the new key; not while one of them runs.
 		 */
 		void SetSecret(const Secret &secret, NewKeyFor tell = NewKeyFor::Nobody);
 		/**
@@ -851,6 +877,7 @@ class Host
 			/** The guest's Twitch login for the public room list, or empty. */
 			std::string twitch;
 			VoiceSequence voice_seq;
+			CamRate cam_rate;
 			CamAssembler cam;
 			/** Chat messages it has not acknowledged yet. */
 			struct PendingChat
@@ -919,17 +946,11 @@ class Host
 			bool picture_dirty = false;
 			/** Its picture started over and Auto has heard of it; again only after a key frame reached it. */
 			bool restart_counted = true;
-			/**
-			 * Pieces of the picture sent to it again lately, and how often (key: frame_seq << 16 |
-			 * fragment, 0xffff for a whole frame). Asked for a second time, a piece goes out twice:
-			 * from far away there is time for about two rounds of asking before it gives up.
-			 */
-			struct Resent
-			{
-				uint8_t count = 0;
-				uint64_t ms = 0;
-			};
-			std::map<uint64_t, Resent> resent;
+			/** Where it came from (Address::Network()), and what it may be sent again of its picture (Nack). */
+			std::string network;
+			ResendBudget resend;
+			/** The log has said that it keeps asking for more than that. */
+			bool keeps_asking_logged = false;
 			/** The share of the picture it loses on the way, per thousand, as its app measures it (Ping); 0xffff: never said. */
 			uint16_t loss_permille = 0xffff;
 			/** Its app recovers lost pieces from parity packets (kAbilityVideoParity). */
@@ -956,6 +977,10 @@ class Host
 			/** A guest asked for the console to be put to sleep: its slot and name. */
 			bool sleep_requested = false;
 			bool pending_changed = false;
+			/** Somebody new waits: the first of them, and how many more (on_knock). */
+			bool knock = false;
+			PendingGuest knock_first;
+			size_t knock_more = 0;
 			/** A guest asked to wake the console: its slot and name. */
 			bool wake_requested = false;
 			uint8_t wake_slot = 0;
@@ -1003,8 +1028,12 @@ class Host
 		/**
 		 * What the join policy, the lock and the host's answers say about this Hello. A
 		 * player is told apart by its player id, or by its nonce if it sends none.
+		 * @param ask it may have come with an earlier invite: it knocks also at an open door, and as one of admitted_before
+		 * @param network where it comes from (Address::Network())
 		 */
-		Admission CheckAdmission(const HelloPayload &hello, bool web, uint64_t now_ms, Deferred &d);
+		Admission CheckAdmission(const HelloPayload &hello, bool web, bool ask, const std::string &network, uint64_t now_ms, Deferred &d);
+		/** This player gets in from now on. */
+		void LetIn(uint64_t player);
 		/** Whether a newcomer starts out with control, by the host's earlier choice or the policy. */
 		bool StartsInControl(uint64_t player_id) const;
 		/** Whether this guest's mouse and keyboard go to the game now (SetKeyMouseOn, SetGuestKeyMouse, may play). */
@@ -1018,13 +1047,29 @@ class Host
 			uint64_t player = 0; // player id, or a value made from the nonce
 			std::string name;
 			bool web = false;
+			bool ask = false; // the host alone lets it in, whatever the door says (CheckAdmission())
+			std::string network; // where it comes from (Address::Network())
 			uint64_t last_ms = 0;
+			bool noticed = false; // on_knock told of it
 		};
+		/** Who waits at the door, in the order they came; kMaxKnocks at most. */
 		std::vector<Knock> knocks;
 		uint64_t next_knock_id = 1;
+		/** Who waits has changed and the app has not heard of it yet; when it last did. */
+		bool knocks_changed = false;
+		uint64_t knocks_told_ms = 0;
+		/** When on_knock was last called, and how long the next call waits after that. */
+		uint64_t knock_notice_ms = 0;
+		uint32_t knock_notice_wait_ms = 0;
+		/** Newcomers the log has not named yet, the first one's line, and when it last named any. */
+		size_t knocks_unlogged = 0;
+		std::string knock_line;
+		uint64_t knocks_logged_ms = 0;
 		/** Players the host let in (or who were in) and refused or blocked, for this session. */
 		std::set<uint64_t> admitted_players;
 		std::set<uint64_t> refused_players;
+		/** Of the admitted ones, those who were not here for the invite's last change, or did not get the new key. */
+		std::set<uint64_t> admitted_before;
 		/** The viewer queue's tickets (AddTicket): who may come in at once, with what. */
 		struct Ticket
 		{
@@ -1036,8 +1081,16 @@ class Host
 		};
 		std::map<std::string, Ticket> tickets;
 		bool queue_door = false;
+		/** The invite's key as a queue's viewers got it (all zero: none did). */
+		Secret viewers_key{};
+		/** Whoever has the invite may be a viewer of a queue, on now or before: newcomers knock, whatever the door says. */
+		bool ViewersDoor() const { return queue_door || viewers_key == config.secret; }
 		/** The ticket of a Hello this host holds for that player, or null. */
 		const Ticket *TicketOf(const HelloPayload &hello, uint64_t now_ms) const;
+		/** Who plays with a ticket and comes back without it (a page whose connection broke) comes back with it. */
+		void KeepTicket(HelloPayload &hello) const;
+		/** EndTurn() with the mutex held; `g` is gone after it. */
+		void TurnOver(Guest &g, Deferred &d);
 		/** A guest who came in with a ticket gets its rights and plays. */
 		void ApplyTicket(Guest &g, const HelloPayload &hello, uint64_t now_ms);
 		/** The host's own choice of who plays and who watches, so that it holds when they come back. */
@@ -1087,7 +1140,11 @@ class Host
 		 * holds kRoomSizeDirect with the host (kRoomGuestsDirect guests) and no place above it.
 		 */
 		Room RoomFor(const HelloPayload &hello, uint8_t &highest);
-		void HandleNack(Guest &g, const uint8_t *payload, size_t size);
+		void HandleNack(Guest &g, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d);
+		/** The guest needs a new start of its picture: a key frame, and Auto counts it. */
+		void PictureBroke(Guest &g, uint64_t now_ms, Deferred &d);
+		/** Names a guest that keeps asking for more of the picture again than its budget in the log, once. */
+		void LogKeepsAsking(Guest &g, Deferred &d);
 		// Guests in a web browser. The three On... are called on the gateway's thread.
 		void OnWebMessage(uint64_t peer_id, const uint8_t *data, size_t size);
 		void OnWebClosed(uint64_t peer_id);
@@ -1200,6 +1257,7 @@ class Host
 		Key hello_key;
 		Key welcome_key;
 		std::map<uint32_t, std::unique_ptr<Guest>> guests; // by conn_id
+		ResendBudgets budgets_left; // of guests that left
 		std::deque<HandshakeNonce> seen_nonces;
 		InputMixer mixer;
 		PadState last_reported_mix;
@@ -1368,8 +1426,13 @@ class Host
 		std::atomic<bool> web_on{false};
 		/** Connections that are closed a moment after the last packet for them went out. */
 		std::vector<std::pair<uint64_t, uint64_t>> web_closing; // peer, when
-		/** Browsers whose note has been acted on: a note stays at the meeting point for a while. */
+		/** Browsers whose note has been acted on, under this invite: a note stays at the meeting point for a while. */
 		std::deque<uint64_t> web_seen;
+		/**
+		 * The invite has changed since the start. A browser's Hello names no key: from then on it matters which
+		 * one its connection was opened with (HandleGateHello()).
+		 */
+		bool invite_changed = false;
 
 		// The relay (host_relay.cpp). relay_on is set before the network thread starts, and only
 		// ever switched off after that (FallBackFromRelay()); the rest is with the mutex.
@@ -1414,9 +1477,13 @@ class Host
 			uint64_t rx_ms = 0;
 			uint64_t keepalive_ms = 0;
 			uint32_t keepalive_seq = 0;
+			/** Not 0: the first keepalive with the new invite's key. Until it is answered the relay has the old one. */
+			uint32_t new_key_seq = 0;
 			/** Not 0: wait until then before asking again (it refused, or the name was not found). */
 			uint64_t retry_ms = 0;
 			bool web = false;
+			/** It turns away browsers whose connection was opened with an earlier invite (kTrunkWebByInvite). */
+			bool web_by_invite = false;
 			bool was_up = false;
 			std::string version;
 			std::string answers;

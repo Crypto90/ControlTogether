@@ -13,8 +13,12 @@ import org.json.JSONObject
 import java.net.Inet4Address
 import kotlin.concurrent.thread
 
-/** Somebody who knocks while friends are let in by hand. */
-data class Knock(val id: String, val name: String, val web: Boolean = false)
+/** Somebody who knocks while friends are let in by hand; for a notice, how many [more] came with them. */
+data class Knock(val id: String, val name: String, val web: Boolean = false, val more: Int = 0) {
+    /** "Ann wants to join", "Ann and 3 more want to join", as the desktop's note says it. */
+    fun words(nameless: String): String =
+        name.ifBlank { nameless } + if (more > 0) " and $more more want to join" else " wants to join"
+}
 
 /** Who is here while sharing from this device, and how friends find the room. */
 data class HostRoom(
@@ -702,7 +706,7 @@ class HostShare(
         val name = o.optString("name")
         when (o.optString("event")) {
             "knock" -> {
-                val k = Knock(o.optString("id"), name, o.optBoolean("web"))
+                val k = Knock(o.optString("id"), name, o.optBoolean("web"), o.optInt("more"))
                 _knocked.value = k
                 // This device: the app is not in front, a notification says it
                 if (setup.device) HostingService.knock(context, k)

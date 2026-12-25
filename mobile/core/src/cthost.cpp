@@ -1188,7 +1188,6 @@ struct ct_host
 	/** On the room thread, with its lock held (let go meanwhile): old room codes to forget, the router's news. */
 	void RoomLoopExtras(std::unique_lock<std::mutex> &lock);
 	void Event(const std::string &json);
-	void Knocks();
 	void KeyMouse(const KeyMouseUpdate &u);
 	/** @param relay_gone the project's relay went: the invites lead to this device from now on, and only its friends get them */
 	void NewKey(bool start_over, bool relay_gone = false);
@@ -1199,7 +1198,6 @@ struct ct_host
 	StreamInfo last_console;
 	std::string own_address;
 	std::string ipv6_address;
-	std::set<uint64_t> knocks_seen;
 	// Before the Host runs, and as they stand (each applied to it once it runs)
 	bool may_wake = false;
 	bool may_sleep = false;
@@ -1674,9 +1672,10 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		// Who of the viewer queue came in, or left (its thread looks)
 		ctqueue::GuestsChanged(*self->queue);
 	};
-	hcb.on_pending_changed = [self] {
-		self->SendState();
-		self->Knocks();
+	hcb.on_pending_changed = [self] { self->SendState(); };
+	hcb.on_knock = [self](const PendingGuest &who, size_t more) {
+		self->Event("{\"event\":\"knock\",\"id\":\"" + std::to_string(who.id) + "\",\"name\":" + Js(who.name)
+			+ ",\"web\":" + ct_host::Bool(who.web) + ",\"more\":" + std::to_string(more) + "}");
 	};
 	hcb.on_reach_changed = [self] { self->OnReach(); };
 	hcb.on_friend_unreached = [self] {
@@ -2213,26 +2212,6 @@ void ct_host::Event(const std::string &json)
 {
 	if(cb.host_event)
 		cb.host_event(cb.user, json.c_str());
-}
-
-void ct_host::Knocks()
-{
-	if(!host)
-		return;
-	std::vector<std::string> events;
-	{
-		std::lock_guard<std::mutex> lock(mutex);
-		std::set<uint64_t> now;
-		for(const PendingGuest &p : host->Pending())
-		{
-			now.insert(p.id);
-			if(!knocks_seen.count(p.id))
-				events.push_back("{\"event\":\"knock\",\"id\":\"" + std::to_string(p.id) + "\",\"name\":" + Js(p.name) + ",\"web\":" + Bool(p.web) + "}");
-		}
-		knocks_seen = now;
-	}
-	for(const std::string &e : events)
-		Event(e);
 }
 
 void ct_host::RoomHooks(HostCallbacks &hcb, HostConfig &c)
@@ -3914,6 +3893,21 @@ const ct_callbacks &HostAppCallbacks(ct_host *h) { return h->cb; }
 std::string HostName(ct_host *h) { return h ? h->name : std::string(); }
 
 // For the viewer queue (ctqueue_internal.h)
+
+void HostQueueOver(ct_host *h)
+{
+	std::lock_guard<std::recursive_mutex> one(h->key_mutex);
+	{
+		// The relay went: RelayGone() ended the queue, and makes the new invite itself
+		std::lock_guard<std::mutex> lock(h->mutex);
+		if(h->fell_back)
+			return;
+	}
+	if(!h->host || h->host->Reach().relay_fallback)
+		return;
+	h->NewKey(false);
+	ExtrasNotice(h, QueueOffText(HostHasLink(h)));
+}
 
 bool HostHasLink(ct_host *h)
 {

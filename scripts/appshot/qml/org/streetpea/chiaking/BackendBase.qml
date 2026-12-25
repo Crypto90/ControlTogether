@@ -108,6 +108,8 @@ QtObject {
     function skipUpdate() { return undefined; }
     function joinCoPlay() { return undefined; }
     function coplayQueueLeave() { return undefined; }
+    function coplayNewInvite() { return undefined; }
+    function coplayQueueNewCode() { return undefined; }
     function playTurnSound() { return undefined; }
     function cancelReconnect() { return undefined; }
     function sessionGoHome() { return undefined; }

@@ -107,6 +107,7 @@ over the file, the file over the constant). With the file, a newer
 | `PSRPT_FRIENDS_MAX_STATUS` | 2048 | Largest status note, bytes. |
 | `PSRPT_FRIENDS_GROUP_DAYS` | 30 | Days a group message stays, and a group box nobody uses. |
 | `PSRPT_FRIENDS_MAX_GROUP` | 2000 | Messages kept per group box; the oldest go. |
+| `PSRPT_FRIENDS_MAX_GROUP_ENVELOPES` | 33554432 | Bytes of the envelopes members send each other (sender keys, the group's changes) kept per group box, apart from its messages; the oldest go. Each counts as whole blocks of 4 KB, as a file takes them on most disks. In a group with 90 devices each one can give all others its sender key once. With the messages, a box takes 48 MB at most. |
 | `PSRPT_FRIENDS_GROUPS_PER_HOUR` | 20 | New group boxes from one address in an hour. |
 | `PSRPT_FRIENDS_LINK_SECONDS` | 120 | Seconds a link box stays after its last write. |
 | `PSRPT_FRIENDS_MAX_LINK` | 4194304 | Largest link box, bytes. |
@@ -206,7 +207,7 @@ value, never after anything a client wrote:
 | A browser's push subscription (its push service address and keys, and which group boxes it wants to hear about) | `ids/<fingerprint>/push-<device>.json` | until removed, or the push service says it is gone |
 | Friend requests | `requests/<box>/` | 14 days, at most 50 |
 | Friend code aliases: the identity it belongs to and the friend link, sealed (the server never sees the code); one per identity | `codes/<alias>.json` | 30 days after the last put; a replaced one without its link, 30 days |
-| Group messages, the group's owner key (public) and the hash of its write token | `groups/<box>/` | 30 days, at most 2000; the box 30 days after its last use |
+| Group messages, the group's owner key (public) and the hash of its write token | `groups/<box>/` | 30 days, at most 2000 messages and 32 MB of envelopes between members; the box 30 days after its last use |
 | Link boxes | `links/<box>/` | 2 minutes after the last write |
 | Reports | `reports/` | 90 days |
 | Hashes of signed requests seen (against replays) | `seen/<minute>/` | about 11 minutes |

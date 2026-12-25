@@ -27,9 +27,11 @@ class TwitchElements;
  *
  * A very small HTTP server on this computer only, which answers at its own address
  * and not other web pages (localhttp.h). The page and the controller
- * skins come out of the application's resources; the live data is pushed to
- * the page as server-sent events, webcams as motion JPEG and the conversation
- * as a stream of raw audio.
+ * skins come out of the application's resources; the live data, the webcams'
+ * pictures and the conversation's raw audio are pushed to the page over one
+ * WebSocket (/feed, res/overlay/feed.js). One, because a browser opens only six
+ * ordinary connections at a time to one address, for all of its pages together:
+ * several sources with webcams in one OBS would wait for each other for ever.
  */
 class OverlayServer : public QObject
 {
@@ -85,12 +87,24 @@ class OverlayServer : public QObject
 		void Respond(QTcpSocket *socket, int status, const QByteArray &content_type, const QByteArray &body, bool cacheable = false);
 		void ServeResource(QTcpSocket *socket, const QString &resource, bool cacheable);
 		void ServePad(QTcpSocket *socket, const QString &skin);
-		void StartEvents(QTcpSocket *socket, bool scenes, bool alerts);
+		/** The live data for a page ("scene=1", "alerts=1": for one of those); `key`: over its WebSocket, which asked with it. */
+		void StartEvents(QTcpSocket *socket, const QString &query, const QByteArray &key = QByteArray());
 		void ServeFile(QTcpSocket *socket, const QString &path, const QByteArray &type);
 		void SendEvent(QTcpSocket *socket, const QByteArray &event, const QByteArray &json);
 		void StartCam(QTcpSocket *socket, int slot);
 		void SendPicture(QTcpSocket *socket, const QByteArray &jpeg);
 		void StartVoice(QTcpSocket *socket);
+		struct Page;
+		void SendFrame(QTcpSocket *socket, quint8 kind, const QByteArray &payload);
+		/** What a page has not taken yet, without its webcams' pictures: those wait for each other. */
+		qint64 Behind(QTcpSocket *socket) const;
+		void OnPageData(QTcpSocket *socket);
+		/**
+		 * {"voice": true, "cams": [1, 3]}: what the page plays and shows; {"seen": 1}: that player's picture is shown;
+		 * {"there": true}: the answer to a "there" event.
+		 */
+		void OnPageText(QTcpSocket *socket, const QByteArray &json);
+		void SendPictures(QTcpSocket *socket, Page &page);
 		void UpdateVoiceTap();
 		void UpdateTimer();
 		void Tick();
@@ -122,6 +136,25 @@ class OverlayServer : public QObject
 			quint64 serial = 0; // of the picture sent last
 		};
 		QHash<QTcpSocket *, CamClient> cam_clients;
+		/** An event client that came with a WebSocket, which carries its webcams and, as a voice client, the sound too. */
+		struct Page
+		{
+			struct Cam
+			{
+				int slot = 0;
+				quint64 serial = 0; // of the picture sent last
+				int waiting = 0; // its size, until the page has shown it
+				qint64 sent_ms = 0;
+			};
+			QByteArray in; // the part of a message that is there
+			QList<Cam> cams;
+			bool state_due = false; // it was too far behind for the last state
+			qint64 asked_ms = 0; // when the "there" event went that it has not answered yet
+			qint64 answered_ms = 0;
+			/** For how long it has not answered. */
+			qint64 Late(qint64 now) const { return asked_ms ? now - asked_ms : 0; }
+		};
+		QHash<QTcpSocket *, Page> pages;
 		QList<QTcpSocket *> voice_clients;
 		bool tap_on = false;
 		bool tap_own = false;

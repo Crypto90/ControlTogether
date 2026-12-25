@@ -27,6 +27,12 @@
  * the session id and both ids). Whoever does not know the PIN learns nothing from listening,
  * and an attacker in the middle gets one guess per PIN try (the game computer allows a few).
  *
+ * After too many tries that went wrong the next PIN waits. PairWait then says 0 seconds left, and
+ * PairRefuse "no tries left", each with a last u32 from 1.4.7: the seconds until a new PIN (older
+ * apps read up to it). PairAsk and PairStart are answered only where an app may pair from
+ * (GameComputerServerConfig::may_pair) and only so often (GcPairGate); an app that gets no answer
+ * sends them again by itself.
+ *
  *     PairAsk      app -> gc, plain: please show a PIN (app id, app name)
  *     PairWait     gc -> app, plain: a PIN is up (shown on the screen or not, seconds left)
  *     PairStart    app -> gc, plain: session id, app id, app name, Ya
@@ -249,7 +255,7 @@ enum class GcPairRefusal : uint8_t
 {
 	/** No PIN is up: ask for one first (PairAsk, or `controltogether-host pair` on the computer). */
 	NoPin = 1,
-	/** The PIN had its tries: a new one is needed. */
+	/** The PIN had its tries: a new one is needed (after it, from 1.4.7, u32 seconds until there can be one). */
 	NoTriesLeft = 2,
 };
 
@@ -430,6 +436,51 @@ std::string GameComputerYieldText();
 bool IsGameComputerYield(const uint8_t *data, size_t size);
 /** Whether an address is this computer's own (127.0.0.0/8, ::1). */
 bool IsLoopbackAddress(const Address &address);
+/**
+ * Whether an address is one of a network of one's own and not of the internet: this computer's own,
+ * link-local (169.254.0.0/16, fe80::/10), private (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16,
+ * fc00::/7) or a VPN's between one's own computers (100.64.0.0/10, Tailscale). An IPv4 address
+ * counts the same when it is written as IPv6.
+ */
+bool IsHomeAddress(const Address &address);
+/**
+ * Where a game computer answers pairing if nothing else is set (GameComputerServerConfig::may_pair):
+ * home addresses, and those of the IPv6 network this computer is in itself (the same /64, which an
+ * app reaches it from at home when it was added by its name). Does not send anything.
+ */
+bool GcMayPairFrom(const Address &address);
+
+/**
+ * How often a game computer looks at what comes to pair it (a PairAsk, a PairStart), from one address
+ * and from all together. What is over that gets no answer and costs nothing: an app sends it again
+ * after a moment by itself.
+ */
+class GcPairGate
+{
+	public:
+		enum Kind { Ask, Start };
+		/** Whether this one is looked at; it counts then. */
+		bool Take(Kind kind, const Address &from, uint64_t now_ms);
+
+		/** So many at once, then one more every `every_ms`. */
+		struct Pace
+		{
+			uint32_t at_once;
+			uint32_t every_ms;
+		};
+		/** For each Kind. */
+		static constexpr Pace kEach[2] = { { 5, 1000 }, { 5, 2000 } };
+		static constexpr Pace kAll[2] = { { 20, 200 }, { 10, 500 } };
+
+	private:
+		/** For each Kind: until when what was taken fills the pace. */
+		using Filled = std::array<uint64_t, 2>;
+		Filled all{};
+		std::map<std::array<uint8_t, 16>, Filled> each;
+};
+
+/** A wait in words, rounded up: "1 minute", "30 minutes", "21 hours". */
+std::string GcWaitText(uint32_t seconds);
 
 std::string GameComputerIdToString(const GameComputerId &id);
 bool GameComputerIdFromString(const std::string &text, GameComputerId &id);
@@ -890,10 +941,17 @@ struct GameComputerServerConfig
 	 */
 	std::function<void(const std::string &app_name, bool &shown, uint32_t &seconds_left)> open_pin;
 	/**
-	 * The PIN that is up, taking one of its tries; false if none is up. `no_tries` says that
-	 * one was up but has used all of them.
+	 * The PIN that is up, taking one of its tries for an app at `from`; false if none is up.
+	 * `no_tries` says that one was up but has used all of them.
 	 */
-	std::function<bool(std::string &pin, bool &no_tries)> take_pin_try;
+	std::function<bool(const Address &from, std::string &pin, bool &no_tries)> take_pin_try;
+	/**
+	 * After open_pin opened none, or take_pin_try had no tries: how many seconds until a new PIN can
+	 * open (0: at once). The app says it. Unset: at once.
+	 */
+	std::function<uint32_t()> pin_wait;
+	/** Whether what comes from this address may pair; what may not gets no answer. Unset: GcMayPairFrom(). */
+	std::function<bool(const Address &from)> may_pair;
 	/** An app has paired: keep it. The PIN is used up. */
 	std::function<void(const GcPairedApp &app)> on_paired;
 	/** The windows and screens there are to share. */
@@ -1076,9 +1134,10 @@ class GameComputerServer
 /**
  * Asks the given addresses (broadcast addresses too: the app lists its networks' own) who is a
  * game computer, for `timeout_ms`. Answers from the same game computer under several addresses
- * count once (the first).
+ * count once (the first). With `gap_ms` they are asked one after the other, that far apart and once
+ * each (a phone's search address by address), and `timeout_ms` counts from the last.
  */
-std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, uint32_t timeout_ms);
+std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, uint32_t timeout_ms, uint32_t gap_ms = 0);
 
 /**
  * The app's answer to a search while its computer is no game computer (0.8.1): it holds the game
@@ -1120,7 +1179,10 @@ struct GcPinAsk
 {
 	bool answered = false;
 	bool shown = false;
+	/** 0: no PIN is up, and none can be opened now. */
 	uint32_t seconds_left = 0;
+	/** Too many tries to pair with it went wrong: a new PIN opens after this long (from 1.4.7; 0 from older ones). */
+	uint32_t wait_seconds = 0;
 };
 
 /** Asks the game computer to show a PIN (PairAsk). */
@@ -1145,6 +1207,8 @@ struct GcPairOutcome
 	GameComputerId host_id{};
 	std::string name;
 	std::string kind;
+	/** With NoTriesLeft: a new PIN opens after this long (as GcPinAsk::wait_seconds). */
+	uint32_t wait_seconds = 0;
 };
 
 /** Pairs with the PIN the game computer shows. `host_id` as it was found. */

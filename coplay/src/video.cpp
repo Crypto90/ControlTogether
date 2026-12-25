@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/video.h>
+#include <coplay/socket.h>
 
 #include <algorithm>
 #include <cstring>
@@ -126,6 +127,118 @@ void FrameCache::Clear()
 	bytes = 0;
 }
 
+/** A fragment goes out again for this many requests at most. */
+static const uint8_t kMaxAnswersPerFragment = 3;
+/** How long a fragment's requests are remembered: its frame is shown or given up on long before. */
+static const uint64_t kAnswersMemoryMs = 5000;
+/** And how many fragments' at once: three times what a line gets that loses a fifth of 50 Mbit/s. */
+static const size_t kMaxAnswered = 16384;
+/** A guest whose requests go beyond its budget for this long, without a pause this long, keeps asking for too much. */
+static const uint64_t kKeepsAskingMs = 5000;
+static const uint64_t kKeepsAskingPauseMs = 2000;
+/** Pieces of pictures and looks a guest gets a second at most; the apps and the page ask for 240. */
+static const uint32_t kMaxBlobChunksPerSecond = 400;
+/** How long the budget of a guest that left is kept, and how many of them. */
+static const uint64_t kBudgetKeptMs = 60000;
+static const size_t kMaxBudgetsKept = 64;
+
+size_t ResendBudget::Limit() const
+{
+	return std::min(3 * sent, 2 * (key_bytes + kMaxRetransmitFragmentsPerNack * kVideoFragmentSize));
+}
+
+void ResendBudget::OnSent(size_t bytes, bool key, size_t frame_bytes)
+{
+	if(key)
+		key_bytes = std::min(frame_bytes, kMaxVideoFrameSize);
+	sent = std::min(sent + bytes, 2 * kMaxVideoFrameSize);
+	used -= std::min(used, bytes / 2);
+}
+
+uint32_t ResendBudget::Answer(uint32_t frame_seq, uint16_t fragment, size_t bytes, bool lossy, uint64_t now_ms)
+{
+	if(Empty())
+	{
+		refused = true;
+		return 0;
+	}
+	if(answered.size() > 512 && ElapsedMs(now_ms, forgotten_ms) >= 500)
+	{
+		forgotten_ms = now_ms;
+		for(auto it = answered.begin(); it != answered.end();)
+			it = ElapsedMs(now_ms, it->second.second) > kAnswersMemoryMs ? answered.erase(it) : std::next(it);
+	}
+	const uint64_t key = (static_cast<uint64_t>(frame_seq) << 16) | fragment;
+	if(answered.size() >= kMaxAnswered && !answered.count(key))
+	{
+		refused = true;
+		return 0;
+	}
+	auto &a = answered[key];
+	if(a.first >= kMaxAnswersPerFragment)
+		return 0;
+	a.first++;
+	a.second = now_ms;
+	// Asked for again: that copy got lost too, and from far away there is time for about two rounds
+	// before the guest gives up on the frame and everybody gets a key frame
+	const uint32_t copies = (a.first >= 2 || lossy) && used + 2 * bytes <= Limit() / 4 * 3 ? 2 : 1;
+	used += copies * bytes;
+	return copies;
+}
+
+bool ResendBudget::TakeRefused()
+{
+	const bool was = refused;
+	refused = false;
+	return was;
+}
+
+bool ResendBudget::KeepsAsking(uint64_t now_ms)
+{
+	if(!over_since_ms || ElapsedMs(now_ms, over_last_ms) > kKeepsAskingPauseMs)
+		over_since_ms = now_ms;
+	over_last_ms = now_ms;
+	if(told || ElapsedMs(now_ms, over_since_ms) < kKeepsAskingMs)
+		return false;
+	told = true;
+	return true;
+}
+
+bool ResendBudget::TakeBlobChunk(uint64_t now_ms)
+{
+	if(now_ms / 1000 != blob_chunks_second)
+	{
+		blob_chunks_second = now_ms / 1000;
+		blob_chunks = 0;
+	}
+	return ++blob_chunks <= kMaxBlobChunksPerSecond;
+}
+
+void ResendBudgets::Keep(const std::string &network, ResendBudget budget, uint64_t now_ms)
+{
+	budget.answered.clear();
+	left.push_back({ network, std::move(budget), now_ms });
+	if(left.size() > kMaxBudgetsKept)
+		left.pop_front();
+}
+
+ResendBudget ResendBudgets::Take(const std::string &network, uint64_t now_ms)
+{
+	while(!left.empty() && ElapsedMs(now_ms, left.front().at_ms) > kBudgetKeptMs)
+		left.pop_front();
+	auto most = left.end();
+	for(auto it = left.begin(); it != left.end(); ++it)
+	{
+		if(it->network == network && (most == left.end() || it->budget.used > most->budget.used))
+			most = it;
+	}
+	if(most == left.end())
+		return ResendBudget();
+	const ResendBudget budget = most->budget;
+	left.erase(most);
+	return budget;
+}
+
 bool BuildVideoFragment(const FrameCache::Entry &entry, uint32_t frag_index, bool retransmit, std::vector<uint8_t> &payload)
 {
 	if(!entry.data)
@@ -203,6 +316,7 @@ void FrameAssembler::Reset()
 	lost_since_delivery = 0;
 	recovered_pending = false;
 	loss_have_newest = false; // frame numbers may start anew
+	other_step_since_ms = 0;
 }
 
 void FrameAssembler::ResetForKeyOnItsWay(uint64_t now_ms)
@@ -241,7 +355,14 @@ bool FrameAssembler::OnFragment(const VideoFragmentHeader &h, const uint8_t *dat
 	if(size != expected)
 		return false;
 	if(only_step >= 0 && static_cast<int>(FrameStep(h.frame_seq)) != only_step)
-		return true; // of the step it had before: of no use any more
+	{
+		// Of the step it had before: of no use any more. Or of the next one, whose parameter sets are not here (Poll)
+		if(!other_step_since_ms || now_ms - other_step_last_ms >= config.other_step_ms)
+			other_step_since_ms = now_ms;
+		other_step_last_ms = now_ms;
+		return true;
+	}
+	other_step_since_ms = 0;
 
 	stats.fragments++;
 
@@ -570,6 +691,8 @@ void FrameAssembler::Poll(uint64_t now_ms, std::vector<NackEntry> &nacks, bool &
 		}
 	}
 
+	if(!waiting_for_key && other_step_since_ms && other_step_last_ms - other_step_since_ms >= config.other_step_ms)
+		StartWaitingForKey();
 	if(!waiting_for_key && !pending.empty())
 	{
 		// The head frame blocks delivery. Is it still worth waiting for?

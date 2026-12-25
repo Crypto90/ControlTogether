@@ -36,8 +36,11 @@ QStringList Kinds();
 
 /** Whether a PIN can be shown on this computer's screen (a desktop's notifications). */
 bool CanNotify();
-/** Shows the PIN on the screen, saying which app asks; replaces one shown before. */
-void ShowPin(const QString &pin, const QString &app_name, int seconds);
+/**
+ * Shows the PIN on the screen, saying which app asks, and how many wrong ones were typed lately
+ * (0: nothing to say); replaces one shown before.
+ */
+void ShowPin(const QString &pin, const QString &app_name, int seconds, int wrong);
 /** Takes it away again (paired, or it ran out). */
 void HidePin();
 

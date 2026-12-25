@@ -25,6 +25,8 @@ data class QueueView(
     val name: String = "",
     /** Our Twitch name is proven (the streamer's app heard !join with our code). */
     val twitch: Boolean = false,
+    /** That name can go for a new code (askNewCode()): the queue server and the streamer's app know how. */
+    val newCode: Boolean = false,
     /** What we may use while playing, as the streamer said ("" not said yet). */
     val rights: String = "",
     val host: String = "",
@@ -52,7 +54,7 @@ data class QueueView(
  * A viewer's place in a streamer's viewer queue (docs/viewer-queue.md), as the page's web/js/queuewait.js:
  * gets in line on the queue server (psrpt_queue.php next to the room links), asks for its place every few
  * seconds, plays a sound when we are next and when it is our turn, and hands over the invite and the
- * one-time ticket once (onCalled). It goes on asking while we play: the streamer's word says when the turn
+ * one-time ticket until they are taken (onCalled). It goes on asking while we play: the streamer's word says when the turn
  * is over. The place (entry and token) is kept for as long as the app runs, so that opening the same queue
  * again keeps it.
  */
@@ -62,7 +64,8 @@ class QueueWait(
     /** "phone" (a phone or tablet), "app" (a TV): how the streamer's list says we join. */
     private val kind: String,
     private val scope: CoroutineScope,
-    private val onCalled: (invite: String, ticket: String) -> Unit,
+    /** Our turn. False where it cannot be taken yet: said again with the next answer then. */
+    private val onCalled: (invite: String, ticket: String) -> Boolean,
     /** GuestNative.SOUND_TURN_SOON when we are next, SOUND_TURN_NOW when it is our turn. */
     private val onSound: (Int) -> Unit,
 ) {
@@ -103,6 +106,8 @@ class QueueWait(
     @Volatile var ready = false
     @Volatile private var stopped = false
     private var called = ""
+    /** New codes asked for: an answer to what was asked before one says nothing any more. */
+    @Volatile private var codes = 0
     private var job: Job? = null
 
     init {
@@ -189,11 +194,27 @@ class QueueWait(
         return 0
     }
 
+    /** The name from the chat on our place is not ours: a new code to type, and the place stays (QueueView.newCode). */
+    fun askNewCode() {
+        if (stopped || !_state.value.newCode) return
+        codes++
+        change(_state.value.copy(newCode = false))
+        scope.launch {
+            val a = post("code")
+            val code = a?.optString("code").orEmpty()
+            if (stopped || a?.optBoolean("ok") != true || code.isEmpty()) return@launch
+            codes++
+            change(_state.value.copy(code = code, twitch = false, name = name, error = ""))
+        }
+    }
+
     /** One look at our place: the next wait in ms (0: over). */
     private suspend fun poll(): Long {
         if (stopped) return 0
+        val asked = codes
         val a = post("poll", "ready" to if (ready) "1" else "0")
         if (stopped) return 0
+        if (asked != codes) return 1000L
         if (a == null) {
             change(_state.value.copy(error = "The queue cannot be reached right now. Trying again…"))
             return 5000L
@@ -215,6 +236,7 @@ class QueueWait(
             place = you.optInt("place"),
             name = if (you.has("name")) you.optString("name") else name,
             twitch = you.optBoolean("twitch"),
+            newCode = you.optBoolean("new_code"),
             rights = you.optString("rights"),
             host = about.optString("host"),
             title = about.optString("title"),
@@ -236,10 +258,7 @@ class QueueWait(
         }
         val ticket = you.optString("ticket")
         val invite = you.optString("invite")
-        if (now == "called" && ticket.isNotEmpty() && invite.isNotEmpty() && ticket != called) {
-            called = ticket
-            onCalled(invite, ticket)
-        }
+        if (now == "called" && ticket.isNotEmpty() && invite.isNotEmpty() && ticket != called && onCalled(invite, ticket)) called = ticket
         val wait = a.optLong("poll", 3000L).coerceIn(1000L, 15000L)
         return if (now == "next" || now == "called") minOf(wait, 2000L) else wait
     }

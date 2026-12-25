@@ -24,13 +24,29 @@ static const uint32_t kUnwelcomedTimeoutMs = 10000;
 static const uint32_t kCloseDelayMs = 400;
 static const size_t kMaxSeenNonces = 512;
 static const size_t kMaxWebSeen = 256;
+/**
+ * Hellos of one session that are on their way to its host and back at once, kMaxKnocksPerNetwork of
+ * them from one network. Whom the host tells to wait stands at the door, and is not among them.
+ */
+static const size_t kMaxOnTheirWay = 16;
+/**
+ * With the door full, a newcomer is passed on to the host at most this often, and each of them once in
+ * this long: it may know them, but need not hear all the time of everybody who waits without a place.
+ * Often enough for a host that lists them: it lets somebody in with their next Hello, and forgets who
+ * has not knocked for HostConfig::pending_timeout_ms.
+ */
+static const uint32_t kPastDoorMs = 100;
+static const uint32_t kTurnedAwayMs = 5000;
+static const size_t kMaxTurnedAway = 512;
+static const size_t kMaxLetIn = 256;
 /** The picture kept for answering requests for lost fragments: frames and bytes. */
 static const size_t kMaxCachedFrames = 240;
 static const size_t kMaxCachedBytes = 48 * 1024 * 1024;
-static const size_t kMaxRetransmitFragmentsPerNack = 256;
 /** A fragment asked of the host is not asked again for this long; the guests asking meanwhile wait for it. */
 static const uint32_t kAskAgainMs = 250;
 static const uint32_t kAskedForgetMs = 2000;
+/** A key frame instead of what is beyond a guest's budget is asked of the host at most this often for it. */
+static const uint32_t kKeyframeInsteadMs = 500;
 /** Fragments asked of the host that are kept in mind at once; beyond that, requests go up as they are. */
 static const size_t kMaxAsked = 16384;
 /** Hosts answered whose first packet under the new keys has not come yet. */
@@ -646,9 +662,12 @@ void Relay::ThreadMain()
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			uint64_t now = NowMs();
-			for(int drained = 0; n > 0 && drained < 64; drained++)
+			// At the limit nothing more is read, as in Host: whatever was read is handled
+			for(int drained = 0; n > 0;)
 			{
 				HandlePacket(buf, static_cast<size_t>(n), from, now, d);
+				if(++drained >= 64)
+					break;
 				n = socket.RecvFrom(buf, sizeof(buf), from, 0);
 			}
 			Tick(now, d);
@@ -723,6 +742,13 @@ void Relay::SendToPeer(Peer &p, PacketType type, const uint8_t *payload, size_t 
 		return;
 	if((type == PacketType::Video || type == PacketType::VideoConfig) && !VideoFor(p, type, payload, size, now_ms))
 		return;
+	if(type == PacketType::Video)
+	{
+		ByteReader r(payload, size);
+		VideoFragmentHeader h;
+		if(ReadVideoFragmentHeader(r, h) && !(h.flags & kVideoRetransmit))
+			p.resend.OnSent(size, (h.flags & kVideoKey) != 0, h.total_size);
+	}
 	if(p.web_peer)
 	{
 		// A browser gets the packet without header and seal: its connection provides both
@@ -787,18 +813,141 @@ Relay::Peer *Relay::FindByWebPeer(uint64_t web_peer)
 	return nullptr;
 }
 
-Relay::Peer *Relay::NewPeer(Session &s, uint64_t now_ms)
+bool Relay::DoorOpen(const Session &s, const std::string &network, uint64_t now_ms, Peer *&goes)
 {
-	if(peers.size() >= config.max_peers)
-		return nullptr;
+	std::vector<AtTheDoor> waiting;
+	std::vector<Peer *> who;
+	for(auto &entry : peers)
+	{
+		Peer &p = *entry.second;
+		if(p.session != &s || !p.waits || p.welcomed)
+			continue;
+		waiting.push_back({ p.network, p.last_rx_ms });
+		who.push_back(&p);
+	}
+	size_t index = 0;
+	const bool open = RoomAtTheDoor(waiting, network, now_ms, index);
+	goes = open && index < who.size() ? who[index] : nullptr;
+	return open;
+}
+
+bool Relay::SamePlayer(const Peer &p, const uint8_t *hello, size_t hello_size)
+{
+	HelloPayload h;
+	ByteReader r(hello, hello_size);
+	return !ReadHello(r, h) || (h.guest_nonce == p.guest_nonce && h.player_id == p.player_id && h.ticket == p.ticket);
+}
+
+void Relay::MakeRoom(const Peer &p, uint64_t now_ms)
+{
+	if(p.web_peer && (p.closing_ms || ElapsedMs(now_ms, p.last_rx_ms) >= kKnockQuietMs))
+	{
+		RemovePeer(p.id);
+		return;
+	}
+	// Not seen for good: it may only have been cut off for a moment, and asks again with the same
+	if(!p.web_peer)
+		seen_nonces.erase(std::remove(seen_nonces.begin(), seen_nonces.end(), p.guest_nonce), seen_nonces.end());
+	peers.erase(p.id);
+}
+
+void Relay::MayWait(Peer &p, uint64_t now_ms)
+{
+	if(p.waits || p.welcomed)
+		return;
+	Session &s = *p.session;
+	if(p.claim == Claim::Ticket)
+		s.knows_tickets = false;
+	Peer *goes = nullptr;
+	if(!DoorOpen(s, p.network, now_ms, goes))
+	{
+		s.turned_away.emplace_back(p.guest_nonce, now_ms);
+		if(s.turned_away.size() > kMaxTurnedAway)
+			s.turned_away.pop_front();
+		MakeRoom(p, now_ms);
+		return;
+	}
+	if(goes)
+		MakeRoom(*goes, now_ms);
+	p.waits = true;
+}
+
+Relay::Peer *Relay::NewPeer(Session &s, const std::string &where, const uint8_t *hello, size_t hello_size, uint64_t now_ms)
+{
 	auto p = std::make_unique<Peer>();
+	p->session = &s;
+	p->where = where;
+	p->network = NetworkOf(where);
+	p->created_ms = now_ms;
+	p->last_rx_ms = now_ms;
+	HelloPayload h;
+	ByteReader r(hello, hello_size);
+	if(ReadHello(r, h))
+	{
+		p->guest_nonce = h.guest_nonce;
+		p->player_id = h.player_id;
+		p->ticket = h.ticket;
+		if(h.player_id && std::find(s.let_in.begin(), s.let_in.end(), h.player_id) != s.let_in.end())
+			p->claim = Claim::LetInBefore;
+		else
+			p->claim = !h.ticket.empty() && s.knows_tickets ? Claim::Ticket : Claim::Newcomer;
+	}
+	// A full door keeps out nobody whom the host lets in at once. It is asked about everybody, but about
+	// newcomers one by one then, and not again and again about those it told to wait already.
+	Peer *goes = nullptr;
+	if(p->claim <= Claim::Newcomer)
+	{
+		const bool door_open = DoorOpen(s, p->network, now_ms, goes);
+		if(!door_open || goes)
+		{
+			if(s.past_door_ms && ElapsedMs(now_ms, s.past_door_ms) < kPastDoorMs)
+				return nullptr;
+			while(!s.turned_away.empty() && ElapsedMs(now_ms, s.turned_away.front().second) > kTurnedAwayMs)
+				s.turned_away.pop_front();
+			if(!door_open && std::any_of(s.turned_away.begin(), s.turned_away.end(),
+				[&](const std::pair<HandshakeNonce, uint64_t> &t) { return t.first == p->guest_nonce; }))
+				return nullptr;
+			s.past_door_ms = now_ms;
+		}
+	}
+	size_t on_their_way = 0, own = 0;
+	for(const auto &entry : peers)
+	{
+		const Peer &o = *entry.second;
+		if(o.session != &s || o.welcomed || o.waits)
+			continue;
+		on_their_way++;
+		own += o.network == p->network;
+	}
+	const bool own_full = own >= kMaxKnocksPerNetwork;
+	const bool session_full = on_their_way >= kMaxOnTheirWay;
+	if(own_full || session_full || peers.size() >= config.max_peers)
+	{
+		// One that the host is done with or that has stopped asking makes room, else one that waits (it asks
+		// again soon), else one with less of a claim; of those the one not heard of for the longest
+		goes = nullptr;
+		int goes_first = 0;
+		for(auto &entry : peers)
+		{
+			Peer &o = *entry.second;
+			if(o.welcomed || ((own_full || session_full) && (o.session != &s || o.waits || (own_full && o.network != p->network))))
+				continue;
+			const int first = o.closing_ms || ElapsedMs(now_ms, o.last_rx_ms) >= kKnockQuietMs ? 3
+				: o.waits ? 2 : o.claim < p->claim ? 1 : 0;
+			if(first > goes_first || (first && first == goes_first && o.last_rx_ms < goes->last_rx_ms))
+			{
+				goes = &o;
+				goes_first = first;
+			}
+		}
+		if(!goes)
+			return nullptr;
+		MakeRoom(*goes, now_ms);
+	}
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&p->id), sizeof(p->id));
 	} while(p->id == 0 || peers.count(p->id));
-	p->session = &s;
-	p->created_ms = now_ms;
-	p->last_rx_ms = now_ms;
 	Peer *raw = p.get();
 	peers[p->id] = std::move(p);
 	return raw;
@@ -813,12 +962,24 @@ void Relay::TellHostGone(Peer &p)
 	SendTrunk(*p.session, m);
 }
 
+void Relay::AskForKeyframe(Peer &p)
+{
+	std::vector<uint8_t> m;
+	ByteWriter w(m);
+	w.U8(static_cast<uint8_t>(TrunkMessage::Packet));
+	w.U32(p.id);
+	w.U8(static_cast<uint8_t>(PacketType::KeyframeRequest));
+	SendTrunk(*p.session, m);
+}
+
 void Relay::RemovePeer(uint32_t id)
 {
 	auto it = peers.find(id);
 	if(it == peers.end())
 		return;
 	Peer &p = *it->second;
+	if(p.welcomed && !p.closing_ms)
+		p.session->budgets_left.Keep(p.network, std::move(p.resend), NowMs());
 	if(p.web_peer)
 	{
 		web_closing.emplace_back(p.web_peer, NowMs() + kCloseDelayMs);
@@ -852,7 +1013,11 @@ void Relay::EndSession(Session *s)
 	for(auto it = web_sessions.begin(); it != web_sessions.end();)
 	{
 		if(it->second == s)
+		{
+			// One the host told to wait may have no place here (MayWait()): it hears of the end all the same
+			web_closing.emplace_back(it->first, NowMs() + kCloseDelayMs);
 			it = web_sessions.erase(it);
+		}
 		else
 			++it;
 	}
@@ -871,6 +1036,18 @@ void Relay::SetSecret(Session &s, const Secret &secret)
 	// Browsers on their way in were answered under the old key
 	s.web_seen.clear();
 	s.answers_dirty = true;
+	// And who is not in yet does not get in over a connection opened with that key
+	const uint64_t close_ms = NowMs() + config.web.connect_timeout_ms;
+	for(auto &entry : web_sessions)
+	{
+		const Peer *p = entry.second == &s ? FindByWebPeer(entry.first) : nullptr;
+		if(entry.second != &s || (p && p->welcomed))
+			continue;
+		if(p)
+			peers.erase(p->id);
+		entry.second = nullptr;
+		web_closing.emplace_back(entry.first, close_ms); // at the latest: one may still be connecting
+	}
 }
 
 void Relay::HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d)
@@ -1079,7 +1256,7 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	w.U32(p.id);
 	w.U8(kRelayVersion);
 	w.U8(kProtocolVersion);
-	w.U8(web ? kTrunkWeb : 0);
+	w.U8(web ? kTrunkWeb | kTrunkWebByInvite : 0);
 	w.Str8(config.version);
 	// Since 0.9.5: the most to send for each guest (RelayConfig::max_kbps). At the end: apps
 	// before read only up to the version; relays before send none, which is no limit
@@ -1179,7 +1356,7 @@ void Relay::HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uin
 			w.U8(static_cast<uint8_t>(TrunkMessage::KeepaliveAck));
 			w.U32(seq);
 			w.U16(guests);
-			w.U8(web ? kTrunkWeb : 0);
+			w.U8(web ? kTrunkWeb | kTrunkWebByInvite : 0);
 			SendTrunk(s, m);
 			break;
 		}
@@ -1197,18 +1374,29 @@ void Relay::HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uin
 				{
 					body.insert(body.begin(), static_cast<uint8_t>(type));
 					SendRaw(*p, body.data(), body.size());
-					break;
 				}
-				if(body.size() < kHandshakeNonceSize || !s.have_secret)
-					break;
-				std::memcpy(body.data(), p->guest_nonce.data(), kHandshakeNonceSize);
-				std::vector<uint8_t> packet;
-				if(SealHandshakePacket(s.welcome_key, type, body.data(), body.size(), packet))
-					SendRaw(*p, packet.data(), packet.size());
+				else if(body.size() >= kHandshakeNonceSize && s.have_secret)
+				{
+					std::memcpy(body.data(), p->guest_nonce.data(), kHandshakeNonceSize);
+					std::vector<uint8_t> packet;
+					if(SealHandshakePacket(s.welcome_key, type, body.data(), body.size(), packet))
+						SendRaw(*p, packet.data(), packet.size());
+				}
+				// Its host does not let it in at once, whatever it did before
+				s.let_in.erase(std::remove(s.let_in.begin(), s.let_in.end(), p->player_id), s.let_in.end());
+				if(type == PacketType::Waiting)
+					MayWait(*p, now_ms);
 				break;
 			}
 			if(type == PacketType::Video)
+			{
 				KeepFragment(s, r.cursor(), r.remaining(), p->id, now_ms);
+				// The host's answer to its Nack: within what the relay sends it again itself
+				ByteReader vr(r.cursor(), r.remaining());
+				VideoFragmentHeader h;
+				if(ReadVideoFragmentHeader(vr, h) && (h.flags & kVideoRetransmit))
+					p->resend.Charge(r.remaining());
+			}
 			SendToPeer(*p, type, r.cursor(), r.remaining(), now_ms);
 			break;
 		}
@@ -1276,6 +1464,14 @@ void Relay::HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uin
 				}
 				p.welcomed = true;
 				p.last_rx_ms = now_ms;
+				p.resend = s.budgets_left.Take(p.network, now_ms);
+				if(p.player_id)
+				{
+					s.let_in.erase(std::remove(s.let_in.begin(), s.let_in.end(), p.player_id), s.let_in.end());
+					s.let_in.push_back(p.player_id);
+					if(s.let_in.size() > kMaxLetIn)
+						s.let_in.pop_front();
+				}
 			}
 			SendRaw(p, p.welcome_packet.data(), p.welcome_packet.size());
 			break;
@@ -1288,7 +1484,11 @@ void Relay::HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uin
 			// Out of everything sent to all at once from now on; what was sent to it alone still goes
 			p->slot = 0;
 			if(!p->closing_ms)
+			{
+				if(p->welcomed)
+					s.budgets_left.Keep(p->network, std::move(p->resend), now_ms);
 				p->closing_ms = now_ms + kCloseDelayMs;
+			}
 			break;
 		}
 		case TrunkMessage::WebOffer: {
@@ -1357,14 +1557,23 @@ void Relay::HandleGuestHello(const uint8_t *data, size_t size, const PacketHeade
 		// A Hello of a guest that is gone is a late duplicate or a replay
 		if(std::find(seen_nonces.begin(), seen_nonces.end(), nonce) != seen_nonces.end())
 			return;
-		p = NewPeer(*s, now_ms);
+		p = NewPeer(*s, from.ToString(), payload.data(), payload.size(), now_ms);
 		if(!p)
+		{
+			// As the host tells one it has no place at the door for: it goes on asking
+			std::vector<uint8_t> packet;
+			if(peers.size() < config.max_peers
+				&& SealHandshakePacket(s->welcome_key, PacketType::Waiting, nonce.data(), kHandshakeNonceSize, packet))
+				socket.SendTo(packet.data(), packet.size(), from);
 			return;
+		}
 		p->guest_nonce = nonce;
 		seen_nonces.push_back(nonce);
 		if(seen_nonces.size() > kMaxSeenNonces)
 			seen_nonces.pop_front();
 	}
+	else if(!SamePlayer(*p, payload.data(), payload.size()))
+		return;
 	p->addr = from;
 	p->where = from.ToString();
 	p->last_rx_ms = now_ms;
@@ -1390,6 +1599,14 @@ void Relay::FromGuest(Peer &p, PacketType type, const uint8_t *payload, size_t s
 	{
 		HandleNack(p, payload, size, now_ms);
 		return;
+	}
+	if(type == PacketType::CamUp)
+	{
+		// As many webcam pictures as the host takes; whether the webcam is on is the host's to look at
+		ByteReader r(payload, size);
+		CamFragmentHeader h;
+		if(ReadCamFragmentHeader(r, h) && !p.cam_rate.Accept(h.frame_seq, now_ms))
+			return;
 	}
 	std::vector<uint8_t> m;
 	m.reserve(size + 6);
@@ -1440,8 +1657,10 @@ void Relay::KeepFragment(Session &s, const uint8_t *payload, size_t size, uint32
 		for(uint32_t id : waiting->second.peers)
 		{
 			auto peer = peers.find(id);
-			if(id != skip_peer && peer != peers.end() && peer->second->session == &s)
-				SendToPeer(*peer->second, PacketType::Video, frag->data(), frag->size(), now_ms);
+			if(id == skip_peer || peer == peers.end() || peer->second->session != &s || peer->second->resend.Empty())
+				continue;
+			peer->second->resend.Charge(frag->size());
+			SendToPeer(*peer->second, PacketType::Video, frag->data(), frag->size(), now_ms);
 		}
 		if(key != keys[1])
 			s.asked.erase(waiting);
@@ -1476,6 +1695,9 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 	auto need = [&](uint32_t frame, uint16_t fragment) {
 		// No more per request than the host would send again for one
 		if(++asks > kMaxRetransmitFragmentsPerNack)
+			return false;
+		// Its answer counts once it comes; asked for as often as what the relay has, and within the budget
+		if(!p.resend.Answer(frame, fragment, 0, false, now_ms))
 			return false;
 		const uint64_t key = (static_cast<uint64_t>(frame) << 16) | fragment;
 		if(s.asked.size() >= kMaxAsked && !s.asked.count(key))
@@ -1514,9 +1736,8 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 		else
 		{
 			const CachedFrame &f = it->second;
-			// Asked for again: that copy got lost too, and from far away there is time for about two
-			// rounds before the guest gives up on the frame. The second answer goes out twice, the
-			// second copies after all the first ones (a burst that takes one should not take both).
+			// As the host does: the second copies after all the first ones (a burst that takes one
+			// should not take both)
 			std::vector<uint16_t> again;
 			auto one = [&](uint16_t i) {
 				if(i >= f.count)
@@ -1528,14 +1749,13 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 				}
 				else if(budget)
 				{
-					budget--;
-					fragments_from_cache++;
+					const uint32_t copies = p.resend.Answer(e.frame_seq, i, f.fragments[i]->size(), false, now_ms);
+					if(!copies)
+						return;
+					budget -= std::min<size_t>(budget, copies);
+					fragments_from_cache += copies;
 					SendToPeer(p, PacketType::Video, f.fragments[i]->data(), f.fragments[i]->size(), now_ms);
-					auto &r = p.resent[(static_cast<uint64_t>(e.frame_seq) << 16) | i];
-					if(r.first < 255)
-						r.first++;
-					r.second = now_ms;
-					if(r.first >= 2)
+					if(copies == 2)
 						again.push_back(i);
 				}
 			};
@@ -1550,22 +1770,27 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 					one(i);
 			}
 			for(uint16_t i : again)
-			{
-				if(!budget)
-					break;
-				budget--;
-				fragments_from_cache++;
 				SendToPeer(p, PacketType::Video, f.fragments[i]->data(), f.fragments[i]->size(), now_ms);
-			}
 		}
 		if(!missing.fragments.empty())
 			up.push_back(missing);
 	}
-	// What was sent again a while ago is of no use to remember: its frame is shown or given up
-	if(p.resent.size() > 512)
+	if(p.resend.TakeRefused())
 	{
-		for(auto it = p.resent.begin(); it != p.resent.end();)
-			it = ElapsedMs(now_ms, it->second.second) > 5000 ? p.resent.erase(it) : std::next(it);
+		// More than can be sent again: a new start helps this guest sooner, asked of the host for it
+		if(!p.key_instead_ms || ElapsedMs(now_ms, p.key_instead_ms) >= kKeyframeInsteadMs)
+		{
+			p.key_instead_ms = now_ms;
+			AskForKeyframe(p);
+		}
+		if(p.resend.KeepsAsking(now_ms))
+		{
+			std::vector<uint8_t> m;
+			ByteWriter w(m);
+			w.U8(static_cast<uint8_t>(TrunkMessage::KeepsAsking));
+			w.U32(p.id);
+			SendTrunk(s, m);
+		}
 	}
 	// Asked of the host as this guest's own request: the host sends what it still has to it, and
 	// the relay keeps it and hands it to the others who wait for it
@@ -1693,20 +1918,16 @@ void Relay::Tick(uint64_t now_ms, Deferred &d)
 				p.starved_count = 0;
 			}
 			p.starved_count++;
-			std::vector<uint8_t> m;
-			ByteWriter w(m);
 			if(p.starved_count >= kWebBehindCount && !p.behind_told)
 			{
 				p.behind_told = true;
+				std::vector<uint8_t> m;
+				ByteWriter w(m);
 				w.U8(static_cast<uint8_t>(TrunkMessage::Behind));
 				w.U32(p.id);
 				SendTrunk(*p.session, m);
-				m.clear();
 			}
-			w.U8(static_cast<uint8_t>(TrunkMessage::Packet));
-			w.U32(p.id);
-			w.U8(static_cast<uint8_t>(PacketType::KeyframeRequest));
-			SendTrunk(*p.session, m);
+			AskForKeyframe(p);
 		}
 		for(auto it = web_closing.begin(); it != web_closing.end();)
 		{
@@ -1716,7 +1937,10 @@ void Relay::Tick(uint64_t now_ms, Deferred &d)
 				continue;
 			}
 			if(!FindByWebPeer(it->first))
+			{
 				web->Close(it->first);
+				web_sessions.erase(it->first);
+			}
 			it = web_closing.erase(it);
 		}
 	}
@@ -1754,14 +1978,33 @@ void Relay::OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size)
 		{
 			// It joins the session whose host handed its note on
 			auto session = web_sessions.find(web_peer);
+			if(session != web_sessions.end() && !session->second)
+			{
+				uint8_t frame[2 + kHandshakeNonceSize] = { static_cast<uint8_t>(PacketType::Reject) };
+				frame[1 + kHandshakeNonceSize] = static_cast<uint8_t>(RejectReason::Refused);
+				web->Send(web_peer, frame, sizeof(frame));
+				// SetSecret() has put it among those to close, once: that comes sooner now
+				for(auto &c : web_closing)
+				{
+					if(c.first == web_peer)
+						c.second = std::min(c.second, now + kCloseDelayMs);
+				}
+				return;
+			}
 			if(session == web_sessions.end() || !session->second->up || !session->second->have_secret)
 				return;
-			p = NewPeer(*session->second, now);
+			p = NewPeer(*session->second, web->PeerAddress(web_peer), data + 2, size - 2, now);
 			if(!p)
+			{
+				uint8_t frame[1 + kHandshakeNonceSize] = { static_cast<uint8_t>(PacketType::Waiting) };
+				if(peers.size() < config.max_peers)
+					web->Send(web_peer, frame, sizeof(frame));
 				return;
+			}
 			p->web_peer = web_peer;
-			p->where = web->PeerAddress(web_peer);
 		}
+		else if(!SamePlayer(*p, data + 2, size - 2))
+			return;
 		p->last_rx_ms = now;
 		std::vector<uint8_t> m;
 		m.reserve(size + 64);

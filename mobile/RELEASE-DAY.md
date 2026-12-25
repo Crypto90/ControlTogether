@@ -43,7 +43,8 @@ each step: [docs/releasing.md](../docs/releasing.md), "The apps in a release".
    `…/ControlTogether-<version>-ios-unsigned.ipa`. On a Fire TV: Downloader with
    `controltogether.com/tv` installs the app.
 5. [ ] **The page for web browsers.** On a phone, an invite link shows **Open in the app** under
-   Join, and it opens the app; **Get the app** at the foot leads to controltogether.com/app.
+   Join, and it opens the app, which asks before it joins; **Get the app** at the foot leads to
+   controltogether.com/app.
 6. [ ] **CryptoPad.** Merge its branch `apps-release` (Crypto90/CryptoPad): the README's "Play
    together" names the apps.
 7. [ ] **The old name's repository**: `scripts/bridge-release.sh <version>`, as after every

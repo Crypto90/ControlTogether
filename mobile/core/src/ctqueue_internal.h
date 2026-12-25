@@ -88,7 +88,7 @@ void ManagerChanged(Queue &q, bool managed);
  * change and every second while one does; nothing without one. Takes the queue's locks, then the host's.
  */
 void Share(Queue &q, const Room &room);
-/** "!join CODE" in a chat of the stream, ours or of the guest that runs it (QueueAction::Proven): that place is that account's. */
+/** "!join CODE" in a chat of the stream, ours or of the guest that runs it (QueueAction::Proven): that place gets that account's name (ViewerQueue::Proven). */
 void Proven(Queue &q, const std::string &code, const std::string &id, const std::string &login, const std::string &name, uint8_t badges);
 /** What a chat's "!join CODE" says (live.html's queue-join), as QueueAction::Proven; false when it is none. */
 bool JoinControl(const std::string &json, coplay::QueueControl &c);
@@ -122,6 +122,8 @@ ctqueue::Queue &HostQueue(ct_host *h);
 void HostSendState(ct_host *h);
 /** The room link's thread hears that the queue went on or off: the link leads to the queue, or back to the room. */
 void HostPokeLink(ct_host *h);
+/** The queue is off and the room goes on: it gets a new invite, which its viewers do not have, and the host is told. */
+void HostQueueOver(ct_host *h);
 /** Whether this host has a room link. */
 bool HostHasLink(ct_host *h);
 /** For the core's test, before the start: the relay set counts as the project's, which the session may go on without. */

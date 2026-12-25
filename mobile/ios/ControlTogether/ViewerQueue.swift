@@ -86,6 +86,8 @@ final class QueueWait: ObservableObject {
         var name = ""
         /// Our Twitch name is proven (the streamer's app read the code in its chat).
         var twitch = false
+        /// That name can go for a new code (`askNewCode`): the queue server and the streamer's app know how.
+        var newCode = false
         /// What we may use while playing: "mch", "-" for not (microphone, webcam, chat); "" not said yet.
         var rights = ""
         var host = ""
@@ -119,8 +121,9 @@ final class QueueWait: ObservableObject {
     let link: String
     let name: String
     @Published private(set) var now = Now()
-    /// Our turn: the invite and the one-time ticket to join with.
-    var onCalled: ((String, String) -> Void)?
+    /// Our turn: the invite and the one-time ticket to join with. False where it cannot be taken yet: said again with the
+    /// next answer then.
+    var onCalled: ((String, String) -> Bool)?
     /// A turn's sound (CT_SOUND_TURN_SOON, CT_SOUND_TURN_NOW).
     var onSound: ((Int32) -> Void)?
 
@@ -131,6 +134,8 @@ final class QueueWait: ObservableObject {
     private var stopped = false
     private var asking = false
     private var called = ""
+    /// New codes asked for: an answer to what was asked before one says nothing any more.
+    private var codes = 0
     private var timer: DispatchWorkItem?
 
     /// Our places, for as long as the app runs: opening the same queue again keeps the place.
@@ -252,13 +257,34 @@ final class QueueWait: ObservableObject {
         }
     }
 
+    /// The name from the chat on our place is not ours: a new code to type, and the place stays (`Now.newCode`).
+    func askNewCode() {
+        guard !stopped, now.newCode else { return }
+        codes += 1
+        var n = now
+        n.newCode = false
+        change(n)
+        post("code", []) { [weak self] a in
+            guard let self, !self.stopped, let a, a["ok"] as? Bool == true, let code = a["code"] as? String, !code.isEmpty else { return }
+            self.codes += 1
+            var n = self.now
+            n.code = code
+            n.twitch = false
+            n.name = self.name
+            n.error = ""
+            self.change(n)
+        }
+    }
+
     private func poll() {
         guard !stopped, !asking else { return }
         asking = true
+        let asked = codes
         post("poll", [("ready", ready ? "1" : "0")]) { [weak self] a in
             guard let self else { return }
             self.asking = false
             guard !self.stopped else { return }
+            guard asked == self.codes else { return self.schedule(1) }
             guard let a else { return self.unreachable() }
             guard a["ok"] as? Bool == true else {
                 // Not in line any more while we have been called or played: the turn is over
@@ -282,6 +308,7 @@ final class QueueWait: ObservableObject {
         n.place = you["place"] as? Int ?? 0
         n.name = you["name"] as? String ?? name
         n.twitch = you["twitch"] as? Bool ?? false
+        n.newCode = you["new_code"] as? Bool ?? false
         n.rights = you["rights"] as? String ?? ""
         n.host = about["host"] as? String ?? ""
         n.title = about["title"] as? String ?? ""
@@ -303,8 +330,7 @@ final class QueueWait: ObservableObject {
         }
         if state == "called", let ticket = you["ticket"] as? String, let invite = you["invite"] as? String,
            !ticket.isEmpty, !invite.isEmpty, ticket != called {
-            called = ticket
-            onCalled?(invite, ticket)
+            if onCalled?(invite, ticket) ?? true { called = ticket }
         }
         let every = min(15, max(1, Double(a["poll"] as? Int ?? 3000) / 1000))
         schedule(state == "next" || state == "called" ? min(every, 2) : every)
@@ -404,6 +430,10 @@ struct QueueWaitPage: View {
                     codeStep(q, host).padding(.top, 16)
                 } else if q.twitch {
                     note("In line as \(q.name), proven in the chat.").padding(.top, 14)
+                    if q.newCode {
+                        PadButton("Not you? Get a new code", primary: false, small: true, id: "queue.newcode") { wait.askNewCode() }
+                            .padding(.top, 10)
+                    }
                 }
                 if !q.playing.isEmpty || !q.next.isEmpty {
                     Text("Playing: \(q.playing.isEmpty ? "–" : q.playing.joined(separator: ", "))   ·   Next: \(q.next.isEmpty ? "–" : q.next.joined(separator: ", "))")

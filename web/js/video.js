@@ -37,6 +37,14 @@ export class FrameAssembler {
      * comes of a picture that was left (late, or sent again) would otherwise look like frames far ahead.
      */
     this.step = -1;
+    /**
+     * Where nothing but the other picture comes for otherStepMs, the host has switched and the parameter
+     * sets that say so got lost: a key frame is asked for, they come with it. The other one's fragments
+     * since the last one of ours: when the first and the last came (0: none).
+     */
+    this.otherStepMs = 300;
+    this.otherStepSinceMs = 0;
+    this.otherStepLastMs = 0;
     // restarts: how often the picture had to start over with a key frame after it had been running
     this.stats = { fragments: 0, duplicates: 0, delivered: 0, dropped: 0, nackFragments: 0, keyframeRequests: 0, restarts: 0 };
   }
@@ -50,6 +58,7 @@ export class FrameAssembler {
     this.keyframeRequestDue = true;
     this.lostSinceDelivery = 0;
     this.recoveredPending = false;
+    this.otherStepSinceMs = 0;
   }
 
   /**
@@ -82,7 +91,13 @@ export class FrameAssembler {
     const expected = h.fragIndex + 1 < h.fragCount ? VIDEO_FRAGMENT_SIZE
       : h.totalSize - (h.fragCount - 1) * VIDEO_FRAGMENT_SIZE;
     if (h.data.length !== expected) return false;
-    if (this.step >= 0 && frameStep(h.frameSeq) !== this.step) return true; // of the picture it had before
+    if (this.step >= 0 && frameStep(h.frameSeq) !== this.step) {
+      // Of the picture it had before, or of the next one, whose parameter sets are not here (poll)
+      if (!this.otherStepSinceMs || nowMs - this.otherStepLastMs >= this.otherStepMs) this.otherStepSinceMs = nowMs;
+      this.otherStepLastMs = nowMs;
+      return true;
+    }
+    this.otherStepSinceMs = 0;
     this.stats.fragments++;
 
     if (!this.waitingForKey && h.frameSeq < this.nextSeq) {
@@ -248,6 +263,10 @@ export class FrameAssembler {
     let needKeyframe = false;
     let seqs = this.sortedSeqs();
 
+    if (!this.waitingForKey && this.otherStepSinceMs && this.otherStepLastMs - this.otherStepSinceMs >= this.otherStepMs) {
+      this.startWaitingForKey();
+      seqs = this.sortedSeqs();
+    }
     if (!this.waitingForKey && seqs.length) {
       // The head frame blocks delivery. Is it still worth waiting for?
       const head = this.pending.get(this.nextSeq);
@@ -440,6 +459,30 @@ export function depthAverage(current, depth) {
   return current * 0.85 + depth * 0.15;
 }
 
+/** So many failures one after the other, and a decoder is given up: the browser's own choice, then its software one. */
+const DECODER_FAILURES = 3;
+/** Each try after the second one waits this long. */
+const DECODER_RETRY_MS = 500;
+/** So many pictures without a failure, and the ones before are forgotten. */
+const DECODER_GOOD_FRAMES = 300;
+/** Pictures go in and none comes out for this long: it has failed without a word. */
+const DECODER_SILENT_MS = 2000;
+const DECODER_SILENT_FRAMES = 8;
+/** Nothing went in for this long (the page slept, the picture stood still): that time counts anew. */
+const DECODER_PAUSE_MS = 500;
+/** More than this waits in the decoder: it is behind, and goes on with a key frame once no more than that waits. */
+const DECODER_BEHIND = 8;
+const DECODER_CAUGHT_UP = 2;
+/**
+ * Behind again within DECODER_BEHIND_AGAIN_MS: the next key frame is asked for this long after the one before,
+ * twice as long each time, up to the most. Each one is made for everybody on this picture.
+ */
+const DECODER_BEHIND_WAIT_MS = 500;
+const DECODER_BEHIND_WAIT_MOST_MS = 2000;
+const DECODER_BEHIND_AGAIN_MS = 15000;
+/** So many pictures are kept while the browser says whether it can play them (a few tens of ms). */
+const DECODER_HELD_FRAMES = DECODER_BEHIND;
+
 /**
  * Decodes the frames and draws them. A frame is shown at the screen's next
  * refresh after it was decoded; which one, when more than one is ready, is the
@@ -449,6 +492,8 @@ export class VideoPlayer {
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {{onNeedKeyframe: function(): void, onSize: function(number, number): void, onError: function(string): void, onShown: (function(): void)|undefined, shownScale: (function(number, number): number)|undefined}} handlers
+   *   onNeedKeyframe: the decoder can go on with a key frame only; said once, asked for until one is here (Session)
+   *   onError: this browser cannot play the picture (`unsupported`), or its decoder keeps failing
    *   onShown: a picture is on the screen (each one; the connecting screen waits for the first)
    *   shownScale: how many of the screen's pixels one pixel of a picture of that size covers, as
    *   it is shown now (for HQ + spatial)
@@ -471,6 +516,25 @@ export class VideoPlayer {
     this.codecName = '';
     this.configured = false;
     this.needKey = true;
+    /** Every start of a decoder, numbered: what an earlier one still waits for counts no more. */
+    this.starts = 0;
+    /** The pictures that came while the browser was asked about the parameter sets, from their key frame on; null: not asked. */
+    this.held = null;
+    this.keyMissed = false;
+    // The decoder's failures one after the other, and the pictures since the last one
+    this.failures = 0;
+    this.goodFrames = 0;
+    this.retryTimer = 0;
+    /** The browser's software decoder: its own choice cannot play this codec, or kept failing. */
+    this.software = false;
+    // Pictures that went in since the last one came out, since when, and when the last one was pushed
+    this.silentFrames = 0;
+    this.silentSinceMs = 0;
+    this.pushedMs = -Infinity;
+    // It fell behind: when the last key frame was asked for because of that, and how long the next one waits
+    this.behind = false;
+    this.behindAskedMs = -Infinity;
+    this.behindWaitMs = 0;
     this.pacer = new FramePacer();
     this.rafId = 0;
     this.timestamp = 0;
@@ -508,13 +572,34 @@ export class VideoPlayer {
   /** New parameter sets: the decoder starts over, with their codec (the host's smaller picture is H.264). */
   async setConfig(config) {
     this.config = config.slice();
+    const codec = codecOfConfig(this.config, this.streamCodec);
+    // Another codec has another decoder: the browser's own choice first
+    if (codec !== this.codec) this.software = false;
+    this.codec = codec;
+    this.failures = 0;
+    const ok = await this.startDecoder();
+    if (ok !== false) return !!ok;
+    this.handlers.onError(this.codec === CODEC_H264
+      ? `This browser cannot play the host's picture (H.264, ${this.unsupported}).`
+      : `This browser cannot play the host's picture: it is H.265 (${this.unsupported}). Chrome, Edge and Safari can on most computers; otherwise the host can switch the app to H.264 under Settings → Video.`);
+    return false;
+  }
+
+  /**
+   * A new decoder for the parameter sets we have.
+   * @returns {Promise<boolean|null>} false: this browser cannot play them; null: another start came in between
+   */
+  async startDecoder() {
+    clearTimeout(this.retryTimer);
+    const start = ++this.starts;
     this.configured = false;
     this.needKey = true;
-    this.codec = codecOfConfig(this.config, this.streamCodec);
+    this.behind = false;
+    this.held = [];
+    this.keyMissed = false;
     const names = codecStrings(this.codec, this.config);
-    const tried = [];
     for (const name of names) {
-      for (const hardwareAcceleration of ['no-preference', 'prefer-software']) {
+      for (const hardwareAcceleration of this.software ? ['prefer-software'] : ['no-preference', 'prefer-software']) {
         const settings = { codec: name, optimizeForLatency: true, hardwareAcceleration };
         let ok = false;
         try {
@@ -522,31 +607,69 @@ export class VideoPlayer {
         } catch (e) {
           ok = false;
         }
-        tried.push(name);
+        if (start !== this.starts) return null;
         if (!ok) continue;
         this.closeDecoder();
-        this.decoder = new VideoDecoder({
+        const decoder = new VideoDecoder({
           output: (frame) => this.onFrame(frame),
-          error: (e) => this.onDecoderError(e),
+          error: (e) => {
+            if (decoder === this.decoder) this.onDecoderError(e);
+          },
         });
+        this.decoder = decoder;
         this.decoder.configure(settings);
         this.codecName = name;
         this.configured = true;
         this.unsupported = '';
+        this.software = hardwareAcceleration === 'prefer-software';
+        this.silentFrames = 0;
+        const held = this.held;
+        this.held = null;
+        for (const frame of held) this.push(frame);
+        // Its key frame came and could not be kept: another one
+        if (this.needKey && this.keyMissed) this.handlers.onNeedKeyframe();
         return true;
       }
     }
+    this.held = null;
     this.unsupported = names.length ? names[0] : 'unknown';
-    this.handlers.onError(this.codec === CODEC_H264
-      ? `This browser cannot play the host's picture (H.264, ${this.unsupported}).`
-      : `This browser cannot play the host's picture: it is H.265 (${this.unsupported}). Chrome, Edge and Safari can on most computers; otherwise the host can switch the app to H.264 under Settings → Video.`);
     return false;
   }
 
   /** @param {{key: boolean, data: Uint8Array, captureMs: number}} frame one whole frame as the console sent it */
   push(frame) {
+    if (this.held) {
+      if (frame.key) this.held = [frame];
+      else if (this.held.length >= DECODER_HELD_FRAMES) {
+        this.held = [];
+        this.keyMissed = true;
+      } else if (this.held.length) this.held.push(frame);
+      return;
+    }
     if (!this.configured || !this.decoder || this.decoder.state !== 'configured') return;
-    if (this.needKey && !frame.key) return;
+    const now = performance.now();
+    if (this.silent(now)) {
+      this.onDecoderError(new Error('pictures go in and none comes out'));
+      return;
+    }
+    // The decoder falls behind (a slow machine, a tab in the background): skip to the next key frame
+    if (this.decoder.decodeQueueSize > DECODER_BEHIND) {
+      if (!this.behind) this.stats.skipped++;
+      this.behind = true;
+      this.needKey = true;
+      return;
+    }
+    if (this.needKey && !frame.key) {
+      // Not before it has caught up: a key frame would only wait with the others
+      if (this.behind && this.decoder.decodeQueueSize <= DECODER_CAUGHT_UP && now - this.behindAskedMs >= this.behindWaitMs) {
+        this.behind = false;
+        this.behindWaitMs = now - this.behindAskedMs < DECODER_BEHIND_AGAIN_MS
+          ? Math.min(this.behindWaitMs * 2, DECODER_BEHIND_WAIT_MOST_MS) : DECODER_BEHIND_WAIT_MS;
+        this.behindAskedMs = now;
+        this.handlers.onNeedKeyframe();
+      }
+      return;
+    }
     let data = frame.data;
     if (frame.key) {
       // The parameter sets in front, so that the decoder can start right here
@@ -554,18 +677,13 @@ export class VideoPlayer {
       data.set(this.config);
       data.set(frame.data, this.config.length);
       this.needKey = false;
-    }
-    // The decoder falls behind (a slow machine, a tab in the background): skip to the next key frame
-    if (this.decoder.decodeQueueSize > 8) {
-      this.needKey = true;
-      this.stats.skipped++;
-      this.handlers.onNeedKeyframe();
-      return;
+      this.behind = false;
     }
     this.timestamp += 1;
-    this.decodeStart.set(this.timestamp * 1000, performance.now());
+    this.decodeStart.set(this.timestamp * 1000, now);
     // Pictures the decoder never gave back (a reset) are forgotten
     if (this.decodeStart.size > 32) this.decodeStart.delete(this.decodeStart.keys().next().value);
+    if (!this.silentFrames++) this.silentSinceMs = now;
     try {
       this.decoder.decode(new EncodedVideoChunk({
         type: frame.key ? 'key' : 'delta',
@@ -578,8 +696,20 @@ export class VideoPlayer {
     this.stats.queue = this.decoder ? this.decoder.decodeQueueSize : 0;
   }
 
+  /** Whether pictures go in and none comes out. */
+  silent(now) {
+    if (now - this.pushedMs >= DECODER_PAUSE_MS) {
+      this.silentFrames = 0;
+      this.silentSinceMs = now;
+    }
+    this.pushedMs = now;
+    return this.silentFrames >= DECODER_SILENT_FRAMES && now - this.silentSinceMs >= DECODER_SILENT_MS;
+  }
+
   onFrame(frame) {
     this.stats.decoded++;
+    this.goodFrames++;
+    this.silentFrames = 0;
     const started = this.decodeStart.get(frame.timestamp);
     if (started !== undefined) {
       this.decodeStart.delete(frame.timestamp);
@@ -667,17 +797,39 @@ export class VideoPlayer {
     if (!this.upscaleOn && this.sharpCanvas) this.sharpCanvas.hidden = true;
   }
 
+  /** The decoder failed: again with the same one, then with the software one, then no more (setConfig() begins anew). */
   onDecoderError(e) {
+    if (this.held) return; // the one before; another is on its way
     this.stats.errors++;
     console.warn('video decoder:', e);
-    // Start over with the same parameter sets and a fresh key frame
     this.configured = false;
     this.needKey = true;
-    if (this.config && this.stats.errors < 50) {
-      this.setConfig(this.config).then((ok) => {
-        if (ok) this.handlers.onNeedKeyframe();
-      });
+    this.closeDecoder();
+    if (this.goodFrames >= DECODER_GOOD_FRAMES) this.failures = 0;
+    this.goodFrames = 0;
+    this.failures++;
+    if (this.failures >= DECODER_FAILURES) {
+      if (this.software) {
+        this.giveUp();
+        return;
+      }
+      this.software = true;
+      this.failures = 0;
     }
+    // Start over with the same parameter sets and a fresh key frame
+    const again = async () => {
+      const ok = await this.startDecoder();
+      if (ok === false) this.giveUp();
+      else if (ok && this.needKey && !this.keyMissed) this.handlers.onNeedKeyframe();
+    };
+    clearTimeout(this.retryTimer);
+    if (this.failures > 1) this.retryTimer = setTimeout(again, DECODER_RETRY_MS);
+    else again();
+  }
+
+  giveUp() {
+    this.unsupported = '';
+    this.handlers.onError('This browser\'s video decoder keeps failing at the host\'s picture.');
   }
 
   closeDecoder() {
@@ -692,6 +844,9 @@ export class VideoPlayer {
   }
 
   close() {
+    this.starts++;
+    this.held = null;
+    clearTimeout(this.retryTimer);
     this.closeDecoder();
     if (this.sharpCanvas) this.sharpCanvas.hidden = true;
     if (this.rafId) cancelAnimationFrame(this.rafId);

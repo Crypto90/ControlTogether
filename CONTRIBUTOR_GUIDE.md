@@ -162,7 +162,7 @@ For most changes:
 1. inspect the relevant shared/runtime path first
 2. make the smallest change that fixes the specific failure mode
 3. rebuild in the Flatpak dev environment if you are touching GUI/media code
-4. run `ctest --test-dir build --output-on-failure`
+4. run `ctest --test-dir build --output-on-failure -LE hardware` (the co-play library's, the app's and the QML's tests; without `-LE hardware` also those that need a graphics card's fast encoder, a program that plays or a display with OpenGL)
 5. if the change affects streaming, renderer selection, audio devices, or session setup, do a live/manual test too
 
 ## Things That Commonly Need Extra Care

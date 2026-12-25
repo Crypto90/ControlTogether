@@ -147,9 +147,11 @@
     <file>index.html</file>
     <file>overlay.css</file>
     <file>overlay.js</file>
+    <file>feed.js</file>
     <file alias="js/emotes.js">../../../web/js/emotes.js</file>
     <file alias="js/presssounds.js">../../../web/js/presssounds.js</file>
     <file alias="js/entrances.js">../../../web/js/entrances.js</file>
+    <file alias="js/entrancedraw.js">../../../web/js/entrancedraw.js</file>
     <file alias="js/entrancemotion.js">../../../web/js/entrancemotion.js</file>
     <file alias="js/entrancefiles.js">../../../web/js/entrancefiles.js</file>
     <file alias="js/emotemotion.js">../../../web/js/emotemotion.js</file>

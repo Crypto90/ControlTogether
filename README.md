@@ -390,7 +390,7 @@ A session can be found by people you have never sent an invite to. Choose **Publ
 - **Live:** every 45 seconds the host's app sends a small picture of the game, so the list shows what is happening right now, with the game's cover in the corner. **Live picture in the list** on the Host page switches it off; in streamer mode it is always off.
 - **Live on Twitch:** with **Show my stream in the room list** (Settings → Twitch, off by default), a room shows **On Twitch** while you stream, host or guest, with a **Watch** button for each channel. **Only rooms streaming on Twitch** finds them. The list keeps only channel names; the links to twitch.tv are made by the app and the page.
 - **Who plays:** each player as a small circle, with the picture they chose in the app, or the first letter of their name. The list never gets the other players' names.
-- **Getting in** works like with an invite: straight to the host, nothing passes through the list. If the room asks to join, you wait at the door until the host lets you in.
+- **Getting in** works like with an invite: straight to the host, nothing passes through the list. If the room asks to join, you wait at the door until the host lets you in. Up to 32 players wait at once, four of them from the same internet connection; who comes then waits for a free place.
 - **As the host** you see who knocks, as a note on the game picture and in the stream menu, and press **Let in** or **No**. In the stream menu the room can be **Closed to newcomers** (it leaves the list; players who were in before can come back), and a click on a player removes them, with **Remove and block** for the rest of the session.
 - **What the list shows about you:** the room's title and language, the game and its live picture, your name in the app, the players' pictures or initials, and an invite: the room has a key of its own, new for every public session, and your private invites stay private. The invite names no address, but players connect to your computer directly, as with every invite, and so learn its internet address. In a public room that can be anybody who reads the list.
 
@@ -523,7 +523,7 @@ Add to the overlay address:
 
 | Addition | Shows |
 | --- | --- |
-| `?show=players` | names, pictures, microphone state |
+| `?show=players` | names, pictures, microphone state, and the entrance of who comes in |
 | `?show=pads` | each player's controller |
 | `?show=cams` | the webcams |
 | `?show=combined` | the combined controller the game gets |
@@ -621,7 +621,7 @@ Usually not: with most routers friends get in by themselves, through the meeting
 The IP addresses of the computers that ask it, like any web server. It cannot read the notes the apps leave there, never sees the session's key, and no picture, sound or controller data passes through it. The **Meeting point** switch under **Settings → Network & invites** turns it off; then the forwarded port is the only way in.
 
 **Is the invite safe to share?**
-It is the key to your session, so give it only to the people who should join. Everything between host and guests is encrypted with it, and **New invites…** under **Settings → Network & invites** makes old ones stop working.
+It is the key to your session, so give it only to the people who should join. Everything between host and guests is encrypted with it, and **New invites…** under **Settings → Network & invites** makes old ones stop working. On a computer your private invite stays the same from session to session, so that friends can keep it; after a session with the [viewer queue](docs/viewer-queue.md) or your [room link](docs/supporters.md#the-room-link) on, the app makes a new one by itself and says so. It also makes a new one when you open a settings file with another invite, if the queue or a room link was ever used with those settings.
 
 **Can strangers get into my session?**
 Only into a public room, or with an invite, a room code or a room link of yours that reached them, and only as you set it up: with **Ask to join** under **Who gets in** on the Host page, nobody sees or plays anything before you let them in. Choose that for a private session too when its link stands where everybody reads it. Your private invites never appear on the list; a public room has a key of its own, which is new for every public session. **Closed to newcomers** in the stream menu takes the room off the list.

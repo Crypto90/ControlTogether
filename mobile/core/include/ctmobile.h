@@ -176,7 +176,8 @@ typedef struct ct_callbacks
 	void (*haptics)(void *user, const int16_t *pcm, size_t frames, int rate);
 	/*
 	 * Sharing (ct_host_*): something in the room the app tells about or acts on, as JSON with "event":
-	 * "knock" ({"id","name","web"}: somebody waits to be let in, ct_host_admit), "wake" ({"slot","name"}:
+	 * "knock" ({"id","name","web","more"}: somebody waits to be let in, ct_host_admit, and so many more
+	 * came with them; every few seconds at most), "wake" ({"slot","name"}:
 	 * a friend asks to wake the sleeping console, ct_host_set_guests_may_wake), "sleep" ({"slot","name"}:
 	 * the last friend out put the console or game computer to rest, ct_host_set_guests_may_sleep; done
 	 * already: the console's session ends by itself).
@@ -502,6 +503,14 @@ int ct_room_code_open(const uint8_t alias[64], const char *sealed_base64url, cha
  */
 typedef struct ct_finder ct_finder;
 ct_finder *ct_finder_new(const char *address, void (*found)(void *user, const char *json), void *user);
+/*
+ * The same without asking the whole network at once, which iOS lets no app do without an entitlement of
+ * Apple's: `known` (addresses or names, comma-separated, may be empty) and whoever answered every second, the
+ * other addresses of the own network one after the other, every 20 seconds.
+ */
+ct_finder *ct_finder_new_each(const char *known, void (*found)(void *user, const char *json), void *user);
+/* 1 while the system lets nothing out to the local network (iOS: Local Network is off for the app). */
+int ct_finder_blocked(ct_finder *finder);
 void ct_finder_free(ct_finder *finder);
 
 /*
@@ -613,10 +622,15 @@ int ct_keypad_state(ct_keypad *keypad, uint64_t now_ms, ct_pad *pad);
  * "version","openApp"}]; how many. Blocking.
  */
 int ct_gc_find(const char *addresses, uint32_t timeout_ms, char *out, size_t out_size);
+/*
+ * The same without asking the whole network at once (ct_finder_new_each): only `addresses`, and with `around`
+ * the other addresses of the own network too, one after the other (about two seconds more).
+ */
+int ct_gc_find_each(const char *addresses, int around, uint32_t timeout_ms, char *out, size_t out_size);
 /* A new id for this app with game computers (32 hex digits): made once and kept. */
 void ct_gc_new_app_id(char *out, size_t out_size);
-/* Asks a game computer to show a PIN for pairing: 1 when it shows one. Blocking. */
-int ct_gc_ask_pin(const char *address, const char *app_id, const char *app_name);
+/* Asks a game computer to show a PIN for pairing: 1 when it shows one; 0 and why. Blocking. */
+int ct_gc_ask_pin(const char *address, const char *app_id, const char *app_name, char *error, size_t error_size);
 /* Pairs with the PIN it shows: 1 and {"key","hostId","name","kind"} (keep it); 0 and why. Blocking. */
 int ct_gc_pair(const char *address, const char *app_id, const char *app_name, const char *host_id, const char *pin,
 	char *out, size_t out_size, char *error, size_t error_size);

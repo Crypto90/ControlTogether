@@ -176,7 +176,7 @@ jobs:
         run: |
           sudo apt-get install -y meson ninja-build
           mobile/android/scripts/build-placebo.sh
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: '8.11.1'
       - name: Signing key
@@ -242,7 +242,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: The core and the project
         uses: ./.github/actions/ios-core
-      - name: App for devices (unsigned)
+      - name: App for devices (without a signing identity)
         working-directory: mobile/ios
         run: |
           v=$(sed -nE 's/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' ../../CMakeLists.txt | paste -sd. -)
@@ -254,6 +254,14 @@ jobs:
             > build/device.log 2>&1 || { grep -E "error:|warning: .*Swift" build/device.log | head -60; tail -30 build/device.log; exit 1; }
           rm -rf Payload && mkdir Payload
           cp -R build/Release-iphoneos/ControlTogether.app Payload/
+          # Signed ad hoc, nobody's signature, only to carry the entitlements: whoever signs the copy again (AltStore)
+          # reads there that the app and its broadcast extension share an app group. The extension first, it is inside
+          app=Payload/ControlTogether.app
+          appex=$app/PlugIns/ControlTogetherBroadcast.appex
+          codesign -f -s - --entitlements Entitlements/Broadcast.entitlements "$appex"
+          codesign -f -s - --entitlements Entitlements/ControlTogether.entitlements "$app"
+          codesign --verify --deep --strict "$app"
+          for signed in "$appex" "$app"; do codesign -d --entitlements - "$signed" 2>/dev/null | grep group.net.gamernova.controltogether > /dev/null; done
           mkdir -p ../../dist
           ipa="ControlTogether-$v-ios-unsigned.ipa"
           zip -qry "../../dist/$ipa" Payload
@@ -500,7 +508,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Join from the emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           # A current Android: its web view reads the page's JavaScript (Friends); older ones are told to update it
           api-level: 34
@@ -607,8 +615,10 @@ jobs:
             adb shell am force-stop net.gamernova.controltogether
             adb shell wm size reset
             adb shell wm density reset
-            # The session's voice chat asks for the microphone, and full screen explains itself once: not over the sessions below
+            # The session's voice chat asks for the microphone, Android for the notification while one plays, and full screen
+            # explains itself once: not over the sessions below
             adb shell pm grant net.gamernova.controltogether android.permission.RECORD_AUDIO
+            adb shell pm grant net.gamernova.controltogether android.permission.POST_NOTIFICATIONS
             adb shell settings put secure immersive_mode_confirmations confirmed
             cat dist/android-remote.txt dist/android-remote-keyboard.txt
             # Join… took the remote; the field waited and the keyboard stayed away until OK, then came
@@ -661,9 +671,31 @@ jobs:
             # crash on their drawings, while the iOS simulator draws them (ios-skins-2.png); a real
             # Android device's GPU is what to check them on
             adb logcat -d -b crash > dist/android-crash.txt || true
+            # An invite from outside the app (OutsideInvite.kt): whose it is, and nothing joined before the answer
+            adb logcat -c
+            adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
+            sleep 12
+            adb exec-out screencap -p > dist/android-invite-asked.png
+            adb logcat -d -s ControlTogether:* | grep -E "An invite from outside|decoder started" | tee dist/android-invite-asked.txt
+            grep -q "An invite from outside the app: asked first" dist/android-invite-asked.txt
+            ! grep -q "decoder started" dist/android-invite-asked.txt
+            adb shell am force-stop net.gamernova.controltogether
+            # The sessions below join without it
+            adb shell setprop debug.controltogether.join 1
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20
             adb exec-out screencap -p > dist/android-playing.png
+            # A friend's session behind another app: the service says that it plays sound and uses the microphone, and the
+            # session goes on (HostingService.play)
+            adb shell input keyevent KEYCODE_HOME
+            sleep 5
+            adb shell dumpsys activity services net.gamernova.controltogether > dist/android-behind.txt
+            adb logcat -d -s ControlTogether:* | grep -E "Playing:|The session ended" | tee -a dist/android-behind.txt
+            grep -q "HostingService" dist/android-behind.txt
+            grep -q "Playing: the microphone stays on" dist/android-behind.txt
+            ! grep -q "The session ended" dist/android-behind.txt
+            adb shell am start -n net.gamernova.controltogether/.MainActivity
+            sleep 3
             # Going live from the session to two places at once, the wide and the upright picture: FFmpeg on this
             # machine keeps both, and each is checked and decoded; with a browser source on both (live-check.sh and it)
             bash mobile/android/scripts/sources-check.sh
@@ -785,7 +817,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Pictures of every screen
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           # A current Android: its web view reads the page's JavaScript (Friends); older ones are told to update it
           api-level: 34

@@ -130,6 +130,8 @@ set(SOURCE_FILES
 	include/roommusicfiles.h
 	src/roommusicfiles.cpp
 	include/safeimage.h
+	include/camdecoder.h
+	src/camdecoder.cpp
 	include/devicecheck.h
 	src/devicecheck.cpp
 	include/gamecomputersetup.h
@@ -557,9 +559,9 @@ if(APPLE)
 endif()
 
 # Friends end to end: clients of the app against a friends server (test/friends-client.sh
-# starts one with php -S); not part of ctest, it needs PHP
+# starts one with php -S; ctest runs that and skips it without PHP). The password store is the test's own
 if(COPLAY_ENABLE_TESTS)
-	add_executable(friends-client-test "${CMAKE_SOURCE_DIR}/test/friends-client.cpp" include/friends.h src/friends.cpp include/padfield.h src/padfield.cpp include/friendgift.h src/friendgift.cpp include/keystore.h src/keystore.cpp
+	add_executable(friends-client-test "${CMAKE_SOURCE_DIR}/test/friends-client.cpp" include/friends.h src/friends.cpp include/padfield.h src/padfield.cpp include/friendgift.h src/friendgift.cpp
 		include/chattext.h src/chattext.cpp include/coplaylinkpreview.h src/coplaylinkpreview.cpp)
 	target_include_directories(friends-client-test PRIVATE include)
 	target_compile_definitions(friends-client-test PRIVATE GIFT_VECTORS="${CMAKE_SOURCE_DIR}/test/web/gift-vectors.json")
@@ -581,10 +583,17 @@ if(COPLAY_ENABLE_TESTS)
 	target_link_libraries(streampeople-test Qt::Core)
 	# The OBS overlay's server over real sockets, with stand-ins for the session and the rest (test/overlayserver.cpp)
 	add_executable(overlayserver-test "${CMAKE_SOURCE_DIR}/test/overlayserver.cpp" "${CMAKE_SOURCE_DIR}/test/overlay/streamsession.h"
-		include/overlayserver.h src/overlayserver.cpp include/skins.h src/skins.cpp res/overlay/overlay.qrc)
+		include/overlayserver.h src/overlayserver.cpp include/skins.h src/skins.cpp res/overlay/overlay.qrc
+		"${CMAKE_SOURCE_DIR}/test/overlaypages.qrc")
 	target_include_directories(overlayserver-test BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/test/overlay" include)
 	target_link_libraries(overlayserver-test coplay Qt::Core Qt::Gui Qt::Network Qt::Svg)
 	set_target_properties(overlayserver-test PROPERTIES AUTOMOC ON AUTORCC ON)
+	# The Twitch login and its events against a stand-in for Twitch in the same process (test/twitch.cpp)
+	add_executable(twitch-test "${CMAKE_SOURCE_DIR}/test/twitch.cpp" "${CMAKE_SOURCE_DIR}/test/twitch/settings.h"
+		include/twitch.h src/twitch.cpp include/websocketclient.h src/websocketclient.cpp)
+	target_include_directories(twitch-test BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/test/twitch" include)
+	target_link_libraries(twitch-test Qt::Core Qt::Gui Qt::Network)
+	set_target_properties(twitch-test PROPERTIES AUTOMOC ON)
 	# Keys from the system while another program is in front (test/globalhotkey.cpp)
 	add_executable(globalhotkey-test "${CMAKE_SOURCE_DIR}/test/globalhotkey.cpp" include/globalhotkey.h src/globalhotkey.cpp)
 	target_include_directories(globalhotkey-test PRIVATE include)
@@ -593,25 +602,24 @@ if(COPLAY_ENABLE_TESTS)
 		target_link_libraries(globalhotkey-test "-framework Carbon")
 	endif()
 	# What a game computer's service keeps: its PIN, its paired apps (test/hoststore.cpp)
-	# The PC source sends at most its frame rate, whatever the capture delivers (issue #4); not part of
-	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test
+	# The PC source sends at most its frame rate, whatever the capture delivers (issue #4)
 	add_executable(pcsource-rate-test "${CMAKE_SOURCE_DIR}/test/pcsource-rate.cpp" src/pcdevice.cpp)
 	target_link_libraries(pcsource-rate-test psrpt-pc)
 	# A game computer's encoder takes another bit rate while it runs, at up to 120 fps (test/pcsource-retarget.cpp);
-	# not part of ctest (it needs an H.264 encoder): run build/gui/pcsource-retarget-test
+	# it needs an encoder that makes that many: run build/gui/pcsource-retarget-test
 	add_executable(pcsource-retarget-test "${CMAKE_SOURCE_DIR}/test/pcsource-retarget.cpp" src/pcdevice.cpp)
 	target_link_libraries(pcsource-retarget-test psrpt-pc)
 	# A game computer's picture in H.264, HEVC and AV1, and in HDR10, decoded again (test/pcsource-codec.cpp);
-	# not part of ctest (it needs the graphics card's encoders): run build/gui/pcsource-codec-test
+	# those this computer has an encoder for
 	add_executable(pcsource-codec-test "${CMAKE_SOURCE_DIR}/test/pcsource-codec.cpp" src/pcdevice.cpp)
 	target_link_libraries(pcsource-codec-test psrpt-pc)
 	# The room's music: one program's sound alone, as the host shares it (test/program-sound.cpp);
-	# not part of ctest (it needs a program that plays): run build/gui/program-sound-test
+	# it needs a program that plays: run build/gui/program-sound-test
 	add_executable(program-sound-test "${CMAKE_SOURCE_DIR}/test/program-sound.cpp" src/pcdevice.cpp)
 	target_link_libraries(program-sound-test psrpt-pc)
 	# The voice chat's devices and the game sound open and close on a thread of their own, and the
-	# voice chat can go while they open (test/voicechat-devices.cpp); not part of ctest (it needs
-	# SDL's sound): run build/gui/voicechat-devices-test. -DPSRPT_TEST_ASAN=ON builds it with ASan.
+	# voice chat can go while they open (test/voicechat-devices.cpp), on SDL's dummy sound driver.
+	# -DPSRPT_TEST_ASAN=ON builds it with ASan.
 	add_executable(voicechat-devices-test "${CMAKE_SOURCE_DIR}/test/voicechat-devices.cpp"
 		include/audiodevices.h src/audiodevices.cpp include/voicechat.h src/voicechat.cpp include/clippieces.h src/clippieces.cpp)
 	target_include_directories(voicechat-devices-test PRIVATE include ${Opus_INCLUDE_DIRS})
@@ -624,6 +632,12 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(hoststore-test "${CMAKE_SOURCE_DIR}/test/hoststore.cpp" host/hoststore.h host/hoststore.cpp)
 	target_include_directories(hoststore-test PRIVATE host)
 	target_link_libraries(hoststore-test coplay Qt::Core)
+	# Show a PIN in Settings › Game computer, with controltogether-host itself (test/gamecomputersetup.cpp)
+	add_executable(gamecomputersetup-test "${CMAKE_SOURCE_DIR}/test/gamecomputersetup.cpp" include/gamecomputersetup.h src/gamecomputersetup.cpp
+		host/hoststore.h host/hoststore.cpp)
+	target_include_directories(gamecomputersetup-test PRIVATE include host)
+	target_link_libraries(gamecomputersetup-test coplay Qt::Core Qt::Gui)
+	add_dependencies(gamecomputersetup-test psrpt-host)
 	# What Windows and macOS say about waking a game computer from afar, read from their commands (test/hostwake.cpp)
 	add_executable(hostwake-test "${CMAKE_SOURCE_DIR}/test/hostwake.cpp" host/hostwake.h host/hostwake.cpp)
 	target_include_directories(hostwake-test PRIVATE host)
@@ -672,8 +686,7 @@ if(COPLAY_ENABLE_TESTS)
 	# coplay: supporter keys of the test's own, for the looks of a membership
 	target_link_libraries(scenepacks-test coplay Qt::Core Qt::Gui)
 	# Supporters' room links: the address the app writes, the names and spellings it takes (test/supporterlinks.cpp);
-	# chiaki-lib's headers only, which settings.h includes. Not part of ctest (enabled after this folder): run
-	# build/gui/supporterlinks-test
+	# chiaki-lib's headers only, which settings.h includes
 	add_executable(supporterlinks-test "${CMAKE_SOURCE_DIR}/test/supporterlinks.cpp" include/supporterlinks.h src/supporterlinks.cpp)
 	target_include_directories(supporterlinks-test PRIVATE include $<TARGET_PROPERTY:chiaki-lib,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_link_libraries(supporterlinks-test coplay Qt::Core Qt::Network)
@@ -681,6 +694,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(safeimage-test "${CMAKE_SOURCE_DIR}/test/safeimage.cpp" include/safeimage.h include/coplaylinkpreview.h src/coplaylinkpreview.cpp)
 	target_include_directories(safeimage-test PRIVATE include)
 	target_link_libraries(safeimage-test coplay Qt::Core Qt::Gui Qt::Network)
+	# The players' webcam pictures (test/camdecoder.cpp): decoded beside the interface's thread, the newest one wins
+	add_executable(camdecoder-test "${CMAKE_SOURCE_DIR}/test/camdecoder.cpp" include/camdecoder.h src/camdecoder.cpp include/safeimage.h)
+	target_include_directories(camdecoder-test PRIVATE include)
+	target_link_libraries(camdecoder-test coplay Qt::Core Qt::Gui)
 	# The room's music player (test/roommusicfiles.cpp): a folder, its tags and cover, playing, the next track, shuffle
 	add_executable(musicfiles-test "${CMAKE_SOURCE_DIR}/test/roommusicfiles.cpp" include/roommusicfiles.h src/roommusicfiles.cpp
 		include/sounddecoder.h src/sounddecoder.cpp)
@@ -761,6 +778,11 @@ if(COPLAY_ENABLE_TESTS)
 		include/supporterlinks.h src/supporterlinks.cpp)
 	target_include_directories(roomcode-test PRIVATE include $<TARGET_PROPERTY:chiaki-lib,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_link_libraries(roomcode-test coplay Qt::Core Qt::Network Qt::Concurrent)
+	# Requests to the meeting point end with the app, whoever waits for one (test/coplaymeet.cpp)
+	add_executable(coplaymeet-test "${CMAKE_SOURCE_DIR}/test/coplaymeet.cpp" include/coplaymeet.h src/coplaymeet.cpp
+		include/coplayaddress.h src/coplayaddress.cpp)
+	target_include_directories(coplaymeet-test PRIVATE include)
+	target_link_libraries(coplaymeet-test coplay Qt::Core Qt::Network Qt::Concurrent)
 	# Opening the ports on the router (test/coplayupnp.cpp); with test/upnp/fake_igd.py as the router
 	add_executable(coplayupnp-test "${CMAKE_SOURCE_DIR}/test/coplayupnp.cpp" include/coplayupnp.h src/coplayupnp.cpp)
 	target_include_directories(coplayupnp-test PRIVATE include)
@@ -769,6 +791,9 @@ if(COPLAY_ENABLE_TESTS)
 	if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
 		target_include_directories(coplayupnp-test PRIVATE "${MINIUPNPC_PREFIX_INCLUDE_DIR}")
 	endif()
+	# Which OpenSSL runs: the app's own and the one Qt's TLS opens are the same, a version 3 (test/tlslibrary.cpp)
+	add_executable(tlslibrary-test "${CMAKE_SOURCE_DIR}/test/tlslibrary.cpp")
+	target_link_libraries(tlslibrary-test coplay Qt::Core Qt::Network)
 	# Pictures of the friends panel with the app's QML, without the app (test/friends-shot.sh)
 	add_executable(friends-shot "${CMAKE_SOURCE_DIR}/test/friends-shot.cpp" include/friends.h src/friends.cpp include/padfield.h src/padfield.cpp include/friendgift.h src/friendgift.cpp include/keystore.h src/keystore.cpp
 		include/chattext.h src/chattext.cpp include/coplaylinkpreview.h src/coplaylinkpreview.cpp src/qml/qml.qrc res/resources.qrc)
@@ -780,6 +805,29 @@ if(COPLAY_ENABLE_TESTS)
 		target_link_libraries(friends-shot advapi32)
 	else()
 		target_link_libraries(friends-shot ${CMAKE_DL_LIBS})
+	endif()
+
+	# ctest: every *-test program above, also one that is added later. What a build machine has nothing for is
+	# labelled "hardware" (ctest -LE hardware leaves it out): pcsource-retarget needs an encoder that makes 120 pictures
+	# a second, program-sound a program that plays, webpages a display with OpenGL
+	get_property(PSRPT_GUI_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+	foreach(program IN LISTS PSRPT_GUI_TARGETS)
+		if(program MATCHES "^(.+)-test$" AND NOT program STREQUAL "friends-client-test")
+			set(name "${CMAKE_MATCH_1}")
+			add_test(NAME ${name} COMMAND ${program})
+			if(name MATCHES "^(pcsource-retarget|program-sound|webpages)$")
+				set_tests_properties(${name} PROPERTIES LABELS hardware)
+			else()
+				set_tests_properties(${name} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+			endif()
+		endif()
+	endforeach()
+	# These encode in real time: alone, also with ctest -j
+	set_tests_properties(cliprender clips livestream pcsource-rate PROPERTIES RUN_SERIAL ON)
+	set_tests_properties(uprightpicture PROPERTIES SKIP_REGULAR_EXPRESSION "skipped: no graphics card")
+	if(NOT WIN32)
+		add_test(NAME friends-client COMMAND "${CMAKE_SOURCE_DIR}/test/friends-client.sh" "${CMAKE_BINARY_DIR}")
+		set_tests_properties(friends-client PROPERTIES SKIP_RETURN_CODE 2)
 	endif()
 endif()
 

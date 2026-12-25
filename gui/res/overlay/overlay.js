@@ -1,5 +1,5 @@
-// Play Together stream overlay. Gets its data from the app over a
-// server-sent-events connection and draws one card per player.
+// Play Together stream overlay. Gets its data from the app over one
+// connection (feed.js) and draws one card per player.
 (function () {
   'use strict';
 
@@ -74,6 +74,7 @@
   combinedBox.className = 'group combined-group';
   root.append(playersBox, combinedBox);
   let state = { active: false, players: [] };
+  let feed = null;           // what comes from the app (feed.js); none with ?demo=1
   const cards = new Map();   // key -> { el, frame, ready, skin, pad }
 
   function effectiveConfig() {
@@ -237,7 +238,7 @@
   };
 
   function createCard(key) {
-    const card = { key: key, skin: null, ready: false, pad: null };
+    const card = { key: key, skin: null, ready: false, pad: null, camSlot: null };
     card.el = el('div', 'card');
     card.who = el('div', 'who');
     card.avatar = el('div', 'avatar');
@@ -370,12 +371,12 @@
         card.mic.className = 'mic' + (p.voice || p.muted ? (p.muted ? ' off' : ' on') : '');
         card.mic.title = p.muted ? 'Muted' : '';
 
-        // Webcam: one never-ending picture stream per player, opened when the camera goes on
+        // Webcam: its pictures come over the page's one connection while the camera is on
         card.camWrap.style.display = showCam ? '' : 'none';
-        const camSrc = showCam ? '/cam/' + p.slot + '.mjpg' : '';
-        if (card.camSrc !== camSrc) {
-          card.camSrc = camSrc;
-          if (camSrc) card.camImg.src = camSrc; else card.camImg.removeAttribute('src');
+        const camSlot = showCam ? p.slot : null;
+        if (feed && card.camSlot !== camSlot) {
+          card.camSlot = camSlot;
+          feed.cam(card.camImg, camSlot);
         }
         if (showCam) {
           // As wide as the controller below it, or a fixed size without one
@@ -476,11 +477,13 @@
     const now = {};
     state.players.forEach(function (p) { now[p.slot] = p.name || ('Player ' + (p.slot + 1)); });
     // Not for everybody who was already there when the page came in. Who comes in arrives in their
-    // entrance (index.html, docs/entrances.md), which says who it is; a note only without one
+    // entrance (index.html, docs/entrances.md), which says who it is; a note only without one. Of several
+    // sources of one stream only the one with the players has the entrance
+    const arrivals = c.entrances !== false && window.psrptEntrances && (c.players || !params.has('show'));
     if (known) {
       state.players.forEach(function (p) {
         if (p.slot in known) return;
-        if (c.entrances !== false && window.psrptEntrances) {
+        if (arrivals) {
           window.psrptEntrances.play({
             entrance: p.entrance || 'hello', name: now[p.slot], picture: p.avatar ? '/avatar/' + p.avatar : '',
             accent: ENTRANCE_ACCENTS[p.slot % ENTRANCE_ACCENTS.length], seed: p.slot * 7,
@@ -583,7 +586,6 @@
   // 16 bit). Played here, OBS picks it up from the browser source.
   const VOICE_RATE = 48000;
   let audio = null;
-  let voiceRunning = false;
   let playAt = 0;
 
   function voiceWanted() {
@@ -603,45 +605,20 @@
     playAt += samples.length / VOICE_RATE;
   }
 
-  async function runVoice() {
-    if (voiceRunning) return;
-    voiceRunning = true;
-    try {
-      const response = await fetch('/voice', { cache: 'no-store' });
-      const reader = response.body.getReader();
-      let odd = null;   // a sample cut in half by the chunk boundary
-      while (voiceWanted()) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        let bytes = chunk.value;
-        if (odd) {
-          const joined = new Uint8Array(bytes.length + 1);
-          joined[0] = odd[0];
-          joined.set(bytes, 1);
-          bytes = joined;
-          odd = null;
-        }
-        if (bytes.length % 2) {
-          odd = bytes.slice(bytes.length - 1);
-          bytes = bytes.subarray(0, bytes.length - 1);
-        }
-        if (!bytes.length || audio.state !== 'running') continue;
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const samples = new Float32Array(bytes.length / 2);
-        for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
-        scheduleSamples(samples);
-      }
-      reader.cancel().catch(function () {});
-    } catch (e) {
-      // The app went away; try again below
-    }
-    voiceRunning = false;
-    if (voiceWanted()) setTimeout(runVoice, 2000);
+  /** A piece of the conversation, as it comes over the page's connection. */
+  function hear(bytes) {
+    if (audio.state !== 'running') return;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const samples = new Float32Array(Math.floor(bytes.length / 2));
+    if (!samples.length) return;
+    for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+    scheduleSamples(samples);
   }
 
   function updateVoice() {
     const hint = document.getElementById('sound-hint');
     if (!voiceWanted()) {
+      if (feed) feed.voice(null);
       if (hint) hint.remove();
       return;
     }
@@ -660,7 +637,7 @@
         document.body.append(h);
       }
     } else if (hint) hint.remove();
-    runVoice();
+    if (feed) feed.voice(hear);
   }
 
   // ------------------------------------------------------------------ presses
@@ -740,7 +717,7 @@
   // ------------------------------------------------------------------ data
 
   function connect() {
-    const source = new EventSource('/events');
+    const source = feed = window.psrptFeed('');
     source.addEventListener('config', function (event) {
       config = Object.assign(config, JSON.parse(event.data));
       render();
@@ -779,7 +756,7 @@
       pressLook();
     });
     source.onerror = function () {
-      // The app was closed. The browser reconnects by itself; show nothing meanwhile.
+      // The app was closed. The page looks for it again by itself; show nothing meanwhile.
       state = { active: false, players: [] };
       render();
     };

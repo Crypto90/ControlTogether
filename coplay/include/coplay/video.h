@@ -8,6 +8,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "protocol.h"
@@ -56,6 +57,85 @@ class FrameCache
 		size_t max_bytes;
 		size_t bytes = 0;
 		std::deque<Entry> entries;
+};
+
+/** The most fragments sent again for one Nack. */
+constexpr size_t kMaxRetransmitFragmentsPerNack = 256;
+
+/**
+ * What one guest may be sent again of its picture (Nack), on the host and on the relay: half of what
+ * it was sent the first time, and on top of that a whole key frame and one full Nack at once, each
+ * twice. A line that loses a fifth of everything gets all of it back within that, also from far away,
+ * where much is asked for in bursts; one that loses more than can be made good this way gets a new key
+ * frame instead. Never more than three times what it was sent at all, though: a guest that has just come
+ * has what its first key frame needs. Each fragment goes out for three requests at most: a guest gives
+ * up on a frame after about as many rounds.
+ */
+class ResendBudget
+{
+	public:
+		/** The guest is sent `bytes` of a frame of `frame_bytes` for the first time. */
+		void OnSent(size_t bytes, bool key, size_t frame_bytes);
+		/**
+		 * The guest asks for a fragment. @return how many copies of it (`bytes` each) go out now, counted
+		 * as sent: 0, 1 or 2. Two for a second request (the first copy got lost too), or at once to a
+		 * guest that loses a lot, but only while a quarter of the budget is left.
+		 */
+		uint32_t Answer(uint32_t frame_seq, uint16_t fragment, size_t bytes, bool lossy, uint64_t now_ms);
+		/** Something was sent again that Answer() did not count: what a relay passes on from the host. */
+		void Charge(size_t bytes) { used += bytes; }
+		/** Nothing more goes out again until more of the picture has been sent. */
+		bool Empty() const { return used >= Limit(); }
+		/** Whether the last request got less than it asked for because the budget is used up; asking resets it. */
+		bool TakeRefused();
+		/** True once: when the guest has kept asking for more than its budget for several seconds. */
+		bool KeepsAsking(uint64_t now_ms);
+		/**
+		 * The guest asks for a piece of a player's picture or look (BlobRequest): false once it had as many
+		 * this second as it gets.
+		 */
+		bool TakeBlobChunk(uint64_t now_ms);
+
+	private:
+		friend class ResendBudgets;
+		size_t Limit() const;
+
+		size_t used = 0;
+		size_t key_bytes = 0;
+		/** What it was sent the first time, as far as Limit() goes by it. */
+		size_t sent = 0;
+		bool refused = false;
+		uint64_t over_since_ms = 0;
+		uint64_t over_last_ms = 0;
+		bool told = false;
+		/** Requests answered for a fragment lately, and when last (key: frame_seq << 16 | fragment); kMaxAnswered at most. */
+		std::map<uint64_t, std::pair<uint8_t, uint64_t>> answered;
+		uint64_t forgotten_ms = 0;
+		/** Pieces of pictures and looks it asked for in the current second. */
+		uint32_t blob_chunks = 0;
+		uint64_t blob_chunks_second = 0;
+};
+
+/**
+ * The budgets of guests that left lately, by the network they came from (Address::Network()): who comes
+ * from there next goes on with one of them. So joining again, under whatever name, is no new budget;
+ * several who are in at once from one network have one each.
+ */
+class ResendBudgets
+{
+	public:
+		void Keep(const std::string &network, ResendBudget budget, uint64_t now_ms);
+		/** For a guest that comes from this network: of those kept the one with the most used, else a new one. */
+		ResendBudget Take(const std::string &network, uint64_t now_ms);
+
+	private:
+		struct Left
+		{
+			std::string network;
+			ResendBudget budget;
+			uint64_t at_ms = 0;
+		};
+		std::deque<Left> left; // the latest last
 };
 
 /**
@@ -138,6 +218,8 @@ class FrameAssembler
 			uint32_t max_wait_ms = 150;
 			/** While waiting for a key frame, ask for one at most this often. */
 			uint32_t keyframe_interval_ms = 500;
+			/** With SetStep: only the other step has come for this long, one after the other, so its parameter sets got lost. */
+			uint32_t other_step_ms = 300;
 			/**
 			 * A safety bound only: giving up on a frame is max_wait_ms's job (it follows the round
 			 * trip). 64 was about a second at 60 frames a second, as long as the wait for a repair
@@ -202,6 +284,8 @@ class FrameAssembler
 		/**
 		 * Takes only frames of this step (PictureStep, by their frame_seq); -1: all. What still comes
 		 * of a step that was left (late, or sent again) would otherwise look like frames far ahead.
+		 * Where nothing but the other step comes (Config::other_step_ms), the host has switched and the
+		 * parameter sets that say so got lost: a key frame is asked for, they come with it.
 		 */
 		void SetStep(int step) { only_step = step; }
 
@@ -251,6 +335,9 @@ class FrameAssembler
 		bool keyframe_request_due = true;
 		uint32_t rtt_ms = 0;
 		int only_step = -1;
+		/** The other step's fragments since the last one of ours: when the first and the last came (0: none). */
+		uint64_t other_step_since_ms = 0;
+		uint64_t other_step_last_ms = 0;
 		/** When a whole-frame Nack was last sent for a frame of which nothing has arrived. */
 		std::map<uint32_t, uint64_t> missing_nack_ms;
 		// LossPermille(): fragments the host sent the first time, and those that arrived, in a window

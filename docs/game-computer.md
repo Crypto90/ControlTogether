@@ -189,11 +189,25 @@ its kind and **Not paired yet**. Choose **Pair**:
   notifications, the PIN appears in a card over the game instead, drawn by gamescope above
   everything the way MangoHud's overlay is. It goes away once the PIN is used or after
   5 minutes, and it takes no buttons from the game.
-- No screen to look at (a computer without a desktop, over SSH)? Run `controltogether-host pair` on
-  it: it shows the same PIN and waits until it is used.
+- No screen to look at (a computer without a desktop, over SSH), or the notification is closed
+  already? Run `controltogether-host pair` on it: it shows the PIN and waits until it is used.
+  Where the app is, **Show a PIN** under its Settings › Game computer does the same (from 1.4.7).
 
 Type the PIN in the app. That is all, once per app. The PIN works for 5 minutes and for 5
 tries; a new one: **Show a new PIN**, or `controltogether-host pair` again.
+
+After 5 wrong tries the next PIN waits: 1 minute the first time, then 5, 30 and 60
+minutes, and there are at most 30 tries in 24 hours. An app that only asks, and never types a PIN,
+gets 4 of them, then one an hour. The app says how long it has to wait. A pairing that works starts
+all this anew, and so does whoever sits at the game computer: `controltogether-host pair`, or **Show a
+PIN** in its app, shows one at once, however many tries went wrong. That one has 5 tries for each
+device that asks (25 in all), so one that guesses does not use up yours.
+
+When wrong PINs were typed lately, the card with the next PIN says so, and so do its log and, while
+the next PIN waits, `controltogether-host status`. If that was not you, somebody in your network keeps guessing: they get
+nowhere at this rate, but look for the device (the log says when).
+
+Only apps in the game computer's own network can pair, see [On the network](#on-the-network).
 
 The PIN never travels over the network. Both sides prove that they know it with a password
 key exchange (CPace on X25519), and from it each keeps a key of its own for that app: whoever
@@ -563,10 +577,18 @@ only, it does not matter: every connected controller plays player 1 in most of t
 ## On the network
 
 - The game computer listens on **UDP 9413** (`controltogether-host set port PORT` for another). The
-  app finds it by asking the network's broadcast address, the way it finds a PS5.
+  app finds it by asking the network's broadcast address, the way it finds a PS5. On an iPhone or iPad it asks
+  the addresses around its own one by one, about 250 of them: in a larger network, add the game computer by its address.
 - On another network (a second router, a VPN, a friend's house): **Add console** on the
   start page, its address, and **A game computer**. It shows up as soon as it answers there.
-  Over the internet, forward UDP 9413 on its router to it, or better use a VPN between the two.
+  Over the internet, use a VPN between the two, or forward UDP 9413 on its router to it.
+- **Pair at home**: the game computer answers pairing only from its own network: from
+  private and link-local addresses (`192.168…`, `10…`, `172.16…` to `172.31…`, `169.254…`, `fd…`,
+  `fe80…`), from the IPv6 network it is in itself, and from Tailscale (`100.64…` to `100.127…`). An
+  app that is paired plays from anywhere. To pair from another network, or over a VPN with other
+  addresses (Hamachi's `25…`, Radmin VPN's `26…`): `controltogether-host set pairing anywhere`, then
+  `controltogether-host install`, which starts the service anew, and pair. Afterwards the same with
+  `controltogether-host set pairing local`.
 - Your friends never talk to the game computer: they talk to your app, as with a console.
   Your upload carries the game to them, the game computer's upload only to you.
 
@@ -607,12 +629,13 @@ From 1.0.0 the link between your app and the game computer looks after itself (b
 | `controltogether-host install` | starts it with your login from now on, and now (`--print`: only show what it would write) |
 | `controltogether-host uninstall` | stops it and takes it out again; the paired apps stay for next time |
 | `controltogether-host stop` | stops the running one; it starts again with the next login |
-| `controltogether-host pair` | shows the PIN for pairing (opening one if none is up) and waits until it is used |
+| `controltogether-host pair` | shows the PIN for pairing (opening one if none is up, at once also after too many tries that went wrong) and waits until it is used |
 | `controltogether-host apps` / `apps remove WHICH` | lists the paired apps / removes one |
 | `controltogether-host status` | whether it runs, how it is set, whether picture and controllers are possible |
 | `controltogether-host set name NAME` | the name the apps show (nothing: the computer's own) |
 | `controltogether-host set kind KIND` | its drawing: `steamdeck`, `steammachine`, `tower`, `minipc`, `laptop`, `macmini`, `macbook` (nothing: found by itself) |
 | `controltogether-host set port PORT` | the UDP port |
+| `controltogether-host set pairing local` / `anywhere` | from where apps may pair: its own network only (unless set otherwise), or any ([On the network](#on-the-network)) |
 | `controltogether-host set updates on` / `off` | whether its own AppImage updates itself (on unless switched off; [Updates](#updates)) |
 | `controltogether-host update` | looks for a newer version now and puts it in place (its own AppImage only); the service starts anew as it once nobody plays |
 | `controltogether-host targets` | the windows and screens it can share |
@@ -776,6 +799,14 @@ never run on GNOME), and the system's screen sharing naming the app ControlToget
   (discovery text on UDP like a PS5's, CPace pairing, a Hello sealed with a key from the pair
   key, then co-play's video fragments with Nack and key frame requests, Opus sound, up to four
   controllers, the motors and the game in a status every second). Tests: `coplay-tests gc_`.
+- Pairing's limits: `HostStore` (`gui/host/hoststore.cpp`, `hoststore-test`) keeps the last
+  day's PINs and tries in `pin.json` (when each was) and opens no PIN while one has to wait.
+  `PairWait` then says 0 seconds left, `PairRefuse` "no tries left", each with one more `u32` at its
+  end, the seconds until the next PIN; older apps read up to it. `GcMayPairFrom()` says which
+  addresses are answered, and `GcPairGate` how often: from one address 5 `PairAsk` at once and then
+  one a second, 5 `PairStart` and one every 2 seconds; from all together 20 and 5 a second, 10 and 2
+  a second. What is over that gets no answer, before any file or key exchange; the apps send it
+  again by themselves. A PIN's card shows once, however often apps ask.
 - Updates (0.8.1): a game computer that updates itself says `host-update:1` in its discovery
   text; a paired app asks it with `UpdateAsk` (0x96, sealed with the hello key like a
   `TargetsAsk`), answered by `UpdateReply` (0x97, sealed with the welcome key). The protocol's

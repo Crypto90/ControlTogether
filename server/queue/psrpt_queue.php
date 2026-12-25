@@ -22,6 +22,8 @@
 //        a viewer gets in line (again: the same place); answer {"ok":true,"code":"K7P2","poll":<ms>}
 //   POST v=1&action=poll&queue=&entry=&token=&ready=0|1                     a viewer asks for its place;
 //        answer {"ok":true,"you":{...},"line":{...},"queue":{...},"poll":<ms>}
+//   POST v=1&action=code&queue=&entry=&token=                               the name on its place is not the
+//        viewer's: a new code, without that name; answer {"ok":true,"code":"M4XT","poll":<ms>}
 //   POST v=1&action=leave&queue=&entry=&token=                              a viewer leaves the line
 //
 // Answers are JSON {"v":1,"ok":...}. What an honest app can cause is answered with 200 and
@@ -400,7 +402,7 @@ $queue_id = $_POST['queue'] ?? '';
 $token = $_POST['token'] ?? '';
 if (!is_string($version) || !is_string($action) || !is_string($queue_id) || !is_string($token)
     || !preg_match('/^[0-9a-f]{16}$/', $queue_id) || !preg_match('/^[0-9a-f]{32}$/', $token)
-    || !in_array($action, ['open', 'sync', 'close', 'join', 'poll', 'leave'], true)) {
+    || !in_array($action, ['open', 'sync', 'close', 'join', 'poll', 'code', 'leave'], true)) {
     psrpt_queue_answer(400, ['ok' => false, 'error' => 'malformed request']);
 }
 if ($version !== '1') {
@@ -555,23 +557,41 @@ if ($action === 'join') {
     psrpt_queue_answer(200, ['ok' => true, 'code' => $entry['code'], 'poll' => $poll_ms]);
 }
 
-// poll: the viewer is still there; what the streamer says about it and the line
 if ($entry === null) {
     psrpt_queue_answer(200, ['ok' => false, 'error' => 'you are not in this line (any more)', 'code' => 'out']);
 }
+// What the streamer says about it. A name from the chat goes with the code it was typed with: the streamer's app
+// says which one it knows (from 1.4.7), and what it says of the code before a new one does not count
+$word = is_array($state['entries'][$entry_id] ?? null) ? $state['entries'][$entry_id] : [];
+$knows = is_string($word['c'] ?? null);
+$current = !$knows || $word['c'] === (string) $entry['code'];
+$proven = !empty($word['tw']) && $current;
+
+if ($action === 'code') {
+    // Only instead of one that is used, and only where the streamer's app learns the new one: else it stays
+    if ($proven && $knows) {
+        $entry['code'] = psrpt_queue_new_code(psrpt_queue_entries($folder, $entry_ttl));
+        if (!psrpt_queue_put($path, (string) json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))) {
+            psrpt_queue_answer(503, ['ok' => false, 'error' => 'the place cannot be kept']);
+        }
+    }
+    psrpt_queue_answer(200, ['ok' => true, 'code' => $entry['code'], 'poll' => $poll_ms]);
+}
+
+// poll: the viewer is still there
 if (!empty($entry['ready']) !== $ready) {
     $entry['ready'] = $ready;
     psrpt_queue_put($path, (string) json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 } else {
     @touch($path); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - a hash (psrpt_queue_entry_path())
 }
-$word = is_array($state['entries'][$entry_id] ?? null) ? $state['entries'][$entry_id] : [];
 $you = [
     'code' => (string) $entry['code'],
     'state' => is_string($word['s'] ?? null) ? $word['s'] : 'wait',
     'place' => is_int($word['p'] ?? null) ? $word['p'] : 0,
-    'name' => psrpt_queue_plain(is_string($word['n'] ?? null) ? $word['n'] : (string) ($entry['name'] ?? '')),
-    'twitch' => !empty($word['tw']),
+    'name' => psrpt_queue_plain($current && is_string($word['n'] ?? null) ? $word['n'] : (string) ($entry['name'] ?? '')),
+    'twitch' => $proven,
+    'new_code' => $proven && $knows,
     'rights' => is_string($word['r'] ?? null) ? $word['r'] : '',
 ];
 if ($you['state'] === 'called' && is_string($word['t'] ?? null) && is_string($word['i'] ?? null)) {

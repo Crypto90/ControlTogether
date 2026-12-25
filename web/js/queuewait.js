@@ -3,8 +3,9 @@
 // A viewer's place in a streamer's viewer queue (docs/viewer-queue.md), on the page: gets in line on the
 // queue server (server/queue/psrpt_queue.php), asks for its place every few seconds, says when to play a
 // sound (next, and our turn), and hands over the invite and the one-time ticket when it is our turn. The
-// place is kept for the tab (sessionStorage), so that reloading the page keeps it. No DOM here: app.js
-// draws the card, test/web/queue.test.mjs checks it with a stand-in server.
+// place is kept for the tab (sessionStorage), so that reloading the page keeps it, and so is the way in
+// while our turn lasts. No DOM here: app.js draws the card, test/web/queue.test.mjs checks it with a
+// stand-in server.
 
 import { DEFAULT_QUEUE_URL } from './servers.js';
 
@@ -40,6 +41,7 @@ export class QueueWait {
    * @param {{queue: string, name: string, kind?: string, url?: string, fetcher?: Function, storage?: Storage,
    *   random?: (n: number) => Uint8Array, setTimer?: Function, clearTimer?: Function}} o
    * @param {{onChange?: Function, onCalled?: Function, onSound?: Function}} on
+   *   onCalled(invite, ticket) returns false where our turn cannot be taken yet
    */
   constructor(o, on = {}) {
     this.queue = o.queue;
@@ -56,28 +58,38 @@ export class QueueWait {
     this.state = { state: 'joining' };
     this.timer = null;
     this.stopped = false;
+    /** The queue has taken our join: before that there is no place to ask for. */
+    this.inLine = false;
     this.called = '';
+    /** What the queue called us with, {invite, ticket}, or null: leads back in until the turn is over, also after a reload. */
+    this.turn = null;
+    /** New codes asked for: an answer to what was asked before one says nothing any more. */
+    this.codes = 0;
     // Our place, kept for the tab: a reload keeps it
-    const key = `psrpt.queue.${this.queue}`;
+    this.storageKey = `psrpt.queue.${this.queue}`;
     let kept = null;
     try {
-      kept = JSON.parse(this.storage ? this.storage.getItem(key) || 'null' : 'null');
+      kept = JSON.parse(this.storage ? this.storage.getItem(this.storageKey) || 'null' : 'null');
     } catch (e) {
       kept = null;
     }
     if (kept && /^[0-9a-f]{16}$/.test(kept.entry || '') && /^[0-9a-f]{32}$/.test(kept.token || '')) {
       this.entry = kept.entry;
       this.token = kept.token;
+      if (typeof kept.invite === 'string' && typeof kept.ticket === 'string') this.turn = { invite: kept.invite, ticket: kept.ticket };
     } else {
       this.entry = hex(this.random(8));
       this.token = hex(this.random(16));
-      try {
-        if (this.storage) this.storage.setItem(key, JSON.stringify({ entry: this.entry, token: this.token }));
-      } catch (e) {
-        // A private window without storage: the place lasts as long as the page
-      }
+      this.keep();
     }
-    this.storageKey = key;
+  }
+
+  keep() {
+    try {
+      if (this.storage) this.storage.setItem(this.storageKey, JSON.stringify({ entry: this.entry, token: this.token, ...this.turn }));
+    } catch (e) {
+      // A private window without storage: the place lasts as long as the page
+    }
   }
 
   async post(action, extra = {}) {
@@ -111,6 +123,7 @@ export class QueueWait {
       this.over(a);
       return;
     }
+    this.inLine = true;
     this.change({ ...this.state, state: 'wait', code: a.code, error: '' });
     await this.poll();
   }
@@ -119,12 +132,13 @@ export class QueueWait {
     this.ready = !!ready;
   }
 
+  /** Asks again in `ms`: for our place, or for one while the queue has not taken our join (not reached, or too many tries). */
   schedule(ms) {
     if (this.stopped) return;
     if (this.timer !== null) this.clearTimer(this.timer);
     this.timer = this.setTimer(() => {
       this.timer = null;
-      return this.poll();
+      return this.inLine ? this.poll() : this.start(this.ready);
     }, ms);
   }
 
@@ -140,17 +154,40 @@ export class QueueWait {
     this.change({ ...this.state, state: code === 'out' ? 'removed' : code, error: a && typeof a.error === 'string' ? a.error : '' });
   }
 
+  /**
+   * The name from the chat on our place is not ours: a new code to type, and the place stays (state.newCode says
+   * whether the queue server and the streamer's app can).
+   */
+  async askNewCode() {
+    if (this.stopped || !this.state.newCode) return;
+    this.codes++;
+    this.change({ ...this.state, newCode: false });
+    let a;
+    try {
+      a = await this.post('code');
+    } catch (e) {
+      a = null;
+    }
+    if (this.stopped) return;
+    if (a && a.ok === true && typeof a.code === 'string') {
+      this.change({ ...this.state, code: a.code, twitch: false, name: this.name, error: '' });
+    }
+    this.schedule(3000);
+  }
+
   async poll() {
     if (this.stopped) return;
+    const codes = this.codes;
     let a;
     try {
       a = await this.post('poll', { ready: this.ready ? '1' : '0' });
     } catch (e) {
+      if (codes !== this.codes) return;
       this.change({ ...this.state, error: 'The queue cannot be reached right now. Trying again…' });
       this.schedule(5000);
       return;
     }
-    if (this.stopped) return;
+    if (this.stopped || codes !== this.codes) return; // askNewCode() asks again
     if (!a || a.ok !== true) {
       // Not in line any more while we have been called or played: the turn is over
       if (a && a.code === 'out' && (this.state.state === 'playing' || this.state.state === 'called')) {
@@ -170,6 +207,7 @@ export class QueueWait {
       place: Number.isInteger(you.place) ? you.place : 0,
       name: typeof you.name === 'string' ? you.name : this.name,
       twitch: !!you.twitch,
+      newCode: !!you.new_code,
       rights: readRights(you.rights),
       host: typeof about.host === 'string' ? about.host : '',
       title: typeof about.title === 'string' ? about.title : '',
@@ -192,8 +230,10 @@ export class QueueWait {
       return;
     }
     if (now === 'called' && typeof you.ticket === 'string' && typeof you.invite === 'string' && you.ticket !== this.called) {
-      this.called = you.ticket;
-      if (this.on.onCalled) this.on.onCalled(you.invite, you.ticket);
+      this.turn = { invite: you.invite, ticket: you.ticket };
+      this.keep();
+      // Not taken yet (another room is being joined): said again with the next answer
+      if (!this.on.onCalled || this.on.onCalled(you.invite, you.ticket) !== false) this.called = you.ticket;
     }
     const poll = Math.min(15000, Math.max(1000, Number(a.poll) || 3000));
     this.schedule(now === 'next' || now === 'called' ? Math.min(poll, 2000) : poll);

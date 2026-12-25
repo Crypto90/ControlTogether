@@ -4,7 +4,7 @@
 // own against a real friends server (server/friends/psrpt_friends.php). test/friends-client.sh
 // starts the server with php -S and runs this with its address. Nothing here touches the
 // player's settings or password store: the clients get no store name, their keys stay in the
-// temporary folders.
+// temporary folders, and the one part about the store has a stand-in.
 //
 // A request and a yes, statuses, chats both ways, link previews, a second device of the same
 // identity from a backup, friend codes, a new friend link, unfriending and blocking, and the
@@ -22,9 +22,16 @@
 // its status, and ends after the given seconds or when "quit" comes on its input.
 //
 //   friends-client-test <server> --peer <folder> <name> <seconds>
+//
+// It also links devices: "show" on its input shows a link ("SHOWN <link>"), "confirm" says yes to
+// the six digits; every step prints "STATE <state> <digits>". With --device in place of --peer it
+// starts with friends off, to become one more device of somebody ("join <link>"), and echoes
+// nothing: it tells every message it has ("HAS <chat> <mine or theirs> <text>"). "say <chat>
+// <text>" makes either write.
 
 #include "friends.h"
 #include "friendgift.h"
+#include "keystore.h"
 
 #include <coplay/crypto.h>
 #include <coplay/friends_crypto.h>
@@ -43,6 +50,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QHash>
 #include <QSet>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -51,11 +59,47 @@
 
 #include <QSocketNotifier>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <initializer_list>
+#include <memory>
+
+// The password store, a stand-in for gui/src/keystore.cpp: what is in it, and whether it gives and
+// takes anything right now. As the app's, what the store did not take is kept until the app quits
+namespace keystore {
+
+static QHash<QString, QString> store, memory;
+static bool gives = true, takes = true;
+static int asked = 0;
+
+bool Save(const QString &name, const QString &secret, QString *)
+{
+	memory.remove(name);
+	(takes ? store : memory).insert(name, secret);
+	return takes;
+}
+
+QString Load(const QString &name)
+{
+	asked++;
+	return memory.contains(name) ? memory.value(name) : gives ? store.value(name) : QString();
+}
+
+void Remove(const QString &name)
+{
+	memory.remove(name);
+	store.remove(name);
+}
+
+QString StoreName()
+{
+	return QStringLiteral("a stand-in");
+}
+
+} // namespace keystore
 
 static int failures = 0;
 static int checks = 0;
@@ -280,13 +324,966 @@ static void GiftVectors()
 #endif
 }
 
-static int Peer(const QString &server, const QString &folder, const QString &name, int seconds)
+/** x asks y, y says yes: friends on both sides. */
+static void Befriend(FriendsClient &x, FriendsClient &y, const QString &link = QString())
+{
+	x.sendRequest(link.isEmpty() ? y.Link() : link, QString());
+	Settle({ &x });
+	Refresh({ &y });
+	y.accept(x.Fingerprint());
+	Settle({ &y });
+	Refresh({ &x, &y });
+	CHECK(!Entry(x.Friends(), QStringLiteral("fp"), y.Fingerprint()).isEmpty() && !Entry(y.Friends(), QStringLiteral("fp"), x.Fingerprint()).isEmpty());
+}
+
+/** The devices on a player's own card as this client last had it from the server, sorted. */
+static QStringList DeviceIds(const FriendsClient &c)
+{
+	QStringList out;
+	for(const QVariant &d : c.Devices())
+		out.append(d.toMap().value(QStringLiteral("id")).toString());
+	out.sort();
+	return out;
+}
+
+/**
+ * The friends server as one client reaches it, in the web server's folder: an op with a file
+ * "<name>-<op>" there gets what is in it (its first line the status) in place of an answer; with
+ * "lost" in front, the server does what it was asked, and only its answer does not come back.
+ * What the client asks is counted, by op and by whose card.
+ */
+struct Unsteady
+{
+	QDir www;
+	QString name, url;
+	explicit Unsteady(const QString &server, const QString &folder, const QString &name = QStringLiteral("unsteady")) : www(folder), name(name),
+		url(QString(server).replace(QStringLiteral("psrpt_friends.php"), name + QStringLiteral(".php")))
+	{
+		QFile f(www.filePath(name + QStringLiteral(".php")));
+		CHECK(f.open(QIODevice::WriteOnly));
+		f.write("<?php\n$f = substr(__FILE__, 0, -4) . '-' . preg_replace('/[^a-z_]/', '', (string) ($_POST['op'] ?? ''));\n"
+			"file_put_contents(substr(__FILE__, 0, -4) . '.asked', ($_POST['op'] ?? '') . ' ' . ($_POST['fp'] ?? '') . \"\\n\", FILE_APPEND);\n"
+			"if (is_file($f)) {\n\t[$status, $body] = explode(\"\\n\", (string) file_get_contents($f), 2);\n"
+			"\tif (strpos($status, 'lost') === 0) {\n\t\tob_start(static function () use ($status, $body) {\n"
+			"\t\t\theader_remove('Content-Length');\n\t\t\thttp_response_code((int) substr($status, 5));\n\t\t\treturn $body;\n\t\t});\n"
+			"\t} else {\n\t\thttp_response_code((int) $status);\n\t\techo $body;\n\t\texit;\n\t}\n}\nrequire __DIR__ . '/psrpt_friends.php';\n");
+	}
+	void Instead(const QString &op, const QByteArray &answer)
+	{
+		const QString path = www.filePath(name + QLatin1Char('-') + op);
+		QFile::remove(path);
+		if(answer.isEmpty())
+			return;
+		QFile f(path);
+		CHECK(f.open(QIODevice::WriteOnly) && f.write(answer) == answer.size());
+	}
+	/** How often the client asked for `op` (and `fp`) since the last Forget. */
+	int Asked(const QString &op, const QString &fp = QString()) const
+	{
+		QFile f(www.filePath(name + QStringLiteral(".asked")));
+		if(!f.open(QIODevice::ReadOnly))
+			return 0;
+		const QStringList lines = QString::fromLatin1(f.readAll()).split(QLatin1Char('\n'));
+		return static_cast<int>(std::count_if(lines.begin(), lines.end(), [&](const QString &line) {
+			return line.section(QLatin1Char(' '), 0, 0) == op && (fp.isEmpty() || line.section(QLatin1Char(' '), 1) == fp);
+		}));
+	}
+	void Forget() { QFile::remove(www.filePath(name + QStringLiteral(".asked"))); }
+};
+
+// The card is put only when the server said what is on it: no answer never takes the other own
+// devices off, and what was not put is put at a later poll
+static void CardWithoutAnswer(const QString &server, const QString &www, const QTemporaryDir &dir)
+{
+	Unsteady unsteady(server, www);
+	const QString get = QStringLiteral("card_get"), put = QStringLiteral("card_put");
+	const QByteArray overloaded("503\nService Unavailable");
+	FriendsClient a, a2, b;
+	a.SetStorage(dir.filePath(QStringLiteral("steady-a")), QString());
+	a.SetServer(unsteady.url);
+	a.SetProfile(QStringLiteral("Alice"), QByteArray());
+	b.SetStorage(dir.filePath(QStringLiteral("steady-b")), QString());
+	b.SetServer(server);
+	b.SetProfile(QStringLiteral("Bob"), QByteArray());
+	b.enable();
+	Settle({ &b });
+	// Not even the first card without an answer; the next poll puts it
+	unsteady.Instead(get, overloaded);
+	a.enable();
+	Settle({ &a });
+	// Bob asks the same server by its own address
+	const QString link = a.Link().section(QLatin1Char('?'), 0, 0) + QStringLiteral("?at=") + QString::fromLatin1(QUrl::toPercentEncoding(server));
+	CHECK(LookUp(b, link).error == QLatin1String("Nobody uses this link any more."));
+	unsteady.Instead(get, QByteArray());
+	Refresh({ &a });
+	CHECK(LookUp(b, link).name == QLatin1String("Alice"));
+	Befriend(b, a, link);
+	const QString fa = a.Fingerprint(), fb = b.Fingerprint();
+
+	const QString backup = dir.filePath(QStringLiteral("steady.psrpt-backup"));
+	CHECK(a.saveBackup(backup, QStringLiteral("correct horse battery")));
+	a2.SetStorage(dir.filePath(QStringLiteral("steady-a2")), QString());
+	a2.SetServer(server);
+	a2.SetProfile(QStringLiteral("Alice"), QByteArray());
+	CHECK(a2.restoreBackup(backup, QStringLiteral("correct horse battery")));
+	Settle({ &a2 });
+	Refresh({ &a, &b });
+	const QStringList both = DeviceIds(a);
+	CHECK(both.size() == 2);
+	// The first device is the last to put the card, so nothing but the answer stands in its way
+	a.SetProfile(QStringLiteral("Alice A"), QByteArray());
+	Settle({ &a });
+	const QList<QByteArray> answers{ overloaded, QByteArray("200\n<html>Sign in to this network</html>"),
+		QByteArray("503\n{\"ok\":false,\"error\":\"cannot_write\"}"), QByteArray("200\n{\"ok\":true,\"poll\":30000}") };
+	for(int i = 0; i < answers.size(); i++)
+	{
+		// A message waits for the second device, whose inbox the server empties when it leaves the card
+		const QString text = QStringLiteral("for both of you, %1").arg(i), name = QStringLiteral("Alice %1").arg(i);
+		b.send(fa, text);
+		Settle({ &b });
+		unsteady.Instead(get, answers[i]);
+		a.SetProfile(name, QByteArray());
+		Settle({ &a });
+		CHECK(LookUp(b, link).name != name);
+		unsteady.Instead(get, QByteArray());
+		Refresh({ &a2 });
+		CHECK(Texts(a2, fb, false).contains(text));
+		Refresh({ &a });
+		CHECK(LookUp(b, link).name == name);
+		CHECK(DeviceIds(a) == both);
+	}
+	// A card the server did not take is put again too
+	unsteady.Instead(put, overloaded);
+	a.SetProfile(QStringLiteral("Alice again"), QByteArray());
+	Settle({ &a });
+	unsteady.Instead(put, QByteArray());
+	CHECK(LookUp(b, link).name != QLatin1String("Alice again"));
+	Refresh({ &a });
+	CHECK(LookUp(b, link).name == QLatin1String("Alice again"));
+	CHECK(DeviceIds(a) == both);
+
+	// A device taken off while the server does not answer: later, and not forgotten
+	QString second;
+	for(const QVariant &d : a.Devices())
+	{
+		if(!d.toMap().value(QStringLiteral("me")).toBool())
+			second = d.toMap().value(QStringLiteral("id")).toString();
+	}
+	unsteady.Instead(get, overloaded);
+	a.removeDevice(second);
+	Settle({ &a });
+	CHECK(DeviceIds(a) == both);
+	b.send(fa, QStringLiteral("still for both"));
+	Settle({ &b });
+	Refresh({ &a2 });
+	CHECK(Texts(a2, fb, false).contains(QStringLiteral("still for both")));
+	unsteady.Instead(get, QByteArray());
+	Refresh({ &a });
+	CHECK(DeviceIds(a).size() == 1 && !DeviceIds(a).contains(second));
+
+	// Switched off while the server does not answer: what is here goes all the same
+	unsteady.Instead(get, overloaded);
+	a.disable();
+	Settle({ &a });
+	CHECK(!QFile::exists(dir.filePath(QStringLiteral("steady-a/friends.dat"))));
+	unsteady.Instead(get, QByteArray());
+}
+
+static bool WaitFor(const std::function<bool()> &done, int ms = 20000)
+{
+	QElapsedTimer t;
+	t.start();
+	while(!done() && t.elapsed() < ms)
+		Spin(100);
+	return done();
+}
+
+/** `n` becomes one more device of c's identity, linked from c (the six digits confirmed). */
+static void LinkDevice(FriendsClient &c, FriendsClient &n)
+{
+	c.startLinking();
+	Settle({ &c });
+	n.joinLink(c.LinkText());
+	CHECK(WaitFor([&]() { return c.LinkState() == QLatin1String("code") && n.LinkState() == QLatin1String("code"); }));
+	c.confirmLinking();
+	CHECK(WaitFor([&]() { return n.LinkState() == QLatin1String("done") && c.LinkState() == QLatin1String("done"); }));
+	c.cancelLinking();
+	n.cancelLinking();
+	Settle({ &c, &n });
+}
+
+/** What a client keeps in its folder, changed by the test with the key that is beside it; new_key (hex) seals it anew. */
+static void ChangeState(const QString &folder, const std::function<void(QJsonObject &)> &change, const QByteArray &new_key = QByteArray())
+{
+	namespace fc = coplay::friends;
+	const QByteArray head("PSRPT-FRIENDS 1\n");
+	const auto url64 = QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals;
+	QFile key_file(QDir(folder).filePath(QStringLiteral("friends.key"))), file(QDir(folder).filePath(QStringLiteral("friends.dat")));
+	CHECK(key_file.open(QIODevice::ReadOnly) && file.open(QIODevice::ReadWrite));
+	const QByteArray key = QByteArray::fromHex(key_file.readAll().trimmed()), sealed = QByteArray::fromBase64(file.readAll().mid(head.size()).trimmed(), url64);
+	const auto *k = reinterpret_cast<const uint8_t *>(key.constData()), *s = reinterpret_cast<const uint8_t *>(sealed.constData());
+	const fc::Bytes label = fc::Label("psrpt friends store");
+	fc::Bytes plain, again;
+	CHECK(key.size() == 32 && sealed.size() > 12 && fc::Open(k, s, label, fc::Bytes(s + 12, s + sealed.size()), plain));
+	QJsonObject state = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(plain.data()), static_cast<int>(plain.size()))).object();
+	change(state);
+	const QByteArray json = QJsonDocument(state).toJson(QJsonDocument::Compact), anew = QByteArray::fromHex(new_key);
+	CHECK(fc::Seal(anew.isEmpty() ? k : reinterpret_cast<const uint8_t *>(anew.constData()), s, label, fc::Bytes(json.begin(), json.end()), again));
+	file.resize(0);
+	file.seek(0);
+	file.write(head + (sealed.left(12) + QByteArray(reinterpret_cast<const char *>(again.data()), static_cast<int>(again.size()))).toBase64(url64));
+}
+
+// The key of the friends' file is in the password store: one that gives none for a moment (it is
+// locked) costs nothing, whenever that happens
+static void KeyOutOfReach(const QString &server, const QTemporaryDir &dir)
+{
+	const QString name = QStringLiteral("friends-client-test"), folder = dir.filePath(QStringLiteral("locked"));
+	auto path = [&folder](const char *file) { return QDir(folder).filePath(QLatin1String(file)); };
+	auto read = [&path]() {
+		QFile f(path("friends.dat"));
+		return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+	};
+	auto aside = [&folder]() { return QDir(folder).entryList({ QStringLiteral("friends-*.unreadable") }, QDir::Files); };
+	// The app started: what it reads, then what `then` does with it. The store keeps what it has, the app forgets
+	auto start = [&](const std::function<void(FriendsClient &)> &then) {
+		keystore::memory.clear();
+		FriendsClient c;
+		c.SetStorage(folder, name);
+		c.SetServer(server);
+		then(c);
+		Settle({ &c });
+	};
+	auto locked = [](bool on) { keystore::gives = keystore::takes = !on; };
+	QString first;
+	start([&](FriendsClient &c) {
+		c.enable();
+		first = c.Fingerprint();
+	});
+	const QString key = keystore::store.value(name);
+	CHECK(!first.isEmpty() && key.size() == 64 && !QFile::exists(path("friends.key")));
+
+	// Locked while the app runs: what is saved then is read at the next start, with the same key
+	start([&](FriendsClient &c) {
+		CHECK(c.Enabled() && c.Fingerprint() == first);
+		const QByteArray before = read();
+		const int asked = keystore::asked;
+		locked(true);
+		c.SetMyState(QStringLiteral("busy"));
+		Settle({ &c });
+		CHECK(read() != before && !QFile::exists(path("friends.key")));
+		CHECK(keystore::asked == asked);
+		locked(false);
+	});
+	CHECK(keystore::store.value(name) == key);
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == first && c.MyState() == QLatin1String("busy")); });
+
+	// Locked as it starts: nothing is written, and Switch on friends brings them back once it is open
+	const QByteArray kept = read();
+	locked(true);
+	start([&](FriendsClient &c) {
+		CHECK(!c.Enabled() && !c.Problem().isEmpty());
+		c.SetMyState(QStringLiteral("away"));
+		CHECK(read() == kept && !QFile::exists(path("friends.key")));
+		locked(false);
+		c.enable();
+		CHECK(c.Enabled() && c.Fingerprint() == first && c.Problem().isEmpty() && aside().isEmpty());
+	});
+
+	// A file that is there with another key, next to it, while the store has its own (as an older version left it):
+	// it is read, and the store's key is good for it from its next save on
+	const QByteArray other(64, 'c');
+	auto older = [&](const QByteArray &from, const QByteArray &to) {
+		QFile key_file(path("friends.key"));
+		CHECK(key_file.open(QIODevice::WriteOnly | QIODevice::Truncate) && key_file.write(from) == from.size());
+		key_file.close();
+		ChangeState(folder, [](QJsonObject &) {}, to);
+		CHECK(key_file.open(QIODevice::WriteOnly | QIODevice::Truncate) && key_file.write(to) == to.size());
+	};
+	older(key.toLatin1(), other);
+	start([&](FriendsClient &c) {
+		CHECK(c.Enabled() && c.Fingerprint() == first && c.MyState() == QLatin1String("busy"));
+		c.SetMyState(QStringLiteral("online"));
+	});
+	CHECK(keystore::store.value(name) == key);
+	CHECK(QFile::remove(path("friends.key")));
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == first && c.MyState() == QLatin1String("online")); });
+
+	// Switched on anew while the store gives no key, though it would take one: the old file is put aside, and
+	// what opens it stays in the store
+	keystore::gives = false;
+	QString second;
+	start([&](FriendsClient &c) {
+		CHECK(!c.Enabled());
+		c.enable();
+		second = c.Fingerprint();
+		CHECK(c.Enabled() && second != first);
+	});
+	CHECK(keystore::store.value(name) == key && keystore::store.size() == 1 && aside().size() == 1);
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == second); });
+	keystore::gives = true;
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == second); });
+	CHECK(QFile::remove(path("friends.dat")) && QFile::rename(QDir(folder).filePath(aside().value(0)), path("friends.dat")));
+	start([&](FriendsClient &c) {
+		CHECK(c.Enabled() && c.Fingerprint() == first);
+		// Switched off: the key goes with the friends
+		c.disable();
+	});
+	CHECK(keystore::store.isEmpty() && !QFile::exists(path("friends.dat")) && !QFile::exists(path("friends.key")));
+
+	// No password store at all: the key is next to the file
+	locked(true);
+	start([&](FriendsClient &c) {
+		c.enable();
+		first = c.Fingerprint();
+	});
+	CHECK(QFile::exists(path("friends.key")));
+	start([&](FriendsClient &c) { CHECK(c.Enabled() && c.Fingerprint() == first); });
+	locked(false);
+}
+
+/** What was written in a chat, sorted (messages of the same moment have no order). */
+static QStringList Written(const FriendsClient &c, const QString &chat)
+{
+	QStringList out = Texts(c, chat, false) + Texts(c, chat, true);
+	for(const QVariant &v : c.messages(chat))
+	{
+		if(v.toMap().value(QStringLiteral("system")).toBool())
+			out.removeOne(v.toMap().value(QStringLiteral("text")).toString());
+	}
+	out.sort();
+	return out;
+}
+
+/** A player's app, with a folder of its own. */
+struct Player
+{
+	QString name, folder;
+	FriendsClient client;
+	Player(const QString &name, const QString &folder, const QString &url) : name(name), folder(folder)
+	{
+		client.SetStorage(folder, QString());
+		client.SetServer(url);
+		client.SetProfile(name, QByteArray());
+	}
+};
+
+// A group and the devices that come later: linked, from a backup, taken off again. Alice made the
+// group; Bob and Carol are friends of hers, not of each other
+static void LateDevices(const QString &server, const QString &www, const QTemporaryDir &dir)
+{
+	// What Bob puts into the group's box can be lost on its way
+	Unsteady unsteady(server, www);
+	auto folder = [&dir](const char *name) { return dir.filePath(QStringLiteral("late-") + QLatin1String(name)); };
+	Player alice(QStringLiteral("Alice"), folder("a"), server), carol(QStringLiteral("Carol"), folder("c"), server);
+	auto bob = std::make_unique<Player>(QStringLiteral("Bob"), folder("b"), server);
+	FriendsClient &a = alice.client, &c = carol.client;
+	for(FriendsClient *x : { &a, &bob->client, &c })
+		x->enable();
+	Settle({ &a, &bob->client, &c });
+	Befriend(a, bob->client);
+	Befriend(c, a);
+	const QString gid = a.createGroup(QStringLiteral("Friday racing"), { bob->client.Fingerprint(), c.Fingerprint() });
+	Settle({ &a });
+	for(int round = 0; round < 3; round++)
+		Refresh({ &bob->client, &c, &a });
+	// Everybody writes once, then everybody looks; what was written
+	auto everybody = [&](const QString &what, std::initializer_list<FriendsClient *> readers) {
+		QStringList said;
+		for(Player *x : { &alice, bob.get(), &carol })
+		{
+			said.append(QStringLiteral("%1 from %2").arg(what, x->name));
+			x->client.send(gid, said.last());
+			Settle({ &x->client });
+		}
+		Refresh(readers);
+		return said;
+	};
+	auto all = [](QStringList list, const QStringList &more) {
+		list += more;
+		list.sort();
+		return list;
+	};
+	const QStringList before = everybody(QStringLiteral("before"), { &a, &bob->client, &c });
+	for(FriendsClient *x : { &a, &bob->client, &c })
+		CHECK(Written(*x, gid) == before);
+	const QString backup = dir.filePath(QStringLiteral("late.psrpt-backup"));
+	CHECK(a.saveBackup(backup, QStringLiteral("correct horse battery")));
+
+	// Linked: it reads on where the other one is, also what is written before anybody's app has heard of it
+	Player laptop(QStringLiteral("Alice"), folder("a2"), server);
+	FriendsClient &a2 = laptop.client;
+	LinkDevice(a, a2);
+	const QStringList first = everybody(QStringLiteral("at once"), { &a2 });
+	CHECK(Written(a2, gid) == all(before, first));
+	CHECK(Texts(a2, gid, true).contains(QStringLiteral("at once from Alice")));
+	a2.send(gid, QStringLiteral("from the new device"));
+	Settle({ &a2 });
+	for(int round = 0; round < 2; round++)
+		Refresh({ &a, &bob->client, &c, &a2 });
+	const QStringList second = everybody(QStringLiteral("later"), { &a, &bob->client, &c, &a2 }) << QStringLiteral("from the new device");
+	QStringList everything = all(all(before, first), second);
+	for(FriendsClient *x : { &a, &a2, &bob->client, &c })
+		CHECK(Written(*x, gid) == everything);
+
+	// From the backup: everybody's keys for what is written from then on, none for what came before
+	Player tablet(QStringLiteral("Alice"), folder("a3"), server);
+	FriendsClient &a3 = tablet.client;
+	CHECK(a3.restoreBackup(backup, QStringLiteral("correct horse battery")));
+	Settle({ &a3 });
+	for(int round = 0; round < 3; round++)
+		Refresh({ &a, &a2, &bob->client, &c, &a3 });
+	CHECK(Written(a3, gid) == before);
+	const QStringList third = everybody(QStringLiteral("now"), { &a, &a2, &bob->client, &c, &a3 });
+	everything = all(everything, third);
+	CHECK(Written(a3, gid) == all(before, third));
+	for(FriendsClient *x : { &a, &a2, &bob->client, &c })
+		CHECK(Written(*x, gid) == everything);
+
+	// Taken off the card: the others make new keys, and it reads nothing more
+	QString gone;
+	for(const QVariant &d : a3.Devices())
+	{
+		if(d.toMap().value(QStringLiteral("me")).toBool())
+			gone = d.toMap().value(QStringLiteral("id")).toString();
+	}
+	a.removeDevice(gone);
+	Settle({ &a });
+	Refresh({ &a, &a2, &bob->client, &c });
+	const QStringList fourth = everybody(QStringLiteral("without it"), { &a, &a2, &bob->client, &c });
+	everything = all(everything, fourth);
+	for(FriendsClient *x : { &a, &a2, &bob->client, &c })
+		CHECK(Written(*x, gid) == everything);
+	for(int round = 0; round < 2; round++)
+		Refresh({ &a3, &a, &a2, &bob->client, &c });
+	CHECK(Written(a3, gid) == all(before, third));
+
+	// Bob's app with what it kept before it noted who has his key: a new key with his next message
+	const QString bobs = bob->folder;
+	auto bob_again = [&](const QString &url, const std::function<void(QJsonObject &)> &change) {
+		bob.reset();
+		ChangeState(bobs, change);
+		bob = std::make_unique<Player>(QStringLiteral("Bob"), bobs, url);
+		Settle({ &bob->client });
+	};
+	auto mine = [&gid](QJsonObject &state, const std::function<void(QJsonObject &)> &change) {
+		QJsonObject groups = state.value(QStringLiteral("groups")).toObject(), g = groups.value(gid).toObject(), m = g.value(QStringLiteral("mine")).toObject();
+		change(m);
+		g[QStringLiteral("mine")] = m;
+		groups[gid] = g;
+		state[QStringLiteral("groups")] = groups;
+	};
+	double chain = 0;
+	bob_again(server, [&](QJsonObject &state) {
+		mine(state, [&](QJsonObject &m) {
+			CHECK(m.contains(QStringLiteral("has")));
+			chain = m.value(QStringLiteral("chain")).toDouble();
+			m.remove(QStringLiteral("has"));
+		});
+	});
+	bob->client.send(gid, QStringLiteral("a new key"));
+	Settle({ &bob->client });
+	Refresh({ &a, &a2, &c });
+	for(FriendsClient *x : { &a, &a2, &c })
+		CHECK(Written(*x, gid).contains(QStringLiteral("a new key")));
+
+	// A key that is lost on its way (as from an app that does not know of later devices): once a message has
+	// waited a while for it, it is asked for, and the next message is read
+	bob_again(unsteady.url, [&](QJsonObject &state) {
+		mine(state, [&](QJsonObject &m) {
+			CHECK(m.value(QStringLiteral("chain")).toDouble() == chain + 1);
+			m[QStringLiteral("made")] = m.value(QStringLiteral("made")).toDouble() - 8.0 * 24 * 3600 * 1000;
+		});
+	});
+	unsteady.Instead(QStringLiteral("group_put"), QByteArray("200\n{\"ok\":true,\"poll\":30000,\"id\":1}"));
+	bob->client.send(gid, QStringLiteral("lost with the key"));
+	Settle({ &bob->client });
+	unsteady.Instead(QStringLiteral("group_put"), QByteArray());
+	bob->client.send(gid, QStringLiteral("nobody has the key"));
+	Settle({ &bob->client });
+	Refresh({ &a, &a2, &c });
+	for(FriendsClient *x : { &a, &a2, &c })
+		CHECK(!Written(*x, gid).contains(QStringLiteral("nobody has the key")));
+	{
+		// Carol's waited an hour
+		const QString carols = folder("c-hour");
+		CHECK(QDir().mkpath(carols));
+		for(const char *file : { "friends.dat", "friends.key" })
+			CHECK(QFile::copy(QDir(carol.folder).filePath(QLatin1String(file)), QDir(carols).filePath(QLatin1String(file))));
+		ChangeState(carols, [&](QJsonObject &state) {
+			QJsonObject groups = state.value(QStringLiteral("groups")).toObject(), g = groups.value(gid).toObject();
+			QJsonArray waiting;
+			for(const QJsonValue &v : g.value(QStringLiteral("waiting")).toArray())
+			{
+				QJsonObject w = v.toObject();
+				w[QStringLiteral("since")] = w.value(QStringLiteral("since")).toDouble() - 3600000;
+				waiting.append(w);
+			}
+			CHECK(waiting.size() == 1);
+			g[QStringLiteral("waiting")] = waiting;
+			groups[gid] = g;
+			state[QStringLiteral("groups")] = groups;
+		});
+		Player later(QStringLiteral("Carol"), carols, server);
+		Settle({ &later.client });
+		Refresh({ &later.client, &bob->client, &later.client });
+		bob->client.send(gid, QStringLiteral("asked for"));
+		Settle({ &bob->client });
+		Refresh({ &later.client });
+		CHECK(Written(later.client, gid).contains(QStringLiteral("asked for")) && !Written(later.client, gid).contains(QStringLiteral("nobody has the key")));
+	}
+
+	// Of Alice's devices the one with the lowest id takes a member out who leaves. It is switched off: the
+	// other one does it, although nothing told it of that
+	auto id = [](const FriendsClient &x) {
+		for(const QVariant &d : x.Devices())
+		{
+			if(d.toMap().value(QStringLiteral("me")).toBool())
+				return d.toMap().value(QStringLiteral("id")).toString();
+		}
+		return QString();
+	};
+	FriendsClient &acts = id(a) < id(a2) ? a : a2, &other = &acts == &a ? a2 : a;
+	Refresh({ &acts, &other });
+	acts.disable();
+	Settle({ &acts });
+	bob->client.leaveGroup(gid);
+	Settle({ &bob->client });
+	Refresh({ &other });
+	CHECK(other.group(gid).value(QStringLiteral("members")).toList().size() == 2);
+}
+
+/** A client's own device, as its card names it. */
+static QString OwnDevice(const FriendsClient &c)
+{
+	for(const QVariant &d : c.Devices())
+	{
+		if(d.toMap().value(QStringLiteral("me")).toBool())
+			return d.toMap().value(QStringLiteral("id")).toString();
+	}
+	return QString();
+}
+
+// A device taken off the card reads nothing more of a group, whoever was away and whatever got
+// lost; what else is told once the server answered that it has the card; and a sender key that comes twice
+static void TakenOff(const QString &server, const QString &www, const QTemporaryDir &dir)
+{
+	// The server as Alice's devices and as Bob's reach it
+	Unsteady alices(server, www, QStringLiteral("alices")), bobs(server, www, QStringLiteral("bobs"));
+	const QByteArray overloaded("503\nService Unavailable"), lost("lost 502\nBad Gateway"), works;
+	const QString put = QStringLiteral("group_put"), card_put = QStringLiteral("card_put"), card_get = QStringLiteral("card_get");
+	auto folder = [&dir](const QString &name) { return dir.filePath(QStringLiteral("off-") + name); };
+	auto alice = std::make_unique<Player>(QStringLiteral("Alice"), folder(QStringLiteral("a")), alices.url);
+	auto bob = std::make_unique<Player>(QStringLiteral("Bob"), folder(QStringLiteral("b")), bobs.url);
+	Player carol(QStringLiteral("Carol"), folder(QStringLiteral("c")), server);
+	auto a = [&]() { return &alice->client; };
+	auto b = [&]() { return &bob->client; };
+	FriendsClient *c = &carol.client;
+	auto again = [](std::unique_ptr<Player> &player, const std::function<void(QJsonObject &)> &look = [](QJsonObject &) {}) {
+		const QString name = player->name, folder = player->folder, url = player->client.ServerAddress();
+		player.reset();
+		ChangeState(folder, look);
+		player = std::make_unique<Player>(name, folder, url);
+		Settle({ &player->client });
+	};
+	for(FriendsClient *x : { a(), b(), c })
+		x->enable();
+	Settle({ a(), b(), c });
+	// Each asks the server by its own address
+	auto at = [&](const QString &url) { return a()->Link().section(QLatin1Char('?'), 0, 0) + QStringLiteral("?at=") + QString::fromLatin1(QUrl::toPercentEncoding(url)); };
+	Befriend(*b(), *a(), at(bobs.url));
+	Befriend(*c, *a(), at(server));
+
+	// Another controller or nameplate is told once it is on the card, whenever that is
+	const QString fa = a()->Fingerprint();
+	auto seen = [&](const char *what) { return Entry(b()->Friends(), QStringLiteral("fp"), fa).value(QLatin1String(what)); };
+	const QMap<QString, QStringList> looks{ { QString(), { QStringLiteral("galaxy"), QStringLiteral("night-drive") } },
+		{ card_get, { QStringLiteral("sakura"), QStringLiteral("ember") } }, { card_put, { QStringLiteral("aurora"), QStringLiteral("tide") } } };
+	for(auto it = looks.constBegin(); it != looks.constEnd(); ++it)
+	{
+		for(const bool plate : { true, false })
+		{
+			if(!it.key().isEmpty())
+				alices.Instead(it.key(), overloaded);
+			if(plate)
+				a()->SetPlate(it.value().first());
+			else
+				a()->SetPad({ { QStringLiteral("kind"), QStringLiteral("skin") }, { QStringLiteral("id"), it.value().last() }, { QStringLiteral("shape"), QStringLiteral("ds") } });
+			Settle({ a() });
+			if(!it.key().isEmpty())
+				alices.Instead(it.key(), works);
+			// Bob looks before the card is up, too: whatever he was told by then
+			Refresh({ b(), a(), b() });
+			CHECK(plate ? seen("plate").toString() == it.value().first() : seen("pad").toMap().value(QStringLiteral("id")).toString() == it.value().last());
+		}
+	}
+
+	const QString gid = a()->createGroup(QStringLiteral("Friday racing"), { b()->Fingerprint(), c->Fingerprint() });
+	Settle({ a() });
+	for(int round = 0; round < 3; round++)
+		Refresh({ b(), c, a() });
+
+	// One more device of Alice's, linked or from a backup
+	int devices = 0;
+	auto one_more = [&](bool link) {
+		const QString place = folder(QStringLiteral("late%1").arg(++devices)), backup = place + QStringLiteral(".psrpt-backup");
+		auto n = std::make_unique<Player>(QStringLiteral("Alice"), place, alices.url);
+		if(link)
+			LinkDevice(*a(), n->client);
+		else
+			CHECK(a()->saveBackup(backup, QStringLiteral("correct horse battery")) && n->client.restoreBackup(backup, QStringLiteral("correct horse battery")));
+		Settle({ a(), &n->client });
+		return n;
+	};
+	auto say = [&](FriendsClient *x, const QString &text) {
+		x->send(gid, text);
+		Settle({ x });
+		return text;
+	};
+	// Everybody has looked and writes again: all of them read it, the device taken off none of it
+	auto reads_nothing = [&](const std::unique_ptr<Player> &gone, const QString &what) {
+		for(int round = 0; round < 2; round++)
+			Refresh({ a(), b(), c });
+		const QStringList had = Written(gone->client, gid);
+		QStringList said;
+		for(int round = 0; round < 2; round++)
+		{
+			for(FriendsClient *x : { b(), c, a() })
+				said << say(x, QStringLiteral("%1, %2").arg(what).arg(said.size()));
+			Refresh({ a(), b(), c });
+		}
+		for(FriendsClient *x : { a(), b(), c })
+		{
+			const QStringList read = Written(*x, gid);
+			CHECK(std::all_of(said.constBegin(), said.constEnd(), [&](const QString &text) { return read.contains(text); }));
+		}
+		for(int round = 0; round < 2; round++)
+			Refresh({ &gone->client });
+		CHECK(Written(gone->client, gid) == had);
+	};
+	auto take_off = [&](const std::unique_ptr<Player> &gone) {
+		a()->removeDevice(OwnDevice(gone->client));
+		Settle({ a() });
+	};
+
+	// Linked, and taken off before anybody's app has looked: nobody noted that it has their keys
+	auto gone = one_more(true);
+	take_off(gone);
+	reads_nothing(gone, QStringLiteral("at once"));
+
+	// Bob's app was closed from before it came until after it went
+	for(const bool link : { true, false })
+	{
+		gone = one_more(link);
+		for(int round = 0; round < 2; round++)
+			Refresh({ a(), c, &gone->client });
+		take_off(gone);
+		Refresh({ a(), c });
+		reads_nothing(gone, QStringLiteral("while Bob was away, %1").arg(link));
+	}
+
+	// Bob gave it his key, but the answer to that did not come back: he did not note it. Nor did the
+	// server's answer to Alice that it has the card without it
+	gone = one_more(false);
+	bobs.Instead(put, lost);
+	Refresh({ b() });
+	bobs.Instead(put, works);
+	for(int round = 0; round < 2; round++)
+		Refresh({ &gone->client, a(), c });
+	alices.Instead(card_put, lost);
+	take_off(gone);
+	alices.Instead(card_put, works);
+	reads_nothing(gone, QStringLiteral("without an answer"));
+
+	// Nothing of what tells the group goes out, and Alice's app is closed; it is told once it is open again
+	gone = one_more(true);
+	for(int round = 0; round < 2; round++)
+		Refresh({ a(), b(), c, &gone->client });
+	alices.Instead(put, overloaded);
+	take_off(gone);
+	again(alice);
+	Refresh({ a() });
+	alices.Instead(put, works);
+	reads_nothing(gone, QStringLiteral("told later"));
+
+	// Bob hears of it and cannot fetch the card then
+	gone = one_more(true);
+	for(int round = 0; round < 2; round++)
+		Refresh({ a(), b(), c, &gone->client });
+	take_off(gone);
+	bobs.Instead(card_get, overloaded);
+	Refresh({ b() });
+	again(bob);
+	Refresh({ b() });
+	bobs.Instead(card_get, works);
+	reads_nothing(gone, QStringLiteral("no card for Bob"));
+
+	// The server does not take the card for a while: what Alice's device writes leaves it out from the first
+	gone = one_more(true);
+	for(int round = 0; round < 2; round++)
+		Refresh({ a(), b(), c, &gone->client });
+	alices.Instead(card_put, overloaded);
+	take_off(gone);
+	const QString early = say(a(), QStringLiteral("before the card is up"));
+	alices.Instead(card_put, works);
+	Refresh({ &gone->client });
+	CHECK(!Written(gone->client, gid).contains(early));
+	reads_nothing(gone, QStringLiteral("card later"));
+	CHECK(Written(*b(), gid).contains(early) && Written(*c, gid).contains(early));
+
+	// Once everybody has heard of it nothing goes out about it any more
+	auto chain = [&](std::unique_ptr<Player> &player) {
+		double out = 0;
+		again(player, [&](QJsonObject &state) {
+			CHECK(!state.value(QStringLiteral("device")).toObject().contains(QStringLiteral("tell")));
+			out = state.value(QStringLiteral("groups")).toObject().value(gid).toObject().value(QStringLiteral("mine")).toObject().value(QStringLiteral("chain")).toDouble();
+		});
+		return out;
+	};
+	const double alices_chain = chain(alice), bobs_chain = chain(bob);
+	for(FriendsClient *x : { a(), b(), c })
+		say(x, QStringLiteral("quiet"));
+	Refresh({ a(), b(), c });
+	CHECK(chain(alice) == alices_chain && chain(bob) == bobs_chain);
+
+	// Its player's app does not say that it went (it switched friends off itself): seen by the card, which
+	// is looked at again with the first message after a while
+	gone = one_more(true);
+	for(int round = 0; round < 2; round++)
+		Refresh({ a(), b(), c, &gone->client });
+	const double before = chain(bob);
+	gone->client.disable();
+	Settle({ &gone->client });
+	again(bob);
+	say(b(), QStringLiteral("a first message"));
+	say(b(), QStringLiteral("a second one"));
+	CHECK(chain(bob) == before + 1);
+
+	// A device from a backup is told of again until the server answered that it has the card with it
+	b()->send(fa, QStringLiteral("before it"));
+	Settle({ b() });
+	alices.Instead(card_put, lost);
+	gone = one_more(false);
+	alices.Instead(card_put, works);
+	Refresh({ &gone->client, b(), &gone->client });
+	b()->send(fa, QStringLiteral("to both of you"));
+	Settle({ b() });
+	Refresh({ a(), &gone->client });
+	for(FriendsClient *x : { a(), &gone->client })
+		CHECK(Texts(*x, b()->Fingerprint(), false).contains(QStringLiteral("to both of you")));
+
+	// The same sender key once more counts where it reaches further back: what Alice's other device hands on is
+	// there before Bob's own, by which it reads what he wrote in between
+	Unsteady tablets(server, www, QStringLiteral("tablets"));
+	Player tablet(QStringLiteral("Alice"), folder(QStringLiteral("tablet")), tablets.url);
+	const QString backup = folder(QStringLiteral("tablet.psrpt-backup"));
+	CHECK(a()->saveBackup(backup, QStringLiteral("correct horse battery")) && tablet.client.restoreBackup(backup, QStringLiteral("correct horse battery")));
+	Settle({ &tablet.client });
+	Refresh({ b() });
+	QStringList said;
+	for(const char *text : { "one", "two", "three" })
+		said << say(b(), QLatin1String(text));
+	Refresh({ a() });
+	said << say(b(), QStringLiteral("four"));
+	tablets.Instead(QStringLiteral("group_get"), overloaded);
+	Refresh({ &tablet.client });
+	tablets.Instead(QStringLiteral("group_get"), works);
+	Refresh({ &tablet.client });
+	const QStringList read = Written(tablet.client, gid);
+	CHECK(std::all_of(said.constBegin(), said.constEnd(), [&](const QString &text) { return read.contains(text); }));
+}
+
+// Whatever members and the server say, no request goes on without an end or a pause
+static void Paced(const QString &server, const QString &www, const QTemporaryDir &dir)
+{
+	Unsteady bobs(server, www, QStringLiteral("paced-b")), carols(server, www, QStringLiteral("paced-c"));
+	const QString card_get = QStringLiteral("card_get"), group_get = QStringLiteral("group_get"), inbox_get = QStringLiteral("inbox_get");
+	auto folder = [&dir](const char *name) { return dir.filePath(QStringLiteral("paced-") + QLatin1String(name)); };
+	Player alice(QStringLiteral("Alice"), folder("a"), server);
+	auto bob = std::make_unique<Player>(QStringLiteral("Bob"), folder("b"), bobs.url), carol = std::make_unique<Player>(QStringLiteral("Carol"), folder("c"), carols.url);
+	FriendsClient &a = alice.client;
+	for(FriendsClient *x : { &a, &bob->client, &carol->client })
+		x->enable();
+	Settle({ &a, &bob->client, &carol->client });
+	// Each asks the server by its own address
+	auto at = [&](const QString &url) { return a.Link().section(QLatin1Char('?'), 0, 0) + QStringLiteral("?at=") + QString::fromLatin1(QUrl::toPercentEncoding(url)); };
+	Befriend(bob->client, a, at(bobs.url));
+	Befriend(carol->client, a, at(carols.url));
+	const QString fa = a.Fingerprint(), fb = bob->client.Fingerprint(), fc = carol->client.Fingerprint();
+	const QString gid = a.createGroup(QStringLiteral("Friday racing"), { fb, fc });
+	Settle({ &a });
+	for(int round = 0; round < 3; round++)
+		Refresh({ &bob->client, &carol->client, &a });
+	auto again = [&](std::unique_ptr<Player> &player, const std::function<void(QJsonObject &state, QJsonObject &group)> &change) {
+		const QString name = player->name, folder = player->folder, url = player->client.ServerAddress();
+		player.reset();
+		ChangeState(folder, [&](QJsonObject &state) {
+			QJsonObject groups = state.value(QStringLiteral("groups")).toObject(), g = groups.value(gid).toObject();
+			change(state, g);
+			groups[gid] = g;
+			state[QStringLiteral("groups")] = groups;
+		});
+		player = std::make_unique<Player>(name, folder, url);
+	};
+	auto mine = [](QJsonObject &group, const QString &key, const QJsonValue &value) {
+		QJsonObject m = group.value(QStringLiteral("mine")).toObject();
+		m[key] = value;
+		group[QStringLiteral("mine")] = m;
+	};
+	const double now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
+	const double weeks_old = now - 8.0 * 24 * 3600 * 1000;
+
+	// A sender key that has not come is asked for only once the box was read to its end: Bob's comes behind
+	// more messages than one answer holds
+	again(bob, [&](QJsonObject &, QJsonObject &g) { mine(g, QStringLiteral("made"), weeks_old); });
+	Settle({ &bob->client });
+	bobs.Instead(card_get, QByteArray("503\nService Unavailable"));
+	bob->client.send(gid, QStringLiteral("without the key"));
+	Settle({ &bob->client });
+	bobs.Instead(card_get, QByteArray());
+	Refresh({ &carol->client });
+	QStringList said;
+	for(int i = 0; i < 230; i++)
+	{
+		said << QStringLiteral("message %1").arg(i);
+		a.send(gid, said.last());
+	}
+	Settle({ &a });
+	said << QStringLiteral("with the key");
+	bob->client.send(gid, said.last());
+	Settle({ &bob->client });
+	again(carol, [&](QJsonObject &, QJsonObject &g) {
+		QJsonArray waiting = g.value(QStringLiteral("waiting")).toArray();
+		CHECK(waiting.size() == 1);
+		QJsonObject w = waiting.at(0).toObject();
+		w[QStringLiteral("since")] = now - 3600000;
+		g[QStringLiteral("waiting")] = QJsonArray{ w };
+		carols.Forget();
+	});
+	const auto read_all = [&]() {
+		const QStringList read = Written(carol->client, gid);
+		return std::all_of(said.constBegin(), said.constEnd(), [&](const QString &text) { return read.contains(text); });
+	};
+	CHECK(WaitFor(read_all, 60000));
+	Settle({ &carol->client });
+	CHECK(carols.Asked(group_get) >= 2 && carols.Asked(QStringLiteral("group_put")) == 0 && carols.Asked(QStringLiteral("inbox_put")) == 0);
+
+	// More is waiting, says the server, and gives nothing: asked for again at the next poll
+	const QString second = a.createGroup(QStringLiteral("Saturday racing"), { fb, fc });
+	Settle({ &a });
+	for(int round = 0; round < 2; round++)
+		Refresh({ &bob->client, &carol->client, &a });
+	CHECK(carol->client.isGroup(second));
+	for(const QString &op : { group_get, inbox_get })
+		carols.Instead(op, QByteArray("200\n{\"ok\":true,\"poll\":30000,\"notes\":[],\"more\":true}"));
+	carols.Forget();
+	carol->client.refresh();
+	Spin(5000);
+	// Its own poll may fall into that time
+	CHECK(carols.Asked(group_get) <= 4 && carols.Asked(inbox_get) <= 4);
+	for(const QString &op : { group_get, inbox_get })
+		carols.Instead(op, QByteArray());
+	Settle({ &carol->client });
+
+	// The server has Carol's card from before she took a device off, as her sender key says: it is asked for a
+	// few times, and nobody gets a sender key by it
+	again(carol, [&](QJsonObject &state, QJsonObject &g) {
+		state[QStringLiteral("gone")] = QJsonObject{ { fc, QJsonObject{ { QStringLiteral("seq"), 1000 }, { QStringLiteral("at"), now } } } };
+		mine(g, QStringLiteral("over"), true);
+	});
+	Settle({ &carol->client }, 10000);
+	bobs.Forget();
+	carols.Forget();
+	carol->client.send(gid, QStringLiteral("by a new key"));
+	Settle({ &carol->client }, 10000);
+	bob->client.refresh();
+	Settle({ &bob->client }, 10000);
+	CHECK(Written(bob->client, gid).contains(QStringLiteral("by a new key")));
+	bob->client.send(gid, QStringLiteral("from Bob"));
+	bob->client.send(fa, QStringLiteral("to Alice alone"));
+	Settle({ &bob->client }, 10000);
+	CHECK(bobs.Asked(card_get, fc) >= 1 && bobs.Asked(card_get, fc) <= 12);
+	CHECK(carols.Asked(card_get, fc) <= 12);
+	Refresh({ &a });
+	CHECK(Written(a, gid).contains(QStringLiteral("from Bob")) && Texts(a, fb, false).contains(QStringLiteral("to Alice alone")));
+
+	// Eighty changes of Alice's card, each told: Bob's app looks at it so many times in a row, and messages go on
+	auto change = [&](int i) {
+		a.SetPlate(i % 2 ? QStringLiteral("galaxy") : QStringLiteral("sakura"));
+		QElapsedTimer t;
+		t.start();
+		while(a.Pending() > 0 && t.elapsed() < 20000)
+			Spin(5);
+	};
+	for(int i = 0; i < 80; i++)
+		change(i);
+	bobs.Forget();
+	Refresh({ &bob->client });
+	CHECK(bobs.Asked(card_get, fa) >= 10 && bobs.Asked(card_get, fa) <= 65);
+	const int then = bobs.Asked(card_get, fa);
+	change(0);
+	Refresh({ &bob->client });
+	bob->client.send(fa, QStringLiteral("a message"));
+	Settle({ &bob->client });
+	CHECK(bobs.Asked(card_get, fa) <= then + 1);
+	Refresh({ &a });
+	CHECK(Texts(a, fb, false).contains(QStringLiteral("a message")));
+}
+
+// Two members go before the admin's app looks again: both are out, with one new write token for each of them
+static void GoneTogether(const QString &server, const QString &www, const QTemporaryDir &dir)
+{
+	Unsteady alices(server, www, QStringLiteral("together"));
+	auto folder = [&dir](const char *name) { return dir.filePath(QStringLiteral("together-") + QLatin1String(name)); };
+	Player alice(QStringLiteral("Alice"), folder("a"), alices.url), bob(QStringLiteral("Bob"), folder("b"), server), carol(QStringLiteral("Carol"), folder("c"), server);
+	FriendsClient &a = alice.client, &b = bob.client, &c = carol.client;
+	for(FriendsClient *x : { &a, &b, &c })
+		x->enable();
+	Settle({ &a, &b, &c });
+	// Each asks the server by its own address
+	const QString link = a.Link().section(QLatin1Char('?'), 0, 0) + QStringLiteral("?at=") + QString::fromLatin1(QUrl::toPercentEncoding(server));
+	Befriend(b, a, link);
+	Befriend(c, a, link);
+	const QString fb = b.Fingerprint(), fc = c.Fingerprint(), group_token = QStringLiteral("group_token");
+	auto count = [](const FriendsClient &x, const QString &gid, const char *who) { return x.group(gid).value(QLatin1String(who)).toList().size(); };
+	for(const bool leave : { true, false })
+	{
+		const QString gid = a.createGroup(QStringLiteral("Friday racing"), { fb, fc });
+		Settle({ &a });
+		for(int round = 0; round < 2; round++)
+			Refresh({ &b, &c, &a });
+		CHECK(count(a, gid, "members") == 3 && !b.group(gid).value(QStringLiteral("left")).toBool() && !c.group(gid).value(QStringLiteral("left")).toBool());
+		alices.Forget();
+		if(leave)
+		{
+			b.leaveGroup(gid);
+			c.leaveGroup(gid);
+			Settle({ &b, &c });
+			Refresh({ &a });
+		}
+		else
+		{
+			// The admin takes both out, one asked for twice
+			a.removeFromGroup(gid, fb, false);
+			a.removeFromGroup(gid, fb, false);
+			a.removeFromGroup(gid, fc, true);
+			Settle({ &a });
+		}
+		for(int round = 0; round < 2; round++)
+			Refresh({ &b, &c, &a });
+		CHECK(count(a, gid, "members") == 1 && count(a, gid, "banned") == (leave ? 0 : 1));
+		CHECK(b.group(gid).value(QStringLiteral("left")).toBool() && c.group(gid).value(QStringLiteral("left")).toBool());
+		CHECK(alices.Asked(group_token) == 2);
+	}
+}
+
+static int Peer(const QString &server, const QString &folder, const QString &name, int seconds, bool device)
 {
 	FriendsClient peer;
 	peer.SetServer(server);
 	peer.SetStorage(folder, QString());
 	peer.SetProfile(name, QByteArray());
-	if(!peer.Enabled())
+	if(!peer.Enabled() && !device)
 		peer.enable();
 	Settle({ &peer });
 	peer.SetActivity(QStringLiteral("Playing Peer Game on PS5"), QVariantMap());
@@ -298,6 +1295,8 @@ static int Peer(const QString &server, const QString &folder, const QString &nam
 		std::fflush(stdout);
 	});
 	QObject::connect(&peer, &FriendsClient::messageArrived, [&](const QString &chat, const QString &, const QString &text) {
+		if(device)
+			return;
 		std::printf("GOT %s %s\n", qPrintable(chat), qPrintable(text));
 		const QVariantList messages = peer.messages(chat);
 		QVariantMap got;
@@ -325,15 +1324,39 @@ static int Peer(const QString &server, const QString &folder, const QString &nam
 		}
 		peer.send(chat, QStringLiteral("echo: ") + text, got.value(QStringLiteral("id")).toString());
 	});
-	QSet<QString> gone;
+	QString step;
+	QObject::connect(&peer, &FriendsClient::changed, [&]() {
+		const QString now = (peer.LinkState() + QLatin1Char(' ') + peer.LinkCodeText()).trimmed();
+		if(now == step)
+			return;
+		step = now;
+		std::printf("STATE %s\n", qPrintable(now));
+		std::fflush(stdout);
+	});
+	QSet<QString> gone, told;
 	bool quit = false;
 	QSocketNotifier input(0, QSocketNotifier::Read);
 	QObject::connect(&input, &QSocketNotifier::activated, [&]() {
-		char line[256] = {};
+		char line[1024] = {};
 		if(!std::fgets(line, sizeof(line), stdin) || std::strncmp(line, "quit", 4) == 0)
 			quit = true;
 		else if(std::strncmp(line, "code ", 5) == 0)
 			peer.lookUp(QString::fromUtf8(line + 5).trimmed());
+		else if(std::strncmp(line, "show", 4) == 0)
+		{
+			peer.startLinking();
+			std::printf("SHOWN %s\n", qPrintable(peer.LinkText()));
+			std::fflush(stdout);
+		}
+		else if(std::strncmp(line, "confirm", 7) == 0)
+			peer.confirmLinking();
+		else if(std::strncmp(line, "join ", 5) == 0)
+			peer.joinLink(QString::fromUtf8(line + 5).trimmed());
+		else if(std::strncmp(line, "say ", 4) == 0)
+		{
+			const QString said = QString::fromUtf8(line + 4).trimmed();
+			peer.send(said.section(QLatin1Char(' '), 0, 0), said.section(QLatin1Char(' '), 1));
+		}
 	});
 	QElapsedTimer t;
 	t.start();
@@ -344,10 +1367,17 @@ static int Peer(const QString &server, const QString &folder, const QString &nam
 		// The other's messages deleted meanwhile
 		for(const QVariant &c : peer.Chats())
 		{
-			for(const QVariant &v : peer.messages(c.toMap().value(QStringLiteral("id")).toString()))
+			const QString chat = c.toMap().value(QStringLiteral("id")).toString();
+			for(const QVariant &v : peer.messages(chat))
 			{
 				const QVariantMap m = v.toMap();
 				const QString id = m.value(QStringLiteral("id")).toString();
+				if(device && !told.contains(id))
+				{
+					told.insert(id);
+					std::printf("HAS %s %s %s\n", qPrintable(chat), m.value(QStringLiteral("mine")).toBool() ? "mine" : "theirs", qPrintable(m.value(QStringLiteral("text")).toString()));
+					std::fflush(stdout);
+				}
 				if(m.value(QStringLiteral("deleted")).toBool() && !m.value(QStringLiteral("mine")).toBool() && !gone.contains(id))
 				{
 					gone.insert(id);
@@ -377,12 +1407,12 @@ int main(int argc, char **argv)
 	QCoreApplication app(argc, argv);
 	if(argc < 2)
 	{
-		std::printf("usage: friends-client-test <friends server address> [--peer <folder> <name> <seconds>]\n");
+		std::printf("usage: friends-client-test <friends server address> [--peer|--device <folder> <name> <seconds>]\n");
 		return 2;
 	}
 	const QString server = QString::fromLocal8Bit(argv[1]);
-	if(argc >= 6 && std::strcmp(argv[2], "--peer") == 0)
-		return Peer(server, QString::fromLocal8Bit(argv[3]), QString::fromLocal8Bit(argv[4]), std::atoi(argv[5]));
+	if(argc >= 6 && (std::strcmp(argv[2], "--peer") == 0 || std::strcmp(argv[2], "--device") == 0))
+		return Peer(server, QString::fromLocal8Bit(argv[3]), QString::fromLocal8Bit(argv[4]), std::atoi(argv[5]), std::strcmp(argv[2], "--device") == 0);
 	GiftVectors();
 	QTemporaryDir dir;
 	CHECK(dir.isValid());
@@ -945,8 +1975,14 @@ int main(int argc, char **argv)
 		const QVariantList devices = a3.Devices();
 		CHECK(devices.size() == 3);
 		int marked = 0;
+		QString third;
 		for(const QVariant &d : devices)
-			marked += d.toMap().value(QStringLiteral("me")).toBool() ? 1 : 0;
+		{
+			if(!d.toMap().value(QStringLiteral("me")).toBool())
+				continue;
+			marked++;
+			third = d.toMap().value(QStringLiteral("id")).toString();
+		}
 		CHECK(marked == 1);
 		b.send(fa, QStringLiteral("Three devices now?"));
 		Settle({ &b });
@@ -954,6 +1990,14 @@ int main(int argc, char **argv)
 		CHECK(Texts(a3, fb, false).contains(QStringLiteral("Three devices now?")));
 		a3.disable();
 		Settle({ &a3 });
+		// It is off the card, which her other devices only ask for again after a while. Taken off their lists as well,
+		// they know it at once: the group below needs the one that acts for her to be one that is still there
+		for(FriendsClient *device : { &a, &a2 })
+		{
+			device->removeDevice(third);
+			Settle({ device });
+			CHECK(device->Devices().size() == 2);
+		}
 		// A link that was never made leads nowhere
 		FriendsClient a4;
 		a4.SetStorage(dir.filePath(QStringLiteral("a4")), QString());
@@ -1268,6 +2312,16 @@ int main(int argc, char **argv)
 	// Off the card first, then the folder is emptied
 	Settle({ &a2 });
 	CHECK(!QFile::exists(dir.filePath(QStringLiteral("a2/friends.dat"))));
+
+	KeyOutOfReach(server, dir);
+	if(!www.isEmpty())
+	{
+		CardWithoutAnswer(server, www, dir);
+		LateDevices(server, www, dir);
+		TakenOff(server, www, dir);
+		Paced(server, www, dir);
+		GoneTogether(server, www, dir);
+	}
 
 	std::printf("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

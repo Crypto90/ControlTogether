@@ -79,15 +79,20 @@ in the tray, and moderation: blocking people, and removing and banning them from
   the old device hands over, sealed: the identity's private keys, the friends, the groups and the
   settings, and if wanted the chat history. The new device makes its own prekeys, the card gets the
   new device, and friends' devices start conversations with it by themselves. The private keys of
-  the old device's conversations are never copied: a device's ratchets are its own.
+  the old device's conversations are never copied: a device's ratchets are its own. In groups the new
+  device reads on where the old one is, whoever writes.
 - **Removing a device** (lost, sold) from any other device of the player: it leaves the card, and
-  friends stop sealing anything for it. **New identity** is for when the identity's own keys may
-  have been stolen: friends then see "Mara's keys changed" and have to confirm, as in Signal.
+  friends stop sealing anything for it. In the groups the other members' apps hear of it at their next
+  look at the server, however long they were closed, and their next messages come with new keys that it
+  does not get.
+  **New identity** is for when the identity's own keys may have been stolen: friends then see "Mara's
+  keys changed" and have to confirm, as in Signal.
 - **Lost all devices, lost friends.** Without accounts there is nothing to recover from. So the app
   and the page offer a **backup**: a file with the identity's keys, the friends, the groups and,
   if wanted, the history, sealed with a passphrase the player chooses (PBKDF2, which both WebCrypto
   and OpenSSL have, with many rounds). Restoring it makes a new device of the same identity; the
-  conversations with friends start anew by themselves.
+  conversations with friends start anew by themselves, and in groups it reads what is written from
+  then on.
 
 ### 2. Becoming friends
 
@@ -198,8 +203,10 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
   once with the writer's next chain key, signed, and put into the group box once; every member can
   open it, nobody can open earlier ones from a later key. When somebody leaves, is removed or banned,
   and at the latest every week, every device makes a new sender key for the others: a removed member
-  cannot read on, and a stolen key stops working. A note stays in the group box until every member's
-  device has it, at most 30 days.
+  cannot read on, and a stolen key stops working. A member's device that comes later (linked, or from a
+  backup) gets every other device's key as it is by then, for what is written from then on; if one
+  never came, it asks for it. A note stays in the group box until every member's device has it, at
+  most 30 days.
 - **What a message can be:** text with emoji and links (with the preview the writer's app makes, as
   in sessions, sealed with the message so the others never open the link; a browser shows previews
   but makes none), a join card ("Mara invites you to Friday racing", with **Join**), a plan (below),
@@ -221,7 +228,11 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
   says what does, and what goes with it. In a browser that is deleting the page's data, in the Android
   app the app's data, on an iPhone or iPad the app; after that a backup or another device brings the
   friends back. On a computer **Switch on friends** reads the file once more and keeps one that still
-  cannot be read as `friends-….unreadable` beside the new one. Switched on again while the server is
+  cannot be read as `friends-….unreadable` beside the new one. The app asks the password store for the
+  file's key as it starts and keeps it until it quits, so a store that is locked later changes nothing.
+  A new key never takes the place of one the store may still have for a file put aside: it is kept
+  next to the new file (`friends.key`, which only this user can read) until the store gives its own
+  again. As it starts, the app tries both. Switched on again while the server is
   still being told that they are switched off (10 seconds at most), it starts new as well and keeps the
   old file in the same way.
 - **Read and typing:** "seen" is kept per chat and told to the others in the next message or status;
@@ -242,6 +253,16 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
 - **Block somebody** (a friend, a stranger who sent a request, a player in a session): their write
   token for one's inboxes is withdrawn on the server, their requests are dropped, a new friends key
   goes to everybody else, and their messages in shared groups are hidden on one's own devices.
+- **The private invite of a computer** stays from session to session, and a friend may have it. So the question
+  before removing or blocking a friend has one choice, on at first: **Also make a new private invite**. It is
+  the invite of the computer you answer on, and it counts at once: a private session that runs goes on with the new
+  one, which everybody in it is handed. That friend leaves it first, if they are in: known by their friends identity
+  where their app answers to it, otherwise by their name. When nobody in the session is recognised as them, everybody
+  stays, the new invite goes only to players whose app proved that they are somebody else, and a notice tells you:
+  remove the player yourself if one of them is that friend, and send the new invite to who needs it. A session that is
+  just getting its console back, or waking it, comes back with the new invite. Nobody is connected then who could be
+  handed it, so a notice tells you to send it to who was in. Off, the invite stays. Phones and tablets have a new
+  invite for every session, so there is nothing to choose.
 - **Groups:** the one who made a group and the admins they choose can **remove** members and **ban**
   them: everybody's sender keys are made anew without them, and the group box refuses the banned
   one's token. **Who can add people** is a group setting. Who is in a group is part of the group's
@@ -341,7 +362,7 @@ behind a reverse proxy.
 | Friend code aliases | 30 days after the last put (the apps put theirs every few days) | 1 per identity, 256 bytes; 20 lookups an hour from one address |
 | Status notes | 3 minutes | 1 per identity, 2 KB |
 | Inboxes (one per device) | 30 days undelivered | 1000 notes, 8 KB each |
-| Group boxes | until all members' devices have them, at most 30 days | 2000 notes |
+| Group boxes | until all members' devices have them, at most 30 days | 2000 messages; apart from them 32 MB of what the members' apps send each other (sender keys) |
 | Push subscriptions (web only) | until the browser drops them | 1 per browser |
 | Ban list | kept | by the operator |
 

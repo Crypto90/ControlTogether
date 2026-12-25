@@ -415,6 +415,13 @@ public:
     QVariantMap coplayQueue() const;
     /** Leaves a streamer's viewer queue (or forgets that the turn is over). */
     Q_INVOKABLE void coplayQueueLeave();
+    /**
+     * A new private invite, at once also in a private session that runs, or that waits for its console. With `fp` and
+     * `name`: of a friend who was just removed or blocked, and who leaves that session first, if they are in.
+     */
+    Q_INVOKABLE void coplayNewInvite(const QString &fp = QString(), const QString &name = QString());
+    /** The name from the chat on our place there is not ours: a new code to type, and the place stays. */
+    Q_INVOKABLE void coplayQueueNewCode();
     /** The turn's sounds of the page and the phones: when we are next, and when it is our turn. */
     Q_INVOKABLE void playTurnSound(bool now);
     /**
@@ -587,6 +594,9 @@ private:
     void updateStreamShortcut();
     QString getExecutable();
     void teardownSession();
+    void dropUnannouncedSession();
+    /** The last sessionChanged told of a session. */
+    bool session_announced = false;
     void finishSession();
     // Getting a lost console session back, see qmlbackend.cpp
     bool scheduleConsoleReconnect();

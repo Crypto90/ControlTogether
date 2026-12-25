@@ -3,7 +3,7 @@
 // Runs first in the frames of the live pages that hold the desktop's own OBS pages
 // (gui/res/overlay/scene.js, alerts.js, twitch.js, copied into the app as web/live/obs/): what those
 // pages ask the desktop's overlay server for (fetch /scene/data, /alerts/data, /twitch/data,
-// /layout?..., EventSource /events) comes from the page around them (window.parent.ctLiveObs), and
+// /layout?..., feed.js) comes from the page around them (window.parent.ctLiveObs), and
 // their own sound (new Audio, the scenes' Web Audio music) stays silent: the stream's sound comes
 // through the app. Then it loads the page's own style and scripts, by their place next to this frame.
 //
@@ -41,8 +41,8 @@
     return realFetch ? realFetch(input, init) : Promise.reject(new Error('no fetch'));
   };
 
-  /** /events of the overlay server: the page around sends what changed. */
-  window.EventSource = function () {
+  /** The overlay server's feed (gui/res/overlay/feed.js): the page around sends what changed, and puts the webcams in. */
+  window.psrptFeed = function () {
     const handlers = new Map();
     const source = {
       readyState: 1,

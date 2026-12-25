@@ -137,7 +137,8 @@ next sessions are the ones made in the app.
 1. Before the first group: `control` with `{"policy": "turns", "turnMinutes": 15,
    "hostTakesTurns": false, "guestSystemButtons": false}` and `lock` with
    `{"locked": false}`.
-2. Hand the group the `web` (or `app`) invite from `/v1/status`.
+2. Hand the group the `web` (or `app`) invite from `/v1/status`. Read it anew for each session: after one
+   with the [viewer queue](viewer-queue.md) or a [room link](supporters.md#the-room-link) on, the next has another.
 3. Watch `/v1/events`: who is here, whose turn it is.
 4. Near the end of the slot: `say` a warning.
 5. At the end: `start-over`. Everybody of this group is out, the next group gets
@@ -164,6 +165,10 @@ the last session):
 | `share` | `am start -a net.gamernova.controltogether.action.SHARE` (this device's screen; Android asks first) | **Share this device** (iOS's window starts it) |
 | `stream <console>` | `am start -a net.gamernova.controltogether.action.PLAY --es console "<its name or address>"` | **Play my console** |
 | `list` | `LIST` below | the consoles **Play my console** offers |
+
+`join` asks on the screen before it joins, as for every invite from outside the app:
+whose session it is, and whether the microphone is on. The icon's own shortcut to the
+last session does not.
 
 **The local automation** is off until it is switched on: **Settings → Automation →
 Local automation**.

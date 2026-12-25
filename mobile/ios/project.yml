@@ -3,7 +3,7 @@
 # Needs build/CTCore.xcframework (scripts/build-core.sh). See mobile/README.md.
 # Two targets: the app, and the broadcast extension that shares this device's screen ("This device"),
 # embedded in it. Both are in the app group group.net.gamernova.controltogether (Entitlements/), which
-# signing must allow.
+# signing must allow; a copy signed again may name it anew (Shared/ShareChannel.swift reads the name as it runs).
 name: ControlTogether
 options:
   bundleIdPrefix: net.gamernova

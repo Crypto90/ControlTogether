@@ -64,6 +64,22 @@ fun StopDialog(ask: StopAsk, onRest: () -> Unit, onLeave: () -> Unit, onKeepPlay
 }
 
 /**
+ * An invite from outside the app: whose it is, and whether to join (OutsideInvite). `microphone` and `webcam`: what
+ * Settings switch on at the start of a session, which happens only with the answer that says so. Back and B close it.
+ */
+@Composable
+fun OutsideInviteDialog(invite: net.gamernova.controltogether.OutsideInvite, microphone: Boolean, webcam: Boolean, playing: Boolean, session: Boolean,
+    onJoin: (quiet: Boolean) -> Unit, onClose: () -> Unit) {
+    CtDialog(DialogSpec(
+        title = invite.title, text = invite.words(webcam, playing, session), kicker = "Invite", icon = "people",
+        primary = invite.join, onPrimary = { onJoin(true) },
+        secondary = invite.joinWith(microphone, webcam).ifEmpty { null }, onSecondary = { onJoin(false) },
+        tertiary = "Not now", onTertiary = onClose,
+        cancelIsSecondary = false, onDismiss = onClose,
+    ))
+}
+
+/**
  * Reconnect by itself: what it waits for, and Leave (a guest) or Cancel (one's own console), as the
  * desktop's banner at the top of the game (StreamView's reconnectBanner); Back does the same.
  * `active` false: the stream menu is open over it: Back and the remote stay the menu's (Remote.kt).

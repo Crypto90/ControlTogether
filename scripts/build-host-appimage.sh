@@ -15,7 +15,7 @@
 #                               the app's AppImage, and so does "… psrpt-host install"
 #
 # Run by scripts/ci/build-linux.sh after scripts/build-appimage.sh, which built both programs
-# (build_appimage/gui) and fetched linuxdeploy and its Qt plugin (appimage/). Result:
+# (build_appimage/gui) and fetched linuxdeploy, its Qt plugin and the runtime (appimage/). Result:
 # appimage/psrpt-host.AppImage (build-linux.sh names the release's file).
 #
 #   scripts/build-host-appimage.sh [APPDIR]
@@ -48,12 +48,19 @@ for tool in linuxdeploy linuxdeploy-plugin-qt; do
 	fi
 done
 
+export LDAI_RUNTIME_FILE="$ROOT/appimage/runtime-$ARCH"
+[ -f "$LDAI_RUNTIME_FILE" ] || { echo "$LDAI_RUNTIME_FILE is missing: run scripts/build-appimage.sh first" >&2; exit 1; }
+
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
 install -m 755 build_appimage/gui/psrpt-host build_appimage/gui/psrpt-pin-overlay "$appdir/usr/bin/"
 # OpenH264's licence, where it is linked in (scripts/build-ffmpeg.sh)
 if [ -f /usr/share/doc/openh264/copyright ]; then
 	install -D -m 644 /usr/share/doc/openh264/copyright "$appdir/usr/share/doc/openh264/copyright"
+fi
+# The same for OpenSSL (scripts/build-openssl.sh)
+if [ -f /usr/share/doc/openssl3/copyright ]; then
+	install -D -m 644 /usr/share/doc/openssl3/copyright "$appdir/usr/share/doc/openssl3/copyright"
 fi
 # Where the build had libwayland-dev (scripts/ci/build-linux.sh): without it KDE's desktop asks on its screen
 if [ -x build_appimage/gui/controltogether-capture ]; then
@@ -99,12 +106,17 @@ APPRUN
 chmod 755 appimage/psrpt-host-AppRun
 # libva stays the system's (--exclude-library below); a system without any gets this copy
 scripts/appimage-libva-fallback.sh "$appdir"
+# The Qt plugin's start script goes nowhere, as in scripts/build-appimage.sh: AppRun stays the one above
+mkdir -p "$appdir/apprun-hooks"
+ln -sf /dev/null "$appdir/apprun-hooks/linuxdeploy-plugin-qt-hook.sh"
 
 cd appimage
 # Only what the two programs need: the xcb platform for the PIN's window, and the offscreen one,
 # with which the build checks that the PIN's card draws with the libraries in the AppImage
 export EXTRA_PLATFORM_PLUGINS="libqoffscreen.so"
 unset EXTRA_QT_MODULES QML_SOURCES_PATHS
+# Both of OpenSSL's libraries, as in the app's AppImage: Qt's TLS opens libssl.so.3 by its name
+OPENSSL_LIB_DIR="$(pkg-config --variable=libdir openssl)"
 LDAI_OUTPUT="psrpt-host-$ARCH.AppImage" ./linuxdeploy-"$ARCH".AppImage \
 	--appdir="$appdir" \
 	-e "$appdir/usr/bin/psrpt-host" \
@@ -112,6 +124,8 @@ LDAI_OUTPUT="psrpt-host-$ARCH.AppImage" ./linuxdeploy-"$ARCH".AppImage \
 	-d "$appdir/usr/share/applications/psrpt-host.desktop" \
 	-i psrpt-host.svg \
 	--custom-apprun=psrpt-host-AppRun \
+	--library="$OPENSSL_LIB_DIR/libssl.so.3" \
+	--library="$OPENSSL_LIB_DIR/libcrypto.so.3" \
 	--plugin qt \
 	--exclude-library='libva*' \
 	--exclude-library='libvulkan*' \

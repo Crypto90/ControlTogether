@@ -337,7 +337,8 @@ void ct_session_set_ticket(ct_session *session, const char *ticket);
 
 /*
  * The host: the viewer queue on or off, after ct_host_start. On only with a relay (the state's queue
- * "allowed"); off ends every turn. While it is on, nobody without a ticket gets in by themselves
+ * "allowed"); off ends every turn, and the room gets a new invite, which who is in is handed
+ * and the state's "notice" tells of. While it is on, nobody without a ticket gets in by themselves
  * (they knock), and the room link leads to the queue instead of the room. This and the queue's other
  * calls never wait: the queue's thread does them in turn, and the state callback says it a moment later.
  *
@@ -373,7 +374,7 @@ void ct_host_queue_own(ct_host *host, const char *entry, int which, int on);
 void ct_host_queue_chat(ct_host *host, const char *twitch_login, int reads);
 /*
  * A viewer typed "!join CODE" in one of them (live.html's {type:'queue-join', "code","account","login","name",
- * "badges":["sub","vip","mod","broadcaster"]}, passed on as it is): that place in line is that account's.
+ * "badges":["sub","vip","mod","broadcaster"]}, passed on as it is): that place in line gets that account's name.
  */
 void ct_host_queue_join(ct_host *host, const char *json);
 /*

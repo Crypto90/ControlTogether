@@ -54,6 +54,16 @@ C.SettingsPage {
         "stream.offline": qsTr("Going offline")
     })
 
+    /** The events that are missing for the moment and asked for again, for the player to read. */
+    readonly property string missing: {
+        const names = [];
+        for (const s of twitch && twitch.events === "on" ? twitch.subscriptions : []) {
+            if (s.again)
+                names.push(eventNames[s.type] || s.type);
+        }
+        return names.join(", ");
+    }
+
     C.SettingsGroup {
         title: qsTr("Your account")
 
@@ -151,10 +161,12 @@ C.SettingsPage {
         C.SettingsRow {
             title: {
                 const s = page.twitch ? page.twitch.events : "off";
-                return s === "on" ? qsTr("Receiving events") : s === "connecting" ? qsTr("Connecting to Twitch…")
+                return s === "on" ? (page.missing ? qsTr("Some events are missing, trying again") : qsTr("Receiving events"))
+                     : s === "connecting" ? qsTr("Connecting to Twitch…")
                      : s === "error" ? qsTr("Connection lost, trying again") : qsTr("Not connected");
             }
-            subtitle: page.twitch && page.twitch.channelLive ? qsTr("Your channel is live on Twitch right now.") : ""
+            subtitle: page.missing ? qsTr("Missing right now: %1.").arg(page.missing)
+                     : page.twitch && page.twitch.channelLive ? qsTr("Your channel is live on Twitch right now.") : ""
             textMinimum: 200
 
             C.Badge {
@@ -188,8 +200,8 @@ C.SettingsPage {
                 textMinimum: 200
 
                 C.Badge {
-                    tone: modelData.ok ? "good" : "neutral"
-                    text: modelData.ok ? qsTr("On") : qsTr("Not available")
+                    tone: modelData.ok ? "good" : modelData.again ? "wait" : "neutral"
+                    text: modelData.ok ? qsTr("On") : modelData.again ? qsTr("Trying again") : qsTr("Not available")
                 }
             }
         }

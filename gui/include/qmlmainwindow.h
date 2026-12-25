@@ -466,7 +466,8 @@ private:
     Settings *settings = {};
 
     QmlBackend *backend = {};
-    StreamSession *session = {};
+    /** As sessionChanged says it. Gone before that where a sleeping console is woken for a room, or shared next. */
+    QPointer<StreamSession> session;
     AVBufferRef *vulkan_hw_dev_ctx = nullptr;
     std::atomic<double> queue_depth_average{0.0};
     QAtomicInteger<int> queue_depth_cached = 0;

@@ -13,8 +13,9 @@ screen, as the desktop app's Host page does.
 
 ## What they do
 
-- **Join** with the invite link (pasted, or opened from a message: links open the app), with the
-  **room code** from the host's screen, or from the list of **public rooms**.
+- **Join** with the invite link (pasted, or opened from a message: links open the app, which asks
+  before it joins and keeps the microphone off), with the **room code** from the host's screen, or
+  from the list of **public rooms**. A phone or tablet stays in the session behind another app.
 - **The picture** decoded by the device's own hardware, shown as soon as each frame is ready;
   H.264 and H.265. **The game's sound.**
 - **Controllers** by the place of their buttons (the bottom one is Cross / A): DualSense, DualShock 4,
@@ -68,8 +69,10 @@ Options? Settings › My Fire TV › About, press the device name seven times). 
 computer with `adb connect <its address>` and `adb install ControlTogether-…-android.apk` once
 Network debugging is on (Developer options).
 
-**iPhone and iPad:** the `.ipa` is unsigned. Sign and install it with your own Apple ID through
-**Sideloadly** (Windows, macOS) or **AltStore**. With a free Apple ID the app works for 7 days, then
+**iPhone and iPad:** the `.ipa` carries no developer's signature. Sign and install it with your own
+Apple ID through **Sideloadly** (Windows, macOS) or **AltStore**. Sharing the iPhone's own screen (This
+device) needs the app group that the app and its broadcast extension have in common: AltStore signs
+both with it, Sideloadly has not been tried. With a free Apple ID the app works for 7 days, then
 it is installed the same way again; iOS 16 and newer ask once to switch on Developer Mode
 (Settings › Privacy & Security). An Apple Developer account would make that a year, and the App Store
 would need one.

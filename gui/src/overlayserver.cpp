@@ -14,6 +14,7 @@
 #include <coplay/protocol.h>
 
 #include <QBuffer>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -22,6 +23,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <algorithm>
 #include <cmath>
 #include <QRegularExpression>
 #include <QTcpSocket>
@@ -31,6 +33,13 @@ static const int kMaxRequestBytes = 8192;
 static const int kTickMs = 16; // one update per frame at 60 fps
 static const qint64 kKeepaliveMs = 10000;
 static const char kResourceRoot[] = ":/overlay";
+// The pages' WebSocket (RFC 6455): the kinds of frames, and what the first byte of one that is not text says
+enum : quint8 { kFrameText = 0x1, kFrameBinary = 0x2, kFrameClose = 0x8, kFramePing = 0x9, kFramePong = 0xa };
+enum : char { kFeedVoice = 1, kFeedCam = 2 };
+// A page that is so far behind gets no new state and webcams until it has caught up, so that its sound does not have
+// to wait behind them; late sound is worse than a gap
+static const qint64 kLateMs = 200;
+static const qint64 kLateSoundMs = 500;
 
 OverlayServer::OverlayServer(Settings *settings, QObject *parent)
 	: QObject(parent), settings(settings)
@@ -119,7 +128,7 @@ void OverlayServer::OnEmote(const QVariantMap &emote)
 	const QByteArray json = QJsonDocument(e).toJson(QJsonDocument::Compact);
 	for(QTcpSocket *socket : std::as_const(event_clients))
 	{
-		if(!scene_clients.contains(socket) && !alert_clients.contains(socket) && socket->bytesToWrite() < 256 * 1024)
+		if(!scene_clients.contains(socket) && !alert_clients.contains(socket) && Behind(socket) < 256 * 1024)
 			SendEvent(socket, "emote", json);
 	}
 }
@@ -258,6 +267,7 @@ void OverlayServer::OnNewConnection()
 				scenes->SetPageClients(static_cast<int>(scene_clients.size()));
 			alert_clients.removeAll(socket);
 			cam_clients.remove(socket);
+			pages.remove(socket);
 			if(voice_clients.removeAll(socket))
 				UpdateVoiceTap();
 			UpdateTimer();
@@ -271,7 +281,10 @@ void OverlayServer::OnReadyRead(QTcpSocket *socket)
 	auto it = pending.find(socket);
 	if(it == pending.end())
 	{
-		socket->readAll(); // an event stream: the page has nothing to say
+		if(pages.contains(socket))
+			OnPageData(socket);
+		else
+			socket->readAll(); // an event stream: the page has nothing to say
 		return;
 	}
 	it.value().append(socket->readAll());
@@ -308,6 +321,18 @@ void OverlayServer::OnReadyRead(QTcpSocket *socket)
 	{
 		query = target.mid(query_at + 1);
 		target.truncate(query_at);
+	}
+	if(target == QLatin1String("/feed"))
+	{
+		// Browsers say with every WebSocket whose page opens it
+		const QByteArray key = headers.value("sec-websocket-key");
+		if(!own_page)
+			Respond(socket, 403, "text/plain", "Only this overlay's own pages are answered");
+		else if(parts[0] != "GET" || key.isEmpty() || headers.value("upgrade").toLower() != "websocket")
+			Respond(socket, 400, "text/plain", "Bad request");
+		else
+			StartEvents(socket, query, key);
+		return;
 	}
 	Handle(socket, parts[0], QUrl::fromPercentEncoding(target.toUtf8()), query, own_page);
 }
@@ -381,7 +406,7 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 	}
 	// Entrances (web/js/entrances.js draws them as the page does), their drawings from the app: Pop in's
 	// resources, a premium entrance's kept file (LiveEntrances)
-	else if(path == "/js/entrances.js" || path == "/js/entrancemotion.js" || path == "/js/entrancefiles.js")
+	else if(path == "/js/entrances.js" || path == "/js/entrancedraw.js" || path == "/js/entrancemotion.js" || path == "/js/entrancefiles.js")
 		ServeResource(socket, path, false);
 	// The looks' entrances that came as data (style, colours, words), and their typefaces
 	else if(path == "/entrances/list.json")
@@ -521,7 +546,7 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 		else
 			Respond(socket, 404, "text/plain", "Not found");
 	}
-	else if(path == "/overlay.css" || path == "/overlay.js" || path == "/pad.js")
+	else if(path == "/overlay.css" || path == "/overlay.js" || path == "/pad.js" || path == "/feed.js")
 		ServeResource(socket, path, false);
 	else if(path == "/favicon.ico")
 		Respond(socket, 204, "image/x-icon", QByteArray(), true); // browsers ask; there is none
@@ -551,8 +576,9 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 		Respond(socket, 200, "application/json", ConfigJson());
 	else if(path == "/state")
 		Respond(socket, 200, "application/json", StateJson());
+	// What /feed brings, each by itself, for a page that was loaded from an app before 1.4.7 and for addresses in use
 	else if(path == "/events")
-		StartEvents(socket, query.split('&').contains(QStringLiteral("scene=1")), query.split('&').contains(QStringLiteral("alerts=1")));
+		StartEvents(socket, query);
 	else if(path == "/voice")
 		StartVoice(socket);
 	else if(path.startsWith("/cam/"))
@@ -704,12 +730,24 @@ void OverlayServer::ServeFile(QTcpSocket *socket, const QString &path, const QBy
 	Respond(socket, 200, type, file.readAll(), true);
 }
 
-void OverlayServer::StartEvents(QTcpSocket *socket, bool scene_page, bool alert_page)
+void OverlayServer::StartEvents(QTcpSocket *socket, const QString &query, const QByteArray &key)
 {
-	socket->write("HTTP/1.1 200 OK\r\n"
-		"Content-Type: text/event-stream\r\n"
-		"Cache-Control: no-cache\r\n"
-		"Connection: keep-alive\r\n\r\n");
+	const QStringList options = query.split('&');
+	const bool scene_page = options.contains(QStringLiteral("scene=1"));
+	const bool alert_page = options.contains(QStringLiteral("alerts=1"));
+	if(key.isEmpty())
+		socket->write("HTTP/1.1 200 OK\r\n"
+			"Content-Type: text/event-stream\r\n"
+			"Cache-Control: no-cache\r\n"
+			"Connection: keep-alive\r\n\r\n");
+	else
+	{
+		socket->write("HTTP/1.1 101 Switching Protocols\r\n"
+			"Upgrade: websocket\r\n"
+			"Connection: Upgrade\r\n"
+			"Sec-WebSocket-Accept: " + QCryptographicHash::hash(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", QCryptographicHash::Sha1).toBase64() + "\r\n\r\n");
+		pages.insert(socket, Page());
+	}
 	socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
 	event_clients.append(socket);
 	SendEvent(socket, "config", ConfigJson());
@@ -779,7 +817,156 @@ void OverlayServer::SendPicture(QTcpSocket *socket, const QByteArray &jpeg)
 
 void OverlayServer::SendEvent(QTcpSocket *socket, const QByteArray &event, const QByteArray &json)
 {
-	socket->write("event: " + event + "\ndata: " + json + "\n\n");
+	if(pages.contains(socket))
+		SendFrame(socket, kFrameText, event + "\n" + json);
+	else
+		socket->write("event: " + event + "\ndata: " + json + "\n\n");
+}
+
+void OverlayServer::SendFrame(QTcpSocket *socket, quint8 kind, const QByteArray &payload)
+{
+	QByteArray head(1, static_cast<char>(0x80 | kind));
+	const quint64 n = static_cast<quint64>(payload.size());
+	const int bytes = n < 126 ? 0 : (n < 65536 ? 2 : 8);
+	head.append(static_cast<char>(bytes == 0 ? n : (bytes == 2 ? 126 : 127)));
+	for(int i = bytes - 1; i >= 0; i--)
+		head.append(static_cast<char>((n >> (8 * i)) & 0xff));
+	socket->write(head);
+	socket->write(payload);
+}
+
+qint64 OverlayServer::Behind(QTcpSocket *socket) const
+{
+	qint64 bytes = socket->bytesToWrite();
+	const auto page = pages.constFind(socket);
+	if(page != pages.constEnd())
+	{
+		for(const Page::Cam &cam : page->cams)
+			bytes -= cam.waiting;
+	}
+	return bytes;
+}
+
+void OverlayServer::OnPageData(QTcpSocket *socket)
+{
+	QByteArray in = pages[socket].in + socket->readAll();
+	while(in.size() >= 2)
+	{
+		const quint8 first = static_cast<quint8>(in[0]);
+		int size = static_cast<quint8>(in[1]) & 0x7f;
+		int at = 2;
+		// A page masks what it says, and says little: no message in parts and none longer than a request
+		if(!(first & 0x80) || !(in[1] & 0x80) || size == 127)
+		{
+			socket->abort();
+			return;
+		}
+		if(size == 126)
+		{
+			if(in.size() < 4)
+				break;
+			size = (static_cast<quint8>(in[2]) << 8) | static_cast<quint8>(in[3]);
+			at = 4;
+		}
+		if(size > kMaxRequestBytes)
+		{
+			socket->abort();
+			return;
+		}
+		if(in.size() < at + 4 + size)
+			break;
+		QByteArray payload = in.mid(at + 4, size);
+		for(int i = 0; i < size; i++)
+			payload[i] = static_cast<char>(payload[i] ^ in[at + i % 4]);
+		in.remove(0, at + 4 + size);
+		const quint8 kind = first & 0x0f;
+		if(kind == kFrameClose)
+		{
+			SendFrame(socket, kFrameClose, payload.left(2));
+			socket->disconnectFromHost();
+			return;
+		}
+		if(kind == kFramePing)
+			SendFrame(socket, kFramePong, payload);
+		else if(kind == kFrameText)
+			OnPageText(socket, payload);
+	}
+	const auto page = pages.find(socket);
+	if(page != pages.end())
+		page->in = in;
+}
+
+void OverlayServer::OnPageText(QTcpSocket *socket, const QByteArray &json)
+{
+	const QJsonObject said = QJsonDocument::fromJson(json).object();
+	Page &page = pages[socket];
+	if(said.contains("there"))
+	{
+		page.asked_ms = 0;
+		page.answered_ms = QDateTime::currentMSecsSinceEpoch();
+	}
+	if(said.contains("seen"))
+	{
+		for(Page::Cam &cam : page.cams)
+		{
+			if(cam.slot == said["seen"].toInt(-1))
+				cam.waiting = 0;
+		}
+		SendPictures(socket, page);
+	}
+	if(said.contains("cams"))
+	{
+		QList<Page::Cam> cams;
+		const auto of = [](const QList<Page::Cam> &list, int slot) {
+			return std::find_if(list.begin(), list.end(), [slot](const Page::Cam &cam) { return cam.slot == slot; });
+		};
+		for(const QJsonValue &v : said["cams"].toArray())
+		{
+			Page::Cam cam;
+			cam.slot = v.toInt(-1);
+			if(cam.slot < 0 || cam.slot > 255 || of(cams, cam.slot) != cams.end())
+				continue;
+			const auto had = of(page.cams, cam.slot);
+			cams.append(had != page.cams.end() ? *had : cam);
+		}
+		page.cams = cams;
+	}
+	if(said.contains("voice") && said["voice"].toBool() != voice_clients.contains(socket))
+	{
+		if(said["voice"].toBool())
+			voice_clients.append(socket);
+		else
+			voice_clients.removeAll(socket);
+		UpdateVoiceTap();
+	}
+}
+
+void OverlayServer::SendPictures(QTcpSocket *socket, Page &page)
+{
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	for(Page::Cam &cam : page.cams)
+	{
+		if(session && session->CoPlayLeftOut(cam.slot))
+		{
+			// As in Tick(): their last picture does not stay where it was shown
+			if(cam.serial)
+				SendFrame(socket, kFrameBinary, QByteArray(1, kFeedCam) + static_cast<char>(cam.slot) + BlackJpeg());
+			cam.serial = 0;
+			continue;
+		}
+		// One picture at a time, the next when the page has shown it (one that does not say so for two seconds gets
+		// the next all the same)
+		if(!session || page.Late(now) >= kLateMs || (cam.waiting > 0 && now - cam.sent_ms < 2000))
+			continue;
+		quint64 serial = 0;
+		const QByteArray jpeg = session->CoPlayCamJpeg(cam.slot, &serial);
+		if(jpeg.isEmpty() || serial == cam.serial)
+			continue;
+		cam.serial = serial;
+		cam.waiting = static_cast<int>(jpeg.size());
+		cam.sent_ms = now;
+		SendFrame(socket, kFrameBinary, QByteArray(1, kFeedCam) + static_cast<char>(cam.slot) + jpeg);
+	}
 }
 
 void OverlayServer::Tick()
@@ -791,9 +978,14 @@ void OverlayServer::Tick()
 		{
 			for(QTcpSocket *socket : std::as_const(voice_clients))
 			{
-				// Late sound is worse than a gap
-				if(socket->bytesToWrite() < 96 * 1024)
-					socket->write(audio);
+				const auto page = pages.constFind(socket);
+				if(page == pages.constEnd())
+				{
+					if(socket->bytesToWrite() < 96 * 1024)
+						socket->write(audio);
+				}
+				else if(page->Late(QDateTime::currentMSecsSinceEpoch()) < kLateSoundMs)
+					SendFrame(socket, kFrameBinary, QByteArray(1, kFeedVoice) + '\0' + audio);
 			}
 		}
 	}
@@ -833,7 +1025,7 @@ void OverlayServer::Tick()
 			last_alert = alert;
 			for(QTcpSocket *socket : std::as_const(alert_clients))
 			{
-				if(socket->bytesToWrite() < 256 * 1024)
+				if(Behind(socket) < 256 * 1024)
 					SendEvent(socket, "alert", alert);
 			}
 		}
@@ -847,7 +1039,7 @@ void OverlayServer::Tick()
 			last_twitch = tw;
 			for(QTcpSocket *socket : std::as_const(event_clients))
 			{
-				if(!scene_clients.contains(socket) && !alert_clients.contains(socket) && socket->bytesToWrite() < 256 * 1024)
+				if(!scene_clients.contains(socket) && !alert_clients.contains(socket) && Behind(socket) < 256 * 1024)
 					SendEvent(socket, "twitch", tw);
 			}
 		}
@@ -862,7 +1054,7 @@ void OverlayServer::Tick()
 			last_scene = scene;
 			for(QTcpSocket *socket : std::as_const(scene_clients))
 			{
-				if(socket->bytesToWrite() < 256 * 1024)
+				if(Behind(socket) < 256 * 1024)
 					SendEvent(socket, "scene", scene);
 			}
 		}
@@ -874,27 +1066,54 @@ void OverlayServer::Tick()
 		last_chat = chat;
 		for(QTcpSocket *socket : std::as_const(event_clients))
 		{
-			if(socket->bytesToWrite() < 256 * 1024)
+			if(Behind(socket) < 256 * 1024)
 				SendEvent(socket, "chat", chat);
 		}
 	}
 	QByteArray state = StateJson();
 	qint64 now = QDateTime::currentMSecsSinceEpoch();
-	if(state != last_state)
+	const bool news = state != last_state;
+	for(QTcpSocket *socket : std::as_const(event_clients))
+	{
+		// A page that does not keep up gets the next state instead of a growing backlog, and the last one in any case
+		const auto page = pages.find(socket);
+		if(page == pages.end())
+		{
+			if(news && socket->bytesToWrite() < 256 * 1024)
+				SendEvent(socket, "state", state);
+		}
+		else if(news || page->state_due)
+		{
+			page->state_due = page->Late(now) >= kLateMs;
+			if(!page->state_due)
+				SendEvent(socket, "state", state);
+		}
+	}
+	if(news)
 	{
 		last_state = state;
 		last_keepalive_ms = now;
-		for(QTcpSocket *socket : std::as_const(event_clients))
-		{
-			// A page that does not keep up gets the next state instead of a growing backlog
-			if(socket->bytesToWrite() < 256 * 1024)
-				SendEvent(socket, "state", state);
-		}
 	}
 	else if(now - last_keepalive_ms > kKeepaliveMs)
 	{
 		last_keepalive_ms = now;
 		for(QTcpSocket *socket : std::as_const(event_clients))
-			socket->write(": keep-alive\n\n");
+		{
+			if(pages.contains(socket))
+				SendFrame(socket, kFramePing, QByteArray());
+			else
+				socket->write(": keep-alive\n\n");
+		}
+	}
+	for(auto it = pages.begin(); it != pages.end(); ++it)
+	{
+		// How far behind a page is: how long it takes to answer this, behind everything sent before
+		if(!it->asked_ms && now - it->answered_ms >= 50)
+		{
+			it->asked_ms = now;
+			SendEvent(it.key(), "there", "1");
+		}
+		// The webcams last: everything else goes ahead of them
+		SendPictures(it.key(), it.value());
 	}
 }

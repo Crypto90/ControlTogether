@@ -23,6 +23,7 @@ rm -rf appimage && mkdir -p appimage
 
 scripts/fetch-protoc.sh appimage
 export PATH="`pwd`/appimage/protoc/bin:$PATH"
+scripts/build-openssl.sh appimage
 scripts/build-ffmpeg.sh appimage
 scripts/build-sdl2-compat.sh appimage
 scripts/build-libplacebo.sh appimage
@@ -56,6 +57,10 @@ DESTDIR="${appdir}" ninja -C build_appimage install
 if [ -f /usr/share/doc/openh264/copyright ]; then
     install -D -m 644 /usr/share/doc/openh264/copyright "${appdir}/usr/share/doc/openh264/copyright"
 fi
+# The same for OpenSSL, where scripts/build-openssl.sh built it
+if [ -f /usr/share/doc/openssl3/copyright ]; then
+    install -D -m 644 /usr/share/doc/openssl3/copyright "${appdir}/usr/share/doc/openssl3/copyright"
+fi
 
 # linuxdeploy does not reliably pick up libSDL3 when it is only required through
 # the packaged sdl2-compat shim. Stage both SDL runtimes explicitly so the
@@ -84,15 +89,36 @@ scripts/appimage-libva-fallback.sh "${appdir}"
 cd appimage
 
 export ARCH="$(uname -m)"
-curl -L -O https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${ARCH}.AppImage
-chmod +x linuxdeploy-${ARCH}.AppImage
+# What packs the AppImages, and the runtime that starts each of them (the first part of its file): fixed releases with
+# their SHA-256. Another version: its own sums here, and a look at what ends up in the AppImage
+if [ "${ARCH}" = "aarch64" ]
+then
+    LINUXDEPLOY_SHA256=620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff
+    LINUXDEPLOY_QT_SHA256=bf1c24aff6d749b5cf423afad6f15abd4440f81dec1aab95706b25f6667cdcf1
+    RUNTIME_SHA256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
+else
+    LINUXDEPLOY_SHA256=c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+    LINUXDEPLOY_QT_SHA256=15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724
+    RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+fi
+fetch_tool() { # <address> <SHA-256>
+    curl -fsSL --retry 8 --retry-connrefused --retry-delay 15 --connect-timeout 20 -O "$1"
+    echo "$2  ${1##*/}" | sha256sum -c -
+    chmod +x "${1##*/}"
+}
+fetch_tool https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-${ARCH}.AppImage ${LINUXDEPLOY_SHA256}
 
 export LD_LIBRARY_PATH="${QT_DIR}/${GCC_STRING}/lib:$(pwd)/../build_appimage/third-party/cpp-steam-tools:$LD_LIBRARY_PATH"
 export QML_SOURCES_PATHS="$(pwd)/../gui/src/qml"
 export EXTRA_QT_MODULES="waylandclient;waylandcompositor"
 export EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so;libqeglfs.so;libqminimal.so;libqminimalegl.so;libqvkkhrdisplay.so;libqvnc.so;libqoffscreen.so;libqlinuxfb.so"
-curl -L -O https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${ARCH}.AppImage
-chmod +x linuxdeploy-plugin-qt-${ARCH}.AppImage
+fetch_tool https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-${ARCH}.AppImage ${LINUXDEPLOY_QT_SHA256}
+fetch_tool https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-${ARCH} ${RUNTIME_SHA256}
+export LDAI_RUNTIME_FILE="$(pwd)/runtime-${ARCH}"
+# This Qt plugin also writes a start script that sets a GTK theme, for whatever is started from the app too (newer ones
+# leave it out for Qt 6). It goes nowhere: linuxdeploy takes only regular files for start scripts
+mkdir -p "${appdir}/apprun-hooks"
+ln -sf /dev/null "${appdir}/apprun-hooks/linuxdeploy-plugin-qt-hook.sh"
 
 # Qt WebEngine's bundled NSS loads its crypto modules at runtime. Without them the
 # host's modules are loaded instead, NSS fails to initialize and the PSN login crashes.
@@ -107,12 +133,18 @@ for nss_module in libsoftokn3.so libfreebl3.so libfreeblpriv3.so libnssckbi.so; 
     fi
 done
 
+# Both of OpenSSL's libraries, also where a program is linked with only one of them: Qt's TLS opens libssl.so.3 by its
+# name, and the system's would not go with the libcrypto.so.3 in here
+OPENSSL_LIB_DIR="$(pkg-config --variable=libdir openssl)"
+
 ./linuxdeploy-${ARCH}.AppImage \
     --appdir="${appdir}" \
     -e "${appdir}/usr/bin/PSRemotePlayTogether" \
     -e "${appdir}/usr/bin/psrpt-host" \
     -d "${appdir}/usr/share/applications/net.gamernova.controltogether.desktop" \
     "${NSS_MODULE_ARGS[@]}" \
+    --library="${OPENSSL_LIB_DIR}/libssl.so.3" \
+    --library="${OPENSSL_LIB_DIR}/libcrypto.so.3" \
     --plugin qt \
     --exclude-library='libva*' \
     --exclude-library='libvulkan*' \

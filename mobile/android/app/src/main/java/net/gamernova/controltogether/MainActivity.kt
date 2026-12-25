@@ -34,7 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.concurrent.thread
 import androidx.core.view.WindowInsetsCompat
@@ -608,7 +612,8 @@ class MainActivity : ComponentActivity() {
 
     /** Plays the console chosen to start right away as soon as it shows up on the network, once after the app opened (as the desktop's). */
     private fun startRightAway(map: Map<String, FoundConsole>) {
-        if (startedRightAway || session != null || consoleSession != null || SystemClock.uptimeMillis() - openedAt > 60_000) return
+        if (startedRightAway || session != null || consoleSession != null || outside != null || queueWait != null ||
+            SystemClock.uptimeMillis() - openedAt > 60_000) return
         val id = own.startRightAway
         if (id.isEmpty()) return
         val c = myConsoles.firstOrNull { it.id.ifEmpty { it.host } == id } ?: return
@@ -629,8 +634,69 @@ class MainActivity : ComponentActivity() {
         consoleSession = s
         s.begin()
         watchOwn(s) // Reconnect by itself
+        askNotificationsOnce { if (consoleSession === s) s.state.value is ConsoleSession.State.Playing else null }
         enterGame(true)
         ownActivityToFriends()
+    }
+
+    // ---- A friend's session, one's own console or game computer go on behind another app, as sharing does (HostingService)
+
+    /**
+     * What plays here, told to the service as it changes: with a notification to come back and to leave, and the
+     * microphone while one is heard. Not on a TV: its start screen shows no notification, so nothing there would
+     * say that a session goes on or end it.
+     */
+    private fun keepPlaying() {
+        if (tv) return
+        HostingService.onLeave = { runOnUiThread { leavePlaying() } }
+        lifecycleScope.launch {
+            androidx.compose.runtime.snapshotFlow { Triple(session, consoleSession, reconnectNote != null) }.collectLatest { (s, c, again) ->
+                val now = when {
+                    s != null -> combine(s.phase, s.room, s.talking, s.muted) { phase, room, talking, muted ->
+                        guestTitle(phase, room?.hostName.orEmpty()) to (talking && !muted)
+                    }
+                    c != null -> combine(c.state, c.mic) { state, mic -> ownTitle(state is ConsoleSession.State.Ended, c.name, again) to mic }
+                    else -> flowOf(null to false)
+                }
+                now.distinctUntilChanged().collectLatest { (title, heard) ->
+                    // A connection to one's own console was lost: Reconnect by itself may begin in a moment, and behind
+                    // another app Android would not let the service begin again
+                    if (title == null && s == null && c != null) kotlinx.coroutines.delay(2000)
+                    HostingService.play(this@MainActivity, title, heard)
+                }
+            }
+        }
+    }
+
+    /** Leave, from the notification: as in the stream menu, but nobody is there to be asked. Rest mode only where Settings always want it. */
+    private fun leavePlaying() {
+        val c = consoleSession
+        when {
+            session != null -> leave()
+            c == null -> {}
+            PlaySettings.closing == PlaySettings.CLOSE_REST && c.console && reconnectNote == null && !roomAsleep
+                && c.state.value is ConsoleSession.State.Playing -> restThenLeave(c)
+            else -> leaveConsole()
+        }
+    }
+
+    /**
+     * Android 13 and newer show that notification only when allowed: asked once, when something first plays, after
+     * Android's other questions (the microphone's, the camera's take the window's focus: it asks one at a time).
+     * `plays`: whether it does by now, null once it is over.
+     */
+    private fun askNotificationsOnce(plays: () -> Boolean?) {
+        if (tv || Build.VERSION.SDK_INT < 33 || prefs.getBoolean("notifications_asked", false)) return
+        lifecycleScope.launch {
+            var calm = 0
+            while (calm < 3) {
+                kotlinx.coroutines.delay(1000)
+                val now = plays() ?: return@launch
+                calm = if (now && hasWindowFocus()) calm + 1 else 0
+            }
+            prefs.edit().putBoolean("notifications_asked", true).apply()
+            askNotifications()
+        }
     }
 
     /** The microphone the console or game computer hears: the permission first, as for the voice chat. */
@@ -1367,6 +1433,8 @@ class MainActivity : ComponentActivity() {
                 giftBack = true
                 openLooks()
             }
+            override fun onSaveFile(name: String, text: String, answer: (String) -> Unit) = saveFriendsFile(name, text, answer)
+            override fun onChooseFile(answer: (android.net.Uri?) -> Unit): Boolean = chooseFriendsFile(answer)
             override fun onGone() {
                 friendsOpen = false
                 friends?.detached()
@@ -1384,6 +1452,60 @@ class MainActivity : ComponentActivity() {
                 showFriendLink()
             }
         })
+    }
+
+    // ---- A backup of the friends (Friends & chats › Backup, Restore from a backup): the system's own windows for files
+
+    /** The backup being saved: its text, and how the page hears of it. */
+    private var backupSaving: Pair<String, (String) -> Unit>? = null
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val saving = backupSaving
+        backupSaving = null
+        if (uri == null) saving?.second?.invoke("cancelled")
+        else thread(name = "ct-backup") {
+            val done = BackupFile.write(saving?.first,
+                // "wt": a file chosen again is written anew as a whole; not every place knows it (BackupFile empties the file then)
+                open = { runCatching { contentResolver.openOutputStream(uri, "wt") }.getOrNull() ?: contentResolver.openOutputStream(uri) },
+                size = {
+                    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)
+                        ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+                },
+                delete = { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) })
+            runOnUiThread {
+                if (saving != null) saving.second(if (done) "saved" else "failed")
+                else android.widget.Toast.makeText(this, "The backup was not saved: please save it once more.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    private var backupChoosing: ((android.net.Uri?) -> Unit)? = null
+    private val chooseBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        backupChoosing?.invoke(uri)
+        backupChoosing = null
+    }
+
+    /** Whether something here opens the system's window for files: a TV may have nothing, or only Android TV's stand-in that closes at once. */
+    private fun filesHere(action: String): Boolean {
+        val window = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").resolveActivity(packageManager)
+        return window?.packageName?.contains("frameworkpackagestubs") != true
+    }
+
+    private fun saveFriendsFile(name: String, text: String, answer: (String) -> Unit) {
+        backupSaving?.second?.invoke("cancelled")
+        backupSaving = text to answer
+        if (filesHere(Intent.ACTION_CREATE_DOCUMENT) && runCatching { saveBackup.launch(name) }.isSuccess) answer("open")
+        else {
+            backupSaving = null
+            answer("none")
+        }
+    }
+
+    private fun chooseFriendsFile(answer: (android.net.Uri?) -> Unit): Boolean {
+        backupChoosing?.invoke(null)
+        backupChoosing = answer
+        // Every kind: no app knows a backup's
+        if (filesHere(Intent.ACTION_OPEN_DOCUMENT) && runCatching { chooseBackup.launch(arrayOf("*/*")) }.isSuccess) return true
+        backupChoosing = null
+        return false
     }
 
     private var friendLink = ""
@@ -1599,6 +1721,7 @@ class MainActivity : ComponentActivity() {
         if (keep.introState == "pending" && intent?.data == null && intent?.extras == null) introOpen = true
         // Stop sharing from the notification (or the app swiped away)
         HostingService.onStop = { runOnUiThread { stopSharing() } }
+        keepPlaying()
         mouseAims = prefs.getBoolean("mouse_aims", true)
         setContent {
             CtTheme {
@@ -1689,6 +1812,7 @@ class MainActivity : ComponentActivity() {
                     val view by q.state.collectAsState()
                     net.gamernova.controltogether.ui.QueueWaitScreen(view, name, joinProblem,
                         onLeave = { joinProblem = ""; if (s != null) leave() else leaveQueue() },
+                        onNewCode = { q.askNewCode() },
                         onBack = { moveTaskToBack(true) })
                 } else if (s == null || waitingInPage(s)) {
                     // Joined from the Join page: it stays while the host is looked for and lets us in (as the desktop's)
@@ -2012,6 +2136,8 @@ class MainActivity : ComponentActivity() {
                     net.gamernova.controltogether.ui.GameNightSheet(n, androidx.compose.runtime.remember(n) { nightCards(n) }, onClose = { nightSheet = null })
                 }
                 // ---- end of your game night
+                // An invite from a link or another app: whose it is, and whether to join
+                OutsideQuestion()
                 // Somebody opened the companion's code, and its page is not there any more: what may they do?
                 net.gamernova.controltogether.ui.CompanionAsk()
               }
@@ -2092,15 +2218,61 @@ class MainActivity : ComponentActivity() {
         Updater.get(this).checkDaily { v ->
             android.widget.Toast.makeText(this, "ControlTogether $v is out: Settings › Updates", android.widget.Toast.LENGTH_LONG).show()
         }
-        // Opened with an invite link: straight into the session, as when the app was running already
-        if (link.isNotEmpty()) join(link)
+        // Opened with an invite link: asked first, as when the app was running already
+        if (link.isNotEmpty()) joinFromOutside(link)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readLink(intent)
-        if (session == null && link.isNotEmpty())
-            join(link)
+        if (link.isNotEmpty()) joinFromOutside(link)
+    }
+
+    /** An invite from outside the app, while the player is asked about it (OutsideInvite). */
+    private var outside by mutableStateOf<OutsideInvite?>(null)
+    /** This session or place in a line was joined from outside with the microphone and the webcam off: also once more after a drop. */
+    private var joinedQuiet = false
+
+    /** A link, a QR code or another app's invite: whose it is, and whether to join. The tests' computer joins without the question. */
+    private fun joinFromOutside(invite: String) {
+        link = ""
+        if (LiveStream.testsJoin()) {
+            if (session == null) join(invite)
+            return
+        }
+        val room = if (Native.readInvite(invite) == null) RoomLinks.nameIn(invite) else ""
+        outside = when {
+            QueueWait.inLink(invite).isNotEmpty() -> OutsideInvite(invite, queue = true)
+            room.isNotEmpty() -> OutsideInvite(invite, room = room)
+            else -> OutsideInvite.of(invite, net.gamernova.controltogether.ui.inviteHost(invite), recent)
+        }
+        // Back to the line we are in, or to our turn from it: nothing to ask, the place stays
+        val q = queueWait
+        if (q != null && !q.state.value.over && consoleSession == null && (session == null || queueTicket.isNotEmpty()) &&
+            outside?.leadsTo(q.queue, queueLinkName) == true) outside = null
+        else AppLog.i("An invite from outside the app: asked first")
+    }
+
+    /** The answer: in, with what is played here over first. Where a room link leads is looked up before anything ends: join() does it then. */
+    private fun joinOutside(quiet: Boolean) {
+        val invite = outside ?: return
+        outside = null
+        startedRightAway = true // one's own console does not start in between
+        if (invite.room.isEmpty()) {
+            // To a line: join() keeps the place where it is the one we are in
+            if (!invite.queue) { if (session != null) leave() else leaveQueue() }
+            if (consoleSession != null) leaveConsole()
+        }
+        join(invite.text, quiet = quiet)
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun OutsideQuestion() {
+        val invite = outside ?: return
+        net.gamernova.controltogether.ui.OutsideInviteDialog(invite,
+            microphone = keep.voiceOn && !keep.voiceStartMuted, webcam = keep.camOnStart && hasCamera,
+            playing = consoleSession != null, session = session != null,
+            onJoin = { joinOutside(it) }, onClose = { outside = null })
     }
 
     /** The UI pictures: the card for whoever hosts over a game, "friend-waiting" or "friend-failed" ("" none); with a controller in use. */
@@ -2112,7 +2284,13 @@ class MainActivity : ComponentActivity() {
         Automation.Hooks(
             host = { hostShare },
             clip = { saveClip() },
-            join = { invite -> if (session != null) leave(); join(invite) },
+            join = { invite, asked ->
+                if (asked) joinFromOutside(invite)
+                else {
+                    if (session != null) leave()
+                    join(invite)
+                }
+            },
             shareDevice = { if (hostShare == null && consoleSession == null) shareAsk = 2 },
             playConsole = { c -> if (session == null && consoleSession == null) playConsole(c) },
             playComputer = { g -> if (session == null && consoleSession == null) playComputer(g) },
@@ -2155,9 +2333,11 @@ class MainActivity : ComponentActivity() {
     /**
      * `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
      * keep the invite itself, as the desktop's, so that Open now can look for its host. `again`: Join again or Try
-     * again on the session's own screen, the same session to the card after it (SupportTally goes on).
+     * again on the session's own screen, the same session to the card after it (SupportTally goes on). `quiet`: with
+     * the microphone and the webcam off, whatever Settings start (an invite from outside the app).
      */
-    private fun join(invite: String, remembered: String = invite, fromPage: Boolean = false, again: Boolean = false, ticket: String = "") {
+    private fun join(invite: String, remembered: String = invite, fromPage: Boolean = false, again: Boolean = false, ticket: String = "",
+        quiet: Boolean = false) {
         if (invite.isBlank()) {
             if (again) supportGuestOver()
             return
@@ -2166,7 +2346,12 @@ class MainActivity : ComponentActivity() {
         val queue = QueueWait.inLink(invite)
         if (queue.isNotEmpty()) {
             link = ""
-            openQueue(queue, RoomLinks.nameIn(remembered))
+            // In its line already, or in our turn from it: the place stays, and only another session ends
+            val q = queueWait
+            if (q != null && q.queue == queue && !q.state.value.over) {
+                if (session != null && queueTicket.isEmpty()) leave(keepQueue = true)
+                joinedQuiet = quiet
+            } else openQueue(queue, RoomLinks.nameIn(remembered), quiet)
             return
         }
         // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
@@ -2174,8 +2359,12 @@ class MainActivity : ComponentActivity() {
         if (roomLink.isNotEmpty() && Native.readInvite(invite) == null) {
             lifecycleScope.launch {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
-                    // Its streamer's viewer queue is on: "#q=<id>", in line by the line above
-                    .onSuccess { join(it, remembered = invite.trim(), fromPage = fromPage, again = again) }
+                    // Its streamer's viewer queue is on: "#q=<id>", in line by the lines above. Else into the room, out of any session and line
+                    .onSuccess {
+                        if (QueueWait.inLink(it).isEmpty()) { if (session != null) leave() else leaveQueue() }
+                        if (consoleSession != null) leaveConsole()
+                        join(it, remembered = invite.trim(), fromPage = fromPage, again = again, quiet = quiet)
+                    }
                     .onFailure {
                         if (again) supportGuestOver()
                         android.widget.Toast.makeText(this@MainActivity, it.message ?: "The room link could not be looked up.", android.widget.Toast.LENGTH_LONG).show()
@@ -2185,6 +2374,7 @@ class MainActivity : ComponentActivity() {
         }
         session?.close()
         lastInvite = remembered
+        joinedQuiet = quiet
         link = ""
         pads.reset()
         touchPad = PadState()
@@ -2225,14 +2415,15 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val p = s.phase.first { it is Phase.Playing || it is Phase.Failed || it is Phase.Ended }
             if (p !is Phase.Playing || session !== s) return@launch
-            val camToo = keep.camOnStart && hasCamera
-            if (keep.voiceOn) {
+            val camToo = keep.camOnStart && hasCamera && !quiet
+            if (keep.voiceOn && !quiet) {
                 if (keep.voiceStartMuted) s.mute(true)
                 val asks = ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
                 camAfterMic = camToo && asks
                 talk(true)
                 if (camToo && !asks) camera(true)
             } else if (camToo) camera(true)
+            askNotificationsOnce { if (session === s) true else null }
         }
         stopFinder()
         session = s
@@ -2283,10 +2474,11 @@ class MainActivity : ComponentActivity() {
     /**
      * Gets in line in a streamer's viewer queue (docs/viewer-queue.md): its card instead of the start page, a sound
      * when we are next and when it is our turn; then the room with the queue's ticket, at once. `linkName`: the
-     * room link that led here ("" for a "#q=" link).
+     * room link that led here ("" for a "#q=" link). `quiet`: the room then too, as join().
      */
-    private fun openQueue(id: String, linkName: String) {
+    private fun openQueue(id: String, linkName: String, quiet: Boolean = false) {
         if (session != null) leave()
+        joinedQuiet = quiet
         queueWait?.leave()
         queueLinkName = linkName
         queueTicket = ""
@@ -2301,19 +2493,26 @@ class MainActivity : ComponentActivity() {
     /** Join again after a drop: a turn of the queue with its ticket (the host keeps it for us until the turn is over). */
     private fun joinAgain() {
         val ticket = if (queueWait != null) queueTicket else ""
+        // Joined from outside with the microphone off: off again, unless it was switched on meanwhile
+        val quiet = joinedQuiet && session?.talking?.value != true
         leave(again = true)
-        if (ticket.isNotEmpty()) join(queueInvite, remembered = lastInvite, again = true, ticket = ticket)
-        else join(lastInvite, again = true)
+        if (ticket.isNotEmpty()) join(queueInvite, remembered = lastInvite, again = true, ticket = ticket, quiet = quiet)
+        else join(lastInvite, again = true, quiet = quiet)
     }
 
-    /** Our turn: into the room with the invite and the ticket, at once (the queue's card stays while it joins). */
-    private fun queueCalled(invite: String, ticket: String) {
-        val q = queueWait ?: return
-        if (session != null) return
+    /**
+     * Our turn: into the room with the invite and the ticket, at once (the queue's card stays while it joins). False
+     * while another session is on: said again then, so that a link to this line (join()) leads into the turn.
+     */
+    private fun queueCalled(invite: String, ticket: String): Boolean {
+        val q = queueWait ?: return false
+        if (session != null) return false
         queueTicket = ticket
         queueInvite = invite
         joinProblem = ""
-        join(invite, remembered = if (queueLinkName.isNotEmpty()) RoomLinks.url(queueLinkName) else "#q=${q.queue}", fromPage = true, ticket = ticket)
+        join(invite, remembered = if (queueLinkName.isNotEmpty()) RoomLinks.url(queueLinkName) else "#q=${q.queue}", fromPage = true, ticket = ticket,
+            quiet = joinedQuiet)
+        return true
     }
 
     /** Out of the line (or a turn that is over forgotten). */
@@ -2327,8 +2526,9 @@ class MainActivity : ComponentActivity() {
     private fun lineAgain() {
         val id = queueWait?.queue ?: QueueWait.inLink(lastInvite).ifEmpty { null } ?: return
         val linkName = queueLinkName
+        val quiet = joinedQuiet && session?.talking?.value != true
         leave(keepQueue = true)
-        openQueue(id, linkName)
+        openQueue(id, linkName, quiet)
     }
 
     override fun onResume() {
@@ -2339,6 +2539,8 @@ class MainActivity : ComponentActivity() {
         if (session == null && consoleSession == null && finder == null) startFinder()
         // Voice chat switched on from the companion while the app was behind another one: Android lets the service have the microphone now
         if (hostShare?.talking?.value == true) HostingService.voice(true)
+        // ... and one it did not let begin there (our turn in a viewer queue came), or without the microphone
+        HostingService.playAgain(this)
         // At the start and back in front: the supporter's proof for the heart, when the key is valid and the
         // proof older than six hours (LiveLooks, off the main thread)
         LiveLooks.refreshSupporterProof(this)
@@ -2355,6 +2557,7 @@ class MainActivity : ComponentActivity() {
         LooksWeb.onLookChanged = null
         LooksWeb.onEmotePack = null
         HostingService.onStop = null
+        HostingService.onLeave = null
         DualSense.end()
         pads.stopSensors()
         pads.onExtras = null
@@ -2369,6 +2572,7 @@ class MainActivity : ComponentActivity() {
         stopSharing()
         consoleSession?.close()
         session?.close()
+        HostingService.play(this, null, false)
         displays.unregisterDisplayListener(displayListener)
         second?.dismiss()
         LiveWebPages.left(findViewById(android.R.id.content))

@@ -17,6 +17,9 @@
 #include <QNetworkRequest>
 #include <QUrlQuery>
 
+#include <algorithm>
+#include <utility>
+
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
 #ifndef PSRPT_TWITCH_CLIENT_ID
@@ -98,6 +101,18 @@ QByteArray Form(std::initializer_list<std::pair<const char *, QString>> fields)
 	return q.toString(QUrl::FullyEncoded).toUtf8();
 }
 
+/** No network, too many requests or a problem of Twitch's: no answer to the question, later there may be one. */
+bool Passing(int status)
+{
+	return status == 0 || status == 429 || status >= 500;
+}
+
+/** 2, 4, 8, ... seconds, at most a minute. */
+int WaitMs(int tries)
+{
+	return std::min(60, 2 << std::min(tries, 5)) * 1000;
+}
+
 } // namespace
 
 bool TwitchClient::showInRooms() const
@@ -141,7 +156,14 @@ TwitchClient::TwitchClient(Settings *settings, QObject *parent)
 		ScheduleReconnect();
 	});
 	reconnect_timer.setSingleShot(true);
-	connect(&reconnect_timer, &QTimer::timeout, this, &TwitchClient::Connect);
+	// The login first, then the events: the access token may have run out meanwhile
+	connect(&reconnect_timer, &QTimer::timeout, this, [this] { Validate(); });
+	// Twitch asks every app to check its logins once an hour
+	const int check_s = qEnvironmentVariableIntValue("PSRPT_TWITCH_CHECK_SECONDS");
+	validate_timer.setInterval((check_s > 0 ? check_s : 3600) * 1000);
+	connect(&validate_timer, &QTimer::timeout, this, [this] { Validate(); });
+	subscribe_timer.setSingleShot(true);
+	connect(&subscribe_timer, &QTimer::timeout, this, [this] { Subscribe(session_id, std::exchange(subscribe_again, {})); });
 }
 
 TwitchClient::~TwitchClient() = default;
@@ -195,15 +217,12 @@ void TwitchClient::Start()
 	}
 	if(client_id.isEmpty() || user_login.isEmpty())
 		return;
-	const QJsonObject tokens = QJsonDocument::fromJson(keystore::Load(QString::fromLatin1(kTokensKey)).toUtf8()).object();
-	access_token = tokens.value("access").toString();
-	refresh_token = tokens.value("refresh").toString();
-	if(access_token.isEmpty())
+	if(!LoadTokens())
 	{
 		SetLoggedOut(tr("The Twitch login is gone from the password store. Log in again."));
 		return;
 	}
-	Validate(false);
+	Validate();
 }
 
 void TwitchClient::logIn()
@@ -278,47 +297,55 @@ void TwitchClient::PollToken()
 				device_code.clear();
 				user_code.clear();
 				verify_url.clear();
-				Validate(true);
+				SaveTokens();
+				Validate();
 				return;
 			}
 			const QString message = reply.value("message").toString();
-			if(message == QLatin1String("authorization_pending") || message == QLatin1String("slow_down"))
+			// Not confirmed yet, or no answer right now: the code still counts
+			if(message == QLatin1String("authorization_pending") || message == QLatin1String("slow_down") || Passing(status))
 				return;
 			cancelLogIn();
 			Fail(tr("Twitch did not log you in (%1).").arg(message.isEmpty() ? QString::number(status) : message));
 		});
 }
 
-void TwitchClient::Validate(bool fresh)
+void TwitchClient::Validate(bool again)
 {
+	if(test_login)
+	{
+		Connect();
+		return;
+	}
+	if(access_token.isEmpty())
+		return;
+	validate_timer.start();
+	const QString token = access_token;
 	QNetworkRequest request(QUrl(id_url + QStringLiteral("/oauth2/validate")));
-	request.setRawHeader("Authorization", "OAuth " + access_token.toUtf8());
+	request.setRawHeader("Authorization", "OAuth " + token.toUtf8());
 	request.setTransferTimeout(20000);
 	QNetworkReply *reply = network->get(request);
-	connect(reply, &QNetworkReply::finished, this, [this, reply, fresh] {
+	connect(reply, &QNetworkReply::finished, this, [this, reply, again, token] {
 		reply->deleteLater();
 		const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 		const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
-		if(status == 401 && !refresh_token.isEmpty())
+		if(access_token.isEmpty())
+			return; // logged out meanwhile
+		if(status == 401 && !again)
 		{
-			Refresh([this](bool ok) {
-				if(ok)
+			Refresh(token, [this](Renewal renewal) {
+				if(renewal == Renewal::Done)
 					Validate(true);
-				else
+				else if(renewal == Renewal::Later)
+					CheckLater(0);
+				else if(!access_token.isEmpty())
 					SetLoggedOut(tr("Twitch ended the login. Log in again."));
 			});
 			return;
 		}
-		if(status != 200)
+		if(status != 200 || o.value("user_id").toString().isEmpty())
 		{
-			if(status == 0)
-			{
-				// No internet right now: try again later, the login stays
-				Fail(tr("Twitch cannot be reached right now."));
-				ScheduleReconnect();
-				return;
-			}
-			SetLoggedOut(tr("Twitch did not take the login (%1). Log in again.").arg(status));
+			CheckLater(status);
 			return;
 		}
 		user_login = o.value("login").toString();
@@ -326,36 +353,77 @@ void TwitchClient::Validate(bool fresh)
 		can_write = o.value("scopes").toArray().contains(QStringLiteral("user:write:chat"));
 		settings->SetValue(QStringLiteral("twitch/login"), user_login);
 		settings->SetValue(QStringLiteral("twitch/user_id"), user_id);
-		if(fresh)
-			SaveTokens();
 		last_error.clear();
 		qCInfo(chiakiGui).noquote() << "Twitch: logged in as" << user_login;
 		emit changed();
-		Connect();
+		if(events_state != QLatin1String("on") && events_state != QLatin1String("connecting"))
+			Connect();
 	});
 }
 
-void TwitchClient::Refresh(std::function<void(bool)> done)
+void TwitchClient::CheckLater(int status)
 {
-	if(refresh_token.isEmpty() || test_login)
+	// The events go on as long as they come; the next check is an hour away at most
+	if(events_state == QLatin1String("on"))
+		return;
+	Fail(status == 0 || status == 200 ? tr("Twitch cannot be reached right now.") : tr("Twitch has a problem right now (%1).").arg(status));
+	ScheduleReconnect();
+}
+
+void TwitchClient::Refresh(const QString &used, std::function<void(Renewal)> done)
+{
+	if(!access_token.isEmpty() && access_token != used)
 	{
-		done(false);
+		done(Renewal::Done); // renewed since that request was sent
 		return;
 	}
+	if(refresh_token.isEmpty() || test_login)
+	{
+		done(Renewal::Refused);
+		return;
+	}
+	// A refresh token works once: one request, and everybody who needs its answer waits for it
+	refresh_waiting.append(std::move(done));
+	if(refresh_waiting.size() > 1)
+		return;
+	const QString once = refresh_token;
 	Post(QUrl(id_url + QStringLiteral("/oauth2/token")),
-		Form({ { "client_id", client_id }, { "grant_type", QStringLiteral("refresh_token") }, { "refresh_token", refresh_token } }),
-		[this, done](int status, const QJsonObject &reply) {
-			if(status != 200 || reply.value("access_token").toString().isEmpty())
+		Form({ { "client_id", client_id }, { "grant_type", QStringLiteral("refresh_token") }, { "refresh_token", once } }),
+		[this, once](int status, const QJsonObject &reply) {
+			const QList<std::function<void(Renewal)>> waiting = std::exchange(refresh_waiting, {});
+			Renewal renewal = Renewal::Later;
+			if(refresh_token != once) // logged out, or logged in anew, meanwhile
+				renewal = access_token.isEmpty() ? Renewal::Refused : Renewal::Done;
+			else if(status == 200 && !reply.value("access_token").toString().isEmpty())
 			{
-				done(false);
-				return;
+				access_token = reply.value("access_token").toString();
+				// The new refresh token replaces the one used
+				refresh_token = reply.value("refresh_token").toString(refresh_token);
+				SaveTokens();
+				renewal = Renewal::Done;
 			}
-			access_token = reply.value("access_token").toString();
-			// A refresh token works once: the new one replaces it
-			refresh_token = reply.value("refresh_token").toString(refresh_token);
-			SaveTokens();
-			done(true);
+			else if(status == 400 || status == 401)
+			{
+				// Refused: unless another window of the app was first with it and has kept the new one
+				if(LoadTokens() && refresh_token != once)
+					renewal = Renewal::Done;
+				else
+				{
+					SetLoggedOut(tr("Twitch ended the login. Log in again."));
+					renewal = Renewal::Refused;
+				}
+			}
+			for(const std::function<void(Renewal)> &tell : waiting)
+				tell(renewal);
 		});
+}
+
+bool TwitchClient::LoadTokens()
+{
+	const QJsonObject tokens = QJsonDocument::fromJson(keystore::Load(QString::fromLatin1(kTokensKey)).toUtf8()).object();
+	access_token = tokens.value("access").toString();
+	refresh_token = tokens.value("refresh").toString();
+	return !access_token.isEmpty();
 }
 
 void TwitchClient::SaveTokens()
@@ -382,6 +450,9 @@ void TwitchClient::SetLoggedOut(const QString &error)
 {
 	reconnect_timer.stop();
 	keepalive_timer.stop();
+	validate_timer.stop();
+	subscribe_timer.stop();
+	session_id.clear();
 	if(socket)
 	{
 		socket->Close();
@@ -411,27 +482,34 @@ void TwitchClient::SetLoggedOut(const QString &error)
 void TwitchClient::Helix(const QByteArray &method, const QString &path, const QJsonObject &body,
 	std::function<void(int, const QJsonObject &)> done)
 {
+	Call(method, path, body, false, std::move(done));
+}
+
+void TwitchClient::Call(const QByteArray &method, const QString &path, const QJsonObject &body, bool again,
+	std::function<void(int, const QJsonObject &)> done)
+{
+	const QString token = access_token;
 	QNetworkRequest request(QUrl(api_url + path));
 	request.setRawHeader("Client-Id", client_id.toUtf8());
-	request.setRawHeader("Authorization", "Bearer " + access_token.toUtf8());
+	request.setRawHeader("Authorization", "Bearer " + token.toUtf8());
 	request.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/json"));
 	request.setTransferTimeout(20000);
 	const QByteArray data = body.isEmpty() ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact);
 	QNetworkReply *reply = network->sendCustomRequest(request, method, data);
-	connect(reply, &QNetworkReply::finished, this, [this, reply, method, path, body, done] {
+	connect(reply, &QNetworkReply::finished, this, [this, reply, method, path, body, again, token, done] {
 		reply->deleteLater();
 		const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 		const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
-		if(status == 401 && !refresh_token.isEmpty())
+		if(status == 401 && !again)
 		{
-			// The access token ran out: a new one, and the same call once more
-			Refresh([this, method, path, body, done](bool ok) {
-				if(!ok)
-				{
-					done(401, QJsonObject());
-					return;
-				}
-				Helix(method, path, body, [done](int s, const QJsonObject &r) { done(s, r); });
+			// The access token ran out: the new one, and the same call once more
+			Refresh(token, [this, method, path, body, done, o](Renewal renewal) {
+				if(renewal == Renewal::Done)
+					Call(method, path, body, true, done);
+				else if(renewal == Renewal::Later)
+					done(0, QJsonObject());
+				else
+					done(401, o);
 			});
 			return;
 		}
@@ -462,6 +540,7 @@ void TwitchClient::Connect()
 	if(access_token.isEmpty() || user_id.isEmpty())
 		return;
 	moving = false;
+	reconnect_timer.stop();
 	if(socket)
 	{
 		socket->disconnect(this);
@@ -482,14 +561,14 @@ void TwitchClient::Connect()
 void TwitchClient::ScheduleReconnect()
 {
 	keepalive_timer.stop();
+	// What was asked for went with the connection
+	subscribe_timer.stop();
+	session_id.clear();
 	if(access_token.isEmpty())
 		return;
 	events_state = QStringLiteral("error");
 	emit changed();
-	// 2, 4, 8, ... seconds, at most a minute
-	const int wait = std::min(60, 2 << std::min(reconnect_tries, 5));
-	reconnect_tries++;
-	reconnect_timer.start(wait * 1000);
+	reconnect_timer.start(WaitMs(reconnect_tries++));
 }
 
 void TwitchClient::OnMessage(const QByteArray &utf8)
@@ -559,11 +638,20 @@ void TwitchClient::OnMessage(const QByteArray &utf8)
 	}
 }
 
-void TwitchClient::Subscribe(const QString &session)
+void TwitchClient::Subscribe(const QString &session, const QStringList &only)
 {
-	subs.clear();
+	if(only.isEmpty())
+	{
+		subs.clear();
+		subscribe_timer.stop();
+		subscribe_again.clear();
+		subscribe_tries = 0;
+	}
 	for(const Subscription &s : kSubscriptions)
 	{
+		const QString type = QString::fromLatin1(s.type);
+		if(!only.isEmpty() && !only.contains(type))
+			continue;
 		QJsonObject condition;
 		const QString which = QString::fromLatin1(s.condition);
 		if(which == QLatin1String("to"))
@@ -578,11 +666,10 @@ void TwitchClient::Subscribe(const QString &session)
 		transport["method"] = QStringLiteral("websocket");
 		transport["session_id"] = session;
 		QJsonObject body;
-		body["type"] = QString::fromLatin1(s.type);
+		body["type"] = type;
 		body["version"] = QString::fromLatin1(s.version);
 		body["condition"] = condition;
 		body["transport"] = transport;
-		const QString type = QString::fromLatin1(s.type);
 		Helix("POST", QStringLiteral("/eventsub/subscriptions"), body, [this, type, session](int status, const QJsonObject &reply) {
 			if(session != session_id)
 				return;
@@ -590,13 +677,21 @@ void TwitchClient::Subscribe(const QString &session)
 				SetSubscription(type, true, QString());
 			else if(status == 409)
 				SetSubscription(type, true, QString()); // already there
+			else if(Passing(status))
+			{
+				SetSubscription(type, false, status == 0 ? tr("Twitch cannot be reached right now.")
+					: tr("Twitch has a problem right now (%1).").arg(status), true);
+				subscribe_again.append(type);
+				if(!subscribe_timer.isActive())
+					subscribe_timer.start(WaitMs(subscribe_tries++));
+			}
 			else
 				SetSubscription(type, false, reply.value("message").toString(QString::number(status)));
 		});
 	}
 }
 
-void TwitchClient::SetSubscription(const QString &type, bool ok, const QString &problem)
+void TwitchClient::SetSubscription(const QString &type, bool ok, const QString &problem, bool again)
 {
 	for(QVariant &v : subs)
 	{
@@ -605,6 +700,7 @@ void TwitchClient::SetSubscription(const QString &type, bool ok, const QString &
 		{
 			m["ok"] = ok;
 			m["problem"] = problem;
+			m["again"] = again;
 			v = m;
 			emit changed();
 			return;
@@ -614,6 +710,7 @@ void TwitchClient::SetSubscription(const QString &type, bool ok, const QString &
 	m["type"] = type;
 	m["ok"] = ok;
 	m["problem"] = problem;
+	m["again"] = again;
 	subs.append(m);
 	if(!ok)
 		qCInfo(chiakiGui).noquote() << "Twitch: no" << type << "events:" << problem;

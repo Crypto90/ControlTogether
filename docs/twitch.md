@@ -22,7 +22,13 @@ the chat.
 
 Events come over Twitch's EventSub WebSocket (`gui/src/twitch.cpp`, own RFC 6455 client in
 `websocketclient.cpp`), with keepalive, Twitch's own reconnect and a new connection with
-backoff when it drops. A few things come from Twitch's API instead: viewers and the stream's
+backoff when it drops. The login is checked before every new connection and once an hour, as
+Twitch asks. An access token that ran out is renewed once for everything that waits for it, and
+only Twitch's own no to that ends the login: without a network, or while Twitch has a problem,
+it stays and is tried again later. Kinds of events that Twitch could not give at that moment are
+asked for again; until then the page Twitch in the settings names them.
+
+A few things come from Twitch's API instead: viewers and the stream's
 start (about once a minute, only while those elements are on), the next ad, running goals,
 polls, predictions and charity campaigns at the start, the bits leaderboard of all time.
 Nothing passes through a server of ours.
@@ -133,3 +139,6 @@ everybody in them, also who asked to be [left out of streams](live-streaming.md#
 `PSRPT_TWITCH_API_URL`, `PSRPT_TWITCH_EVENTSUB_URL` and `PSRPT_TWITCH_ID_URL` point the app
 at a stand-in; `PSRPT_TWITCH_TEST_TOKEN`, `PSRPT_TWITCH_TEST_USER` and
 `PSRPT_TWITCH_TEST_LOGIN` log in without Twitch.
+
+`build/gui/twitch-test` (`test/twitch.cpp`) runs the login and the event connection against such a
+stand-in in its own process; `test/web/twitch.test.mjs` does the same for the apps for phones.

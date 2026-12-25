@@ -266,6 +266,8 @@ QByteArray ViewerQueueHost::Word() const
 		o[QStringLiteral("n")] = QString::fromStdString(e.Shown());
 		if(!e.twitch_id.empty())
 			o[QStringLiteral("tw")] = true;
+		// The code we know it by: the server gives it a new one only to an app that says so
+		o[QStringLiteral("c")] = QString::fromStdString(e.code);
 		o[QStringLiteral("r")] = RightsWord(queue.RightsOf(e));
 		// Only a called one gets the way in, and only while the room has an invite to give
 		if(e.state == coplay::QueueState::Called && !room.invite.isEmpty())
@@ -539,7 +541,12 @@ ViewerQueueGuest::ViewerQueueGuest(QObject *parent)
 	, timer(new QTimer(this))
 {
 	timer->setSingleShot(true);
-	connect(timer, &QTimer::timeout, this, [this] { Post(QStringLiteral("poll"), false); });
+	connect(timer, &QTimer::timeout, this, [this] {
+		// Not in line yet, for the queue could not be reached or had us wait: that first
+		const QString now = state.value(QStringLiteral("state")).toString();
+		const bool first = now == QLatin1String("joining") || now == QLatin1String("rate_limited");
+		Post(first ? QStringLiteral("join") : QStringLiteral("poll"), first);
+	});
 }
 
 ViewerQueueGuest::~ViewerQueueGuest()
@@ -549,18 +556,45 @@ ViewerQueueGuest::~ViewerQueueGuest()
 
 void ViewerQueueGuest::Join(const QString &q, const QString &n, bool r)
 {
+	const QString now = state.value(QStringLiteral("state")).toString();
+	const bool turn = now == QLatin1String("called") || now == QLatin1String("playing");
+	if(!turn_over && Waiting() && q == queue && (turn || now == QLatin1String("joining") || now == QLatin1String("wait") || now == QLatin1String("next")))
+	{
+		ready = r;
+		if(turn && !turn_ticket.isEmpty())
+			Call();
+		return;
+	}
 	if(Waiting())
 		Leave();
 	queue = q;
+	places++;
+	asking = false;
 	entry = RandomHex(8);
 	token = RandomHex(16);
 	name = n.trimmed().left(32);
 	ready = r;
 	called_ticket.clear();
+	turn_invite.clear();
+	turn_ticket.clear();
+	turn_over = false;
+	want_code = false;
 	state.clear();
 	state[QStringLiteral("state")] = QStringLiteral("joining");
 	emit Changed();
 	Post(QStringLiteral("join"), true);
+}
+
+void ViewerQueueGuest::Call()
+{
+	// Who hears it may join this line again right then
+	if(calling)
+		return;
+	calling = true;
+	const QString invite = turn_invite, ticket = turn_ticket;
+	called_ticket = ticket;
+	emit Called(invite, ticket);
+	calling = false;
 }
 
 void ViewerQueueGuest::Leave()
@@ -580,6 +614,8 @@ void ViewerQueueGuest::Leave()
 	QNetworkReply *reply = network->post(request, form.toString(QUrl::FullyEncoded).toUtf8());
 	connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
 	queue.clear();
+	places++;
+	asking = false;
 	state.clear();
 	emit Changed();
 }
@@ -587,6 +623,21 @@ void ViewerQueueGuest::Leave()
 void ViewerQueueGuest::SetReady(bool r)
 {
 	ready = r;
+}
+
+void ViewerQueueGuest::NewCode()
+{
+	if(!Waiting() || !state.value(QStringLiteral("newCode")).toBool())
+		return;
+	state[QStringLiteral("newCode")] = false;
+	emit Changed();
+	// After what is being asked right now, whose answer still has the code before
+	want_code = asking;
+	if(!asking)
+	{
+		timer->stop();
+		Post(QStringLiteral("code"), false);
+	}
 }
 
 void ViewerQueueGuest::Post(const QString &action, bool first)
@@ -609,13 +660,22 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
 	request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("ControlTogether/%1").arg(QCoreApplication::applicationVersion()));
 	request.setTransferTimeout(10000);
-	const QString sent_queue = queue;
+	const int place = places;
 	QNetworkReply *reply = network->post(request, body);
-	connect(reply, &QNetworkReply::finished, this, [this, reply, sent_queue, first] {
+	const bool new_code = action == QLatin1String("code");
+	connect(reply, &QNetworkReply::finished, this, [this, reply, place, first, new_code] {
 		reply->deleteLater();
-		asking = false;
-		if(sent_queue != queue || !Waiting())
+		if(place != places)
 			return;
+		asking = false;
+		if(!Waiting())
+			return;
+		if(want_code)
+		{
+			want_code = false;
+			Post(QStringLiteral("code"), false);
+			return;
+		}
 		const QJsonObject a = QJsonDocument::fromJson(reply->readAll()).object();
 		int poll = qBound(1000, a.value(QStringLiteral("poll")).toInt(3000), 15000);
 		if(a.isEmpty())
@@ -627,6 +687,19 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 			return;
 		}
 		state.remove(QStringLiteral("error"));
+		if(new_code)
+		{
+			// Without one the place is as it was: the next look says how
+			if(a.value(QStringLiteral("ok")).toBool())
+			{
+				state[QStringLiteral("code")] = a.value(QStringLiteral("code")).toString();
+				state[QStringLiteral("twitch")] = false;
+				state[QStringLiteral("name")] = name;
+				emit Changed();
+			}
+			timer->start(poll);
+			return;
+		}
 		if(!a.value(QStringLiteral("ok")).toBool())
 		{
 			const QString code = a.value(QStringLiteral("code")).toString();
@@ -657,6 +730,7 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 		state[QStringLiteral("place")] = you.value(QStringLiteral("place")).toInt();
 		state[QStringLiteral("name")] = you.value(QStringLiteral("name")).toString();
 		state[QStringLiteral("twitch")] = you.value(QStringLiteral("twitch")).toBool();
+		state[QStringLiteral("newCode")] = you.value(QStringLiteral("new_code")).toBool();
 		state[QStringLiteral("rights")] = you.value(QStringLiteral("rights")).toString();
 		for(const QString &key : { QStringLiteral("host"), QStringLiteral("title"), QStringLiteral("twitch") })
 			state[QStringLiteral("q_") + key] = about.value(key).toString();
@@ -669,12 +743,21 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 		state[QStringLiteral("playing")] = line.value(QStringLiteral("playing")).toVariant();
 		state[QStringLiteral("next")] = line.value(QStringLiteral("next")).toVariant();
 		emit Changed();
+		// Over: the card says why, and nothing more is asked. A place still asked for would be a new one to the
+		// streamer's app once that has forgotten this turn (ViewerQueue::Trim), and called again
+		if(now == QLatin1String("missed") || now == QLatin1String("done") || now == QLatin1String("removed"))
+			return;
 		const QString ticket = you.value(QStringLiteral("ticket")).toString();
 		const QString invite = you.value(QStringLiteral("invite")).toString();
 		if(now == QLatin1String("called") && !ticket.isEmpty() && !invite.isEmpty() && ticket != called_ticket)
 		{
-			called_ticket = ticket;
-			emit Called(invite, ticket);
+			turn_ticket = ticket;
+			turn_invite = invite;
+			turn_over = false;
+			Call();
+			// Left, or in another line, by who heard it
+			if(place != places || !Waiting())
+				return;
 		}
 		// Still asked while playing: the streamer's word says when the turn is over
 		timer->start(now == QLatin1String("next") || now == QLatin1String("called") ? std::min(poll, 2000) : poll);

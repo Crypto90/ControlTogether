@@ -79,6 +79,17 @@ if(TARGET coplay AND TARGET SDL2::SDL2 AND Qt6Gui_FOUND)
 	add_test(NAME settings COMMAND settings-unit)
 endif()
 
+# Waiting in a streamer's viewer queue (gui/src/viewerqueuehost.cpp, docs/viewer-queue.md), against a stand-in for its server
+find_package(Qt6 QUIET COMPONENTS Gui Network)
+if(TARGET coplay AND TARGET SDL2::SDL2 AND Qt6Gui_FOUND AND Qt6Network_FOUND)
+	add_executable(viewerqueue-unit viewerqueue.cpp "${CMAKE_SOURCE_DIR}/gui/include/viewerqueuehost.h"
+		"${CMAKE_SOURCE_DIR}/gui/src/settings.cpp" "${CMAKE_SOURCE_DIR}/gui/include/settings.h" "${CMAKE_SOURCE_DIR}/gui/src/host.cpp")
+	target_include_directories(viewerqueue-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
+	target_link_libraries(viewerqueue-unit coplay chiaki-lib SDL2::SDL2 Qt6::Core Qt6::Gui Qt6::Network)
+	set_target_properties(viewerqueue-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
+	add_test(NAME viewerqueue COMMAND viewerqueue-unit)
+endif()
+
 # Controller skins: a file read and checked, and its pictures, the same as the page's (gui/src/skins.cpp,
 # web/js/skinrender.js) and drawn with QtSvg; the fixtures in test/fixtures are shared with the page's test
 find_package(Qt6 QUIET COMPONENTS Gui Svg)
@@ -131,6 +142,22 @@ if(TARGET coplay AND Qt6Network_FOUND AND Qt6Quick_FOUND AND TARGET FFMPEG::avco
 	target_link_libraries(plateart-unit coplay Qt6::Core Qt6::Network Qt6::Quick FFMPEG::avcodec FFMPEG::avutil)
 	set_target_properties(plateart-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
 	add_test(NAME plateart COMMAND plateart-unit)
+endif()
+
+# The app's QML with the stand-ins of scripts/appshot for its own objects, in Qt's test program (test/qml)
+if(Qt6Quick_FOUND)
+	find_program(PSRPT_QMLTESTRUNNER qmltestrunner HINTS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}")
+	file(GLOB PSRPT_QML_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_*.qml")
+	if(PSRPT_QMLTESTRUNNER)
+		foreach(file IN LISTS PSRPT_QML_TESTS)
+			get_filename_component(name "${file}" NAME_WE)
+			string(REPLACE "tst_" "qml-" name "${name}")
+			add_test(NAME ${name} COMMAND "${PSRPT_QMLTESTRUNNER}" -maxwarnings 0 -import "${CMAKE_SOURCE_DIR}/scripts/appshot/qml" -input "${file}")
+			set_tests_properties(${name} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+		endforeach()
+	else()
+		message(STATUS "Qt's qmltestrunner not found: the QML tests are not part of ctest")
+	endif()
 endif()
 
 target_link_libraries(chiaki-unit chiaki-lib munit)

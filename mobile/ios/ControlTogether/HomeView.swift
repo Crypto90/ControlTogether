@@ -75,11 +75,6 @@ struct HomeView: View {
         }
         .background(LinearGradient(colors: [Ct.ground, Ct.field], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .onAppear {
-            // A link that came during a session: Join… with it
-            if !model.link.isEmpty {
-                text = model.link
-                page = .join
-            }
             // As the desktop's: the app looks for consoles while the start page is open, once iOS was asked (unless switched off)
             if model.finder == nil && StartPageLooks.asked && NetworkSearch.on { model.startFinder(address: "") }
             // The tests' way in (the simulator's pictures, mobile.yml): the Join or Host page at once, once
@@ -87,12 +82,6 @@ struct HomeView: View {
                 HomeTestPage.taken = true
                 let a = CommandLine.arguments
                 if a.contains("--join") { page = .join } else if a.contains("--rooms") { page = .rooms } else if a.contains("--host") { page = .host }
-            }
-        }
-        .onChange(of: model.link) { link in
-            if !link.isEmpty {
-                text = link
-                page = .join
             }
         }
         .onChange(of: scenePhase) { phase in if phase == .active { model.deviceShare.refresh() } }
@@ -433,7 +422,6 @@ struct HomeView: View {
                 if model.joinWait != nil { model.cancelJoin() }
                 page = nil
                 text = ""
-                model.link = ""
                 model.joinProblem = ""
             })
         case .you:

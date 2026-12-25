@@ -44,6 +44,8 @@ else
   back
 fi
 adb logcat -c
+# The invite is opened from outside the app: no question first
+adb shell setprop debug.controltogether.join 1
 adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" $app > /dev/null
 sleep 20
 # A slow machine's encoder can need more than five seconds for its first upright picture, and without the time to look

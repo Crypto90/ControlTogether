@@ -31,7 +31,7 @@ class WebSocketClient;
  *
  * For tests, PSRPT_TWITCH_ID_URL, PSRPT_TWITCH_API_URL and PSRPT_TWITCH_EVENTSUB_URL
  * point it elsewhere, and PSRPT_TWITCH_TEST_TOKEN / PSRPT_TWITCH_TEST_USER log in
- * without Twitch.
+ * without Twitch; PSRPT_TWITCH_CHECK_SECONDS checks the login more often than every hour.
  */
 class TwitchClient : public QObject
 {
@@ -44,7 +44,7 @@ class TwitchClient : public QObject
 	/** "off", "connecting", "on" or "error": the event connection. */
 	Q_PROPERTY(QString events READ events NOTIFY changed)
 	Q_PROPERTY(QString error READ error NOTIFY changed)
-	/** Each kind of event: {type, ok, problem}. */
+	/** Each kind of event: {type, ok, problem, again}; again: missing for the moment, asked for again. */
 	Q_PROPERTY(QVariantList subscriptions READ subscriptions NOTIFY changed)
 	/** The channel is live on Twitch (stream.online / stream.offline). */
 	Q_PROPERTY(bool channelLive READ channelLive NOTIFY changed)
@@ -99,15 +99,25 @@ class TwitchClient : public QObject
 	private:
 		void Post(const QUrl &url, const QByteArray &form, std::function<void(int, const QJsonObject &)> done);
 		void PollToken();
-		void Validate(bool fresh);
-		void Refresh(std::function<void(bool)> done);
+		/** Checks the login, then connects to the events if they are not there; `again`: with an access token just renewed. */
+		void Validate(bool again = false);
+		/** Twitch did not say whether the login holds: it stays, and is checked again soon. */
+		void CheckLater(int status);
+		enum class Renewal { Done, Refused, Later };
+		/** A new access token in place of `used`, which got a 401; one request at a time, however many need it. */
+		void Refresh(const QString &used, std::function<void(Renewal)> done);
+		/** Helix(), `again` with an access token just renewed. */
+		void Call(const QByteArray &method, const QString &path, const QJsonObject &body, bool again,
+			std::function<void(int status, const QJsonObject &reply)> done);
+		bool LoadTokens();
 		void SaveTokens();
 		void SetLoggedOut(const QString &error);
 		void Connect();
 		void ScheduleReconnect();
 		void OnMessage(const QByteArray &utf8);
-		void Subscribe(const QString &session);
-		void SetSubscription(const QString &type, bool ok, const QString &problem);
+		/** Asks for every kind of event, or for `only` these once more. */
+		void Subscribe(const QString &session, const QStringList &only = QStringList());
+		void SetSubscription(const QString &type, bool ok, const QString &problem, bool again = false);
 		void Fail(const QString &message);
 
 		Settings *settings;
@@ -120,6 +130,9 @@ class TwitchClient : public QObject
 
 		QString access_token;
 		QString refresh_token;
+		/** Who waits for the renewal that is under way. */
+		QList<std::function<void(Renewal)>> refresh_waiting;
+		QTimer validate_timer;
 		QString user_login;
 		QString user_id;
 		bool can_write = false;
@@ -141,6 +154,10 @@ class TwitchClient : public QObject
 		QTimer reconnect_timer;
 		int reconnect_tries = 0;
 		QVariantList subs;
+		/** The kinds of events to ask for again when the timer is up. */
+		QStringList subscribe_again;
+		QTimer subscribe_timer;
+		int subscribe_tries = 0;
 		bool channel_live = false;
 		QString last_error;
 };

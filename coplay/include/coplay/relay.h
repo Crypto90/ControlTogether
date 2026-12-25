@@ -64,10 +64,12 @@
  * (kTrunkMaxDatagram): a message carries a guest's packet with a few bytes in front.
  *
  * The relay understands as little of the guests' packets as it can: their header
- * and seal, the handshake (Hello, Welcome, Reject, Waiting), video fragments and
- * Nack (to answer the guests' requests for lost fragments itself). Whatever else
- * the host and its guests say to each other passes through as it is, so that new
- * packets and new fields need no new relay. A change to the parts it does
+ * and seal, the handshake (Hello, Welcome, Reject, Waiting; of a Hello the player's id
+ * and whether it has a viewer queue's ticket, to know who goes first while many come),
+ * video fragments and Nack (to answer the guests' requests for lost fragments itself),
+ * and the numbers of webcam pictures (to pass on no more of them than the host takes).
+ * Whatever else the host and its guests say to each other passes through as it is, so
+ * that new packets and new fields need no new relay. A change to the parts it does
  * understand needs a new kRelayVersion.
  */
 
@@ -84,9 +86,11 @@
 #include <vector>
 
 #include "crypto.h"
+#include "media.h"
 #include "protocol.h"
 #include "socket.h"
 #include "stun.h"
+#include "video.h"
 #include "web.h"
 
 namespace coplay {
@@ -107,7 +111,9 @@ constexpr PacketType kRelayData = static_cast<PacketType>(0x63);
 enum TrunkFlags : uint8_t
 {
 	/** The relay takes guests in a web browser. */
-	kTrunkWeb = 1 << 0
+	kTrunkWeb = 1 << 0,
+	/** And only while the invite is the one their connection was opened with: a browser's Hello names no key. */
+	kTrunkWebByInvite = 1 << 1
 };
 
 enum class TrunkRefusal : uint8_t
@@ -185,6 +191,8 @@ enum class TrunkMessage : uint8_t
 	 * relays) or KeyOverShare (its share for the month is used up). Earlier apps read no further: revoked.
 	 */
 	Revoked = 0x87,
+	/** u32 peer: this guest keeps asking for more of the picture again than its budget (ResendBudget); for the host's log. */
+	KeepsAsking = 0x88,
 };
 
 /** What a host needs to use a relay: its link (the header of this file). */
@@ -421,6 +429,18 @@ class Relay
 	private:
 		struct Session;
 
+		/** What a Hello says for the host letting its guest in at once: more goes before less where there is no room for all. */
+		enum class Claim : uint8_t
+		{
+			/** The relay cannot read it. */
+			None,
+			Newcomer,
+			/** It has a viewer queue's ticket. */
+			Ticket,
+			/** The host let this player in before. */
+			LetInBefore
+		};
+
 		struct Peer
 		{
 			uint32_t id = 0;
@@ -430,8 +450,15 @@ class Relay
 			uint64_t web_peer = 0;
 			Address addr;
 			std::string where;
+			std::string network; // Address::Network(), when it came
 			HandshakeNonce guest_nonce{};
 			HandshakeNonce host_nonce{};
+			/** As its Hello says (0: none), and what that is worth. */
+			uint64_t player_id = 0;
+			std::string ticket;
+			Claim claim = Claim::None;
+			/** The host has told it to wait: it has a place at the door here (MayWait()). */
+			bool waits = false;
 			/** The host has let it in: welcome_packet is what it gets for every further Hello. */
 			bool welcomed = false;
 			/** A guest in the app has sent a sealed packet: it has the Welcome, and Hellos are no longer answered. */
@@ -453,11 +480,10 @@ class Relay
 			uint32_t starved_count = 0;
 			uint64_t starved_since_ms = 0;
 			bool behind_told = false;
-			/**
-			 * Fragments sent to it again out of the cache lately, and how often (key: frame << 16 |
-			 * fragment), with when: asked for a second time, a fragment goes out twice, as the host does.
-			 */
-			std::map<uint64_t, std::pair<uint8_t, uint64_t>> resent;
+			/** What it may be sent again of the picture (Nack), and when the host was last asked for a key frame instead. */
+			ResendBudget resend;
+			uint64_t key_instead_ms = 0;
+			CamRate cam_rate;
 		};
 
 		/** The last few seconds of a session's picture, to send again what a guest lost. */
@@ -503,6 +529,15 @@ class Relay
 			size_t video_bytes = 0;
 			std::map<uint64_t, Asked> asked; // frame << 16 | fragment
 			uint64_t asked_cleaned_ms = 0;
+			/** Players the host let in, the latest last. */
+			std::deque<uint64_t> let_in;
+			/** Newcomers the host told to wait while the door here was full, by their nonces, and when. */
+			std::deque<std::pair<HandshakeNonce, uint64_t>> turned_away;
+			/** When the last newcomer was passed on to the host although the door is full. */
+			uint64_t past_door_ms = 0;
+			/** The host looks at tickets; one from before viewer queues tells a guest with one to wait. */
+			bool knows_tickets = true;
+			ResendBudgets budgets_left; // of guests that left
 			// Browsers whose notes came through this session's host
 			std::deque<uint64_t> web_seen;
 			std::string answers_text;
@@ -556,6 +591,8 @@ class Relay
 		bool VideoFor(Peer &p, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms);
 		void KeepFragment(Session &s, const uint8_t *payload, size_t size, uint32_t skip_peer, uint64_t now_ms);
 		void TellHostGone(Peer &p);
+		/** Asks the host for a key frame as this guest would. */
+		void AskForKeyframe(Peer &p);
 		void RemovePeer(uint32_t id);
 		void DropPeers(Session &s);
 		/** The session ends here: its guests go, and nothing more is taken from its host. */
@@ -563,7 +600,22 @@ class Relay
 		Session *FindSession(uint32_t trunk_id);
 		Peer *FindByNonce(const Session &s, const HandshakeNonce &nonce);
 		Peer *FindByWebPeer(uint64_t web_peer);
-		Peer *NewPeer(Session &s, uint64_t now_ms);
+		/** A guest on its way in with this Hello, or null while there is no room for it: it asks again soon. */
+		Peer *NewPeer(Session &s, const std::string &where, const uint8_t *hello, size_t hello_size, uint64_t now_ms);
+		/** Whether a further Hello of a guest on its way in still names the same player and the same ticket. */
+		static bool SamePlayer(const Peer &p, const uint8_t *hello, size_t hello_size);
+		/**
+		 * Whether one more from this network has a place among those the host told to wait, as at the host's
+		 * own door. goes: who makes room for it, if anybody has to.
+		 */
+		bool DoorOpen(const Session &s, const std::string &network, uint64_t now_ms, Peer *&goes);
+		/** The host told it to wait: it gets a place at the door, or `p` is gone after this. */
+		void MayWait(Peer &p, uint64_t now_ms);
+		/**
+		 * Somebody else takes the place of a guest that is not in. It may ask again with the same Hello, and a
+		 * browser that still does keeps its connection.
+		 */
+		void MakeRoom(const Peer &p, uint64_t now_ms);
 		void SetSecret(Session &s, const Secret &secret);
 		/**
 		 * Whether a host's access key lets a new session in now, and why not. account: whose use
@@ -619,7 +671,10 @@ class Relay
 
 		// Guests in a web browser: web is set before the thread starts and lives until it has ended
 		std::unique_ptr<WebGateway> web;
-		/** Which session a browser's note came through: the browser joins that one. */
+		/**
+		 * Which session a browser's note came through: the browser joins that one. Null: that session has a new
+		 * invite since (SetSecret()), and the browser is told so when it says Hello.
+		 */
 		std::map<uint64_t, Session *> web_sessions;
 		std::vector<std::pair<uint64_t, uint64_t>> web_closing; // gateway id, when
 

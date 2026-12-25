@@ -19,17 +19,21 @@ static const uint32_t kFirstNoteWaitMs = 600;
 /** How often the addresses in the note are checked: a laptop changes networks. */
 static const uint32_t kOwnAddressCheckMs = 10000;
 static const uint32_t kPunchIntervalMs = 200;
+/** The app hears of changes at the door at most this often, and the log of newcomers. */
+static const uint32_t kKnocksTellMs = 250;
+static const uint32_t kKnocksLogMs = 1000;
+/** The notice of newcomers comes at most this often, less and less while they keep coming, and as at first after a pause. */
+static const uint32_t kKnockNoticeMs = 3000;
+static const uint32_t kKnockNoticeMostMs = 30000;
+static const uint32_t kKnockNoticePauseMs = 60000;
 static const size_t kMaxPunches = 64;
 static const size_t kMaxPunchedGuests = 128;
 static const uint32_t kReachCheckMs = 500;
 static const uint64_t kFastStateWindowMs = 100;
 static const uint32_t kFastStateIntervalMs = 30;
 static const size_t kMaxSeenNonces = 256;
-static const size_t kMaxRetransmitFragmentsPerNack = 256;
 /** A guest that loses this much of the picture on the way (per thousand) gets every repair twice. */
 static const uint16_t kLossyPermille = 30;
-/** How long the host remembers what it sent again, to know when it is asked for the same again. */
-static const uint64_t kResentMemoryMs = 5000;
 
 /** Live inputs go out at most this often, and at least every kInputsRefreshMs. */
 /** A guest's frame times kept for the host's statistics: about four seconds at 120 frames a second. */
@@ -248,6 +252,7 @@ HostMemory Host::Memory()
 	m.counted_friends = counted_friends;
 	m.meet_host_key = meet_host_key;
 	m.stranger_keys = stranger_keys;
+	m.viewers_key = viewers_key;
 	return m;
 }
 
@@ -266,6 +271,8 @@ void Host::Remember(const HostMemory &m)
 	if(m.meet_host_key != Secret{})
 		meet_host_key = m.meet_host_key;
 	stranger_keys.insert(m.stranger_keys.begin(), m.stranger_keys.end());
+	if(m.viewers_key != Secret{})
+		viewers_key = m.viewers_key;
 }
 
 void Host::StopWith(ByeReason reason)
@@ -329,6 +336,7 @@ void Host::StopWith(ByeReason reason)
 		punches.clear();
 		web_closing.clear();
 		web_seen.clear();
+		invite_changed = false;
 		reach = HostReach();
 		trunk = Trunk();
 		web_on = false;
@@ -359,10 +367,13 @@ void Host::ThreadMain()
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			uint64_t now = NowMs();
-			// Take what is already queued before doing the periodic work
-			for(int drained = 0; n > 0 && drained < 64; drained++)
+			// Take what is already queued before doing the periodic work. At the limit nothing more is
+			// read: whatever was read is handled, and the rest waits in the socket for the next round
+			for(int drained = 0; n > 0;)
 			{
 				HandlePacket(buf, static_cast<size_t>(n), from, now, d);
+				if(++drained >= 64)
+					break;
 				n = socket.RecvFrom(buf, sizeof(buf), from, 0);
 			}
 			Tick(now, d);
@@ -420,6 +431,8 @@ void Host::Fire(Deferred &d)
 	}
 	if(d.pending_changed && callbacks.on_pending_changed)
 		callbacks.on_pending_changed();
+	if(d.knock && callbacks.on_knock)
+		callbacks.on_knock(d.knock_first, d.knock_more);
 	if(callbacks.on_friend_proven)
 	{
 		for(const auto &proven : d.friends_proven)
@@ -597,6 +610,7 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 		web_closing.emplace_back(g.web_peer, NowMs() + kWebCloseDelayMs);
 	if(g.relay_peer)
 		RelayClose(g.relay_peer);
+	budgets_left.Keep(g.network, std::move(g.resend), NowMs());
 	guests.erase(it);
 	if(was_confirmed)
 	{
@@ -714,7 +728,8 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	if(std::find(seen_nonces.begin(), seen_nonces.end(), hello.guest_nonce) != seen_nonces.end())
 		return;
 
-	switch(CheckAdmission(hello, false, now_ms, d))
+	KeepTicket(hello);
+	switch(CheckAdmission(hello, false, false, from.Network(), now_ms, d))
 	{
 		case Admission::In:
 			break;
@@ -804,9 +819,11 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = hello.player_id && key_mouse_players.count(hello.player_id);
 	g->auto_picture = AutoPicture(config.auto_picture);
+	g->network = from.Network();
+	g->resend = budgets_left.Take(g->network, now_ms);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())
-		admitted_players.insert(hello.player_id);
+		LetIn(hello.player_id);
 
 	WelcomePayload welcome;
 	welcome.guest_nonce = hello.guest_nonce;
@@ -1210,7 +1227,10 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			{
 				g.battery = battery;
 				if((g.media & kMediaCamera) && !(media & kMediaCamera))
+				{
 					g.cam.Reset();
+					g.cam_rate.Reset();
+				}
 				g.controller = kind;
 				g.media = media;
 				d.guests_changed = true;
@@ -1262,8 +1282,9 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 		}
 		case PacketType::CamUp: {
 			CamFragmentHeader h;
-			// The host does not pass this one's webcam on
-			if(g.cam_blocked || !ReadCamFragmentHeader(r, h))
+			// Only while it says that its webcam is on, and a few pictures a second; the host may not
+			// pass this one's on at all
+			if(g.cam_blocked || !(g.media & kMediaCamera) || !ReadCamFragmentHeader(r, h) || !g.cam_rate.Accept(h.frame_seq, now_ms))
 				break;
 			// Passed on whole, once it is known to be a picture
 			if(!g.cam.OnFragment(h, r.cursor(), r.remaining(), now_ms))
@@ -1283,7 +1304,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			break;
 		}
 		case PacketType::Nack:
-			HandleNack(g, payload, size);
+			HandleNack(g, payload, size, now_ms, d);
 			break;
 		case PacketType::ChatUp:
 			HandleChatUp(g, r, now_ms, d);
@@ -1351,15 +1372,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			break;
 		case PacketType::KeyframeRequest:
 			if(g.want & kWantVideo)
-			{
-				// Its picture broke: Auto hears of it once, until a key frame has reached it again
-				if(!g.restart_counted)
-				{
-					g.restart_counted = true;
-					g.auto_picture.OnRestart(now_ms);
-				}
-				RequestKeyframeFor(g, now_ms, d);
-			}
+				PictureBroke(g, now_ms, d);
 			break;
 		case PacketType::PictureUp: {
 			PictureRequest request;
@@ -1384,6 +1397,8 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			BlobHash hash;
 			uint16_t index;
 			if(!ReadBlobRequest(r, hash, index))
+				break;
+			if(!g.resend.TakeBlobChunk(now_ms))
 				break;
 			BlobData data = blobs.Get(hash);
 			if(!data)
@@ -1555,7 +1570,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 	return true;
 }
 
-void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
+void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d)
 {
 	if(!(g.want & kWantVideo))
 		return;
@@ -1565,19 +1580,8 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 		return;
 	size_t budget = kMaxRetransmitFragmentsPerNack;
 	std::vector<uint8_t> fragment;
-	const uint64_t now_ms = NowMs();
-	// Asked for again: that copy got lost too, and from far away there is time for about two rounds
-	// before the guest gives up on the frame and everybody gets a key frame. The second answer goes
-	// out twice. To a guest that says it loses a lot, every answer goes out twice: it costs only
-	// what is lost, again.
+	// To a guest that says it loses a lot, every answer goes out twice: it costs only what is lost, again
 	const bool lossy = g.loss_permille != 0xffff && g.loss_permille >= kLossyPermille;
-	auto copies = [&](uint32_t frame_seq, uint32_t piece) {
-		Guest::Resent &r = g.resent[(static_cast<uint64_t>(frame_seq) << 16) | piece];
-		if(r.count < 255)
-			r.count++;
-		r.ms = now_ms;
-		return (r.count >= 2 || lossy) ? 2 : 1;
-	};
 	// What it lost, for Auto: a whole frame counts as its fragments where they are known
 	uint32_t asked = 0;
 	for(const NackEntry &e : entries)
@@ -1587,54 +1591,66 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 			: static_cast<uint32_t>(e.fragments.size());
 		if(!entry)
 			continue; // too old; the guest will ask for a key frame
-		uint32_t count = VideoFragmentCount(entry->data->size());
+		// The second copies after all the first ones: a burst that takes one should not take both
+		std::vector<uint16_t> again;
+		auto one = [&](uint32_t i) {
+			if(!budget || !BuildVideoFragment(*entry, i, true, fragment))
+				return;
+			const uint32_t copies = g.resend.Answer(e.frame_seq, static_cast<uint16_t>(i), fragment.size(), lossy, now_ms);
+			if(!copies)
+				return;
+			budget -= std::min<size_t>(budget, copies);
+			SendToGuest(g, PacketType::Video, fragment);
+			if(copies == 2)
+				again.push_back(static_cast<uint16_t>(i));
+		};
 		if(e.fragments.empty())
 		{
-			const int times = copies(e.frame_seq, 0xffff);
-			for(int t = 0; t < times; t++)
-			{
-				for(uint32_t i = 0; i < count && budget; i++, budget--)
-				{
-					if(BuildVideoFragment(*entry, i, true, fragment))
-						SendToGuest(g, PacketType::Video, fragment);
-				}
-			}
+			const uint32_t count = VideoFragmentCount(entry->data->size());
+			for(uint32_t i = 0; i < count && budget; i++)
+				one(i);
 		}
 		else
 		{
-			// The second copies after all the first ones: a burst that takes one should not take both
-			std::vector<uint16_t> again;
 			for(uint16_t i : e.fragments)
-			{
-				if(!budget)
-					break;
-				budget--;
-				if(BuildVideoFragment(*entry, i, true, fragment))
-				{
-					SendToGuest(g, PacketType::Video, fragment);
-					if(copies(e.frame_seq, i) == 2)
-						again.push_back(i);
-				}
-			}
-			for(uint16_t i : again)
-			{
-				if(!budget)
-					break;
-				budget--;
-				if(BuildVideoFragment(*entry, i, true, fragment))
-					SendToGuest(g, PacketType::Video, fragment);
-			}
+				one(i);
+		}
+		for(uint16_t i : again)
+		{
+			if(BuildVideoFragment(*entry, i, true, fragment))
+				SendToGuest(g, PacketType::Video, fragment);
 		}
 		if(!budget)
 			break;
 	}
 	g.auto_picture.OnNack(asked);
-	// What was sent again a while ago is of no use to remember: its frame is shown or given up
-	if(g.resent.size() > 512)
+	if(g.resend.TakeRefused())
 	{
-		for(auto it = g.resent.begin(); it != g.resent.end();)
-			it = now_ms - it->second.ms > kResentMemoryMs ? g.resent.erase(it) : std::next(it);
+		// More than can be sent again: a new start helps this guest sooner
+		PictureBroke(g, now_ms, d);
+		if(g.resend.KeepsAsking(now_ms))
+			LogKeepsAsking(g, d);
 	}
+}
+
+void Host::PictureBroke(Guest &g, uint64_t now_ms, Deferred &d)
+{
+	// Auto hears of it once, until a key frame has reached it again
+	if(!g.restart_counted)
+	{
+		g.restart_counted = true;
+		g.auto_picture.OnRestart(now_ms);
+	}
+	RequestKeyframeFor(g, now_ms, d);
+}
+
+void Host::LogKeepsAsking(Guest &g, Deferred &d)
+{
+	if(g.keeps_asking_logged)
+		return;
+	g.keeps_asking_logged = true;
+	d.logs.push_back(g.name + " keeps asking for more of the picture again than their line can explain:"
+		" they get a new key frame instead of the rest");
 }
 
 void Host::UpdateControl(uint64_t now_ms, Deferred &d)
@@ -2194,6 +2210,7 @@ void Host::PushStepVideo(PictureStep step, const uint8_t *data, size_t size, int
 		else if(g.awaiting_key)
 			continue; // of no use to this guest yet
 		g.auto_picture.OnSent(count);
+		g.resend.OnSent(size, kind == FrameKind::Key, size);
 		to.push_back(&g);
 	}
 	if(to.empty())
@@ -2725,11 +2742,27 @@ void Host::DropTicket(const std::string &ticket)
 
 void Host::SetQueueDoor(bool on)
 {
-	std::lock_guard<std::mutex> lock(mutex);
-	queue_door = on;
-	// (without the relay it calls nobody)
-	if(on && !relay_fell_back)
-		stranger_keys.insert(config.secret);
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		queue_door = on;
+		// (without the relay it calls nobody)
+		if(on && !relay_fell_back)
+		{
+			stranger_keys.insert(config.secret);
+			viewers_key = config.secret;
+		}
+		// Somebody it called may have come in this very moment, unseen by the queue
+		std::vector<Guest *> viewers;
+		for(auto &entry : guests)
+		{
+			if(!on && !entry.second->ticket.empty())
+				viewers.push_back(entry.second.get());
+		}
+		for(Guest *g : viewers)
+			TurnOver(*g, d);
+	}
+	Fire(d);
 }
 
 void Host::KeyWentToStrangers(const Secret &key)
@@ -2764,6 +2797,17 @@ const Host::Ticket *Host::TicketOf(const HelloPayload &hello, uint64_t now_ms) c
 	return it->second.expires_ms > now_ms ? &it->second : nullptr;
 }
 
+void Host::KeepTicket(HelloPayload &hello) const
+{
+	if(!hello.ticket.empty() || !hello.player_id)
+		return;
+	for(const auto &entry : tickets)
+	{
+		if(entry.second.player == hello.player_id)
+			hello.ticket = entry.first;
+	}
+}
+
 void Host::ApplyTicket(Guest &g, const HelloPayload &hello, uint64_t now_ms)
 {
 	const Ticket *t = TicketOf(hello, now_ms);
@@ -2784,18 +2828,23 @@ void Host::EndTurn(uint8_t slot)
 		Guest *g = FindBySlot(slot);
 		if(!g)
 			return;
-		if(!g->ticket.empty())
-			tickets.erase(g->ticket);
-		if(g->player_id)
-		{
-			admitted_players.erase(g->player_id);
-			key_mouse_players.erase(g->player_id);
-		}
-		SendBye(*g, ByeReason::TurnOver);
-		SendBye(*g, ByeReason::TurnOver);
-		RemoveGuest(g->conn_id, d, "'s turn is over");
+		TurnOver(*g, d);
 	}
 	Fire(d);
+}
+
+void Host::TurnOver(Guest &g, Deferred &d)
+{
+	if(!g.ticket.empty())
+		tickets.erase(g.ticket);
+	if(g.player_id)
+	{
+		admitted_players.erase(g.player_id);
+		key_mouse_players.erase(g.player_id);
+	}
+	SendBye(g, ByeReason::TurnOver);
+	SendBye(g, ByeReason::TurnOver);
+	RemoveGuest(g.conn_id, d, "'s turn is over");
 }
 
 void Host::SetRumble(uint8_t left, uint8_t right)
@@ -3007,6 +3056,20 @@ size_t Host::MaxGuests()
 	return config.max_guests;
 }
 
+FriendInRoom FindFriend(const std::vector<GuestInfo> &guests, const friends::Id16 &fp, const std::function<bool(const std::string &name)> &named)
+{
+	FriendInRoom found;
+	for(const GuestInfo &g : guests)
+	{
+		if(g.friend_proven ? g.friend_fp == fp : named(g.name))
+			found.guests.push_back(g);
+		else if(!g.friend_proven)
+			found.unsure = true;
+	}
+	found.unsure = found.unsure && found.guests.empty();
+	return found;
+}
+
 void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 {
 	Deferred d;
@@ -3026,26 +3089,40 @@ void Host::SetSecret(const Secret &secret, NewKeyFor tell)
 			knocks.clear();
 			d.pending_changed = true;
 		}
+		web_seen.clear();
+		invite_changed = true;
+		admitted_before = admitted_players;
 		// Addresses met through the old room are not sent to any more
 		punches.clear();
 		d.logs.push_back("New invite: the ones handed out before do not get in any more");
+		if(relay_on && web_on && !trunk.web_by_invite)
+			d.logs.push_back("The relay is older than this app: who joins in a web browser from now on asks to be let in");
 		// The next viewers of a queue get this one (without the relay there are none)
 		if(queue_door && !relay_fell_back)
+		{
 			stranger_keys.insert(secret);
+			viewers_key = secret;
+		}
 		// The relay lets guests in with the invite's key: it gets the new one at once
 		const uint64_t now = NowMs();
 		if(relay_on)
+		{
+			trunk.new_key_seq = trunk.keepalive_seq + 1;
 			SendTrunkKeepalive(now);
+		}
 		// Who is in keeps coming back by themselves, with the new key; one still on its way is of no use now
 		number = ++new_key_number;
 		for(auto &entry : guests)
 		{
 			Guest &g = *entry.second;
-			const bool told = tell == NewKeyFor::GuestsInside && g.ticket.empty();
+			const bool told = g.ticket.empty() && (tell == NewKeyFor::GuestsInside || (tell == NewKeyFor::ProvenInside && g.friend_proven));
 			g.new_key_since_ms = 0;
 			g.new_key_sent_ms = 0;
 			if(told)
+			{
 				to_tell.insert(entry.first);
+				admitted_before.erase(g.player_id);
+			}
 			// Strangers may have come in with the key before: then this one is theirs, too
 			if(told && strangers_had_it)
 				stranger_keys.insert(secret);
@@ -3944,7 +4021,14 @@ static uint64_t KnockKey(const HelloPayload &hello)
 	return key | 1;
 }
 
-Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, uint64_t now_ms, Deferred &d)
+void Host::LetIn(uint64_t player)
+{
+	admitted_players.insert(player);
+	admitted_before.erase(player);
+}
+
+Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, bool ask, const std::string &network,
+		uint64_t now_ms, Deferred &d)
 {
 	const uint64_t player = KnockKey(hello);
 	if(refused_players.count(player))
@@ -3962,15 +4046,15 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 		}
 		return Admission::In;
 	}
-	// Who is in, or was in this session, comes back without being asked again
-	bool known = admitted_players.count(player) > 0;
+	// Who is in, or was in this session, comes back without being asked again. Not a viewer whose turn is over
+	bool known = admitted_players.count(player) > 0 && !(ask && admitted_before.count(player));
 	for(auto &entry : guests)
-		known = known || (hello.player_id && entry.second->player_id == hello.player_id);
+		known = known || (hello.player_id && entry.second->player_id == hello.player_id && entry.second->ticket.empty());
 	if(known)
 		return Admission::In;
 	if(locked)
 		return Admission::Locked;
-	if(config.join_policy != JoinPolicy::Ask && !queue_door)
+	if(config.join_policy != JoinPolicy::Ask && !ViewersDoor() && !ask)
 		return Admission::In;
 
 	for(Knock &k : knocks)
@@ -3978,18 +4062,30 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 		if(k.player == player)
 		{
 			k.last_ms = now_ms;
+			k.ask = ask;
 			return Admission::Wait;
 		}
 	}
+	std::vector<AtTheDoor> waiting;
+	for(const Knock &k : knocks)
+		waiting.push_back({ k.network, k.last_ms });
+	size_t goes = 0;
+	if(!RoomAtTheDoor(waiting, network, now_ms, goes))
+		return Admission::Wait;
+	if(goes < knocks.size())
+		knocks.erase(knocks.begin() + static_cast<std::ptrdiff_t>(goes));
 	Knock k;
 	k.id = next_knock_id++;
 	k.player = player;
 	k.name = hello.name.empty() ? std::string("Somebody") : CleanName(hello.name, 1);
 	k.web = web_guest;
+	k.ask = ask;
+	k.network = network;
 	k.last_ms = now_ms;
-	d.logs.push_back(k.name + (web_guest ? " asks to join from a web browser" : " asks to join"));
+	if(!knocks_unlogged++)
+		knock_line = k.name + (web_guest ? " asks to join from a web browser" : " asks to join");
 	knocks.push_back(k);
-	d.pending_changed = true;
+	knocks_changed = true; // TickPending() tells
 	return Admission::Wait;
 }
 
@@ -4011,8 +4107,44 @@ void Host::TickPending(uint64_t now_ms, Deferred &d)
 	knocks.erase(std::remove_if(knocks.begin(), knocks.end(), [&](const Knock &k) {
 		return now_ms - k.last_ms > config.pending_timeout_ms;
 	}), knocks.end());
-	if(knocks.size() != before)
+	knocks_changed = knocks_changed || knocks.size() != before;
+	// One word to the app and one line in the log for many
+	if(knocks_changed && ElapsedMs(now_ms, knocks_told_ms) >= kKnocksTellMs)
+	{
+		knocks_changed = false;
+		knocks_told_ms = now_ms;
 		d.pending_changed = true;
+	}
+	if(knocks_unlogged && ElapsedMs(now_ms, knocks_logged_ms) >= kKnocksLogMs)
+	{
+		d.logs.push_back(knock_line + (knocks_unlogged > 1 ? ", and " + std::to_string(knocks_unlogged - 1) + " more" : std::string()));
+		knocks_unlogged = 0;
+		knocks_logged_ms = now_ms;
+	}
+	if(ElapsedMs(now_ms, knock_notice_ms) >= knock_notice_wait_ms)
+	{
+		for(Knock &k : knocks)
+		{
+			if(k.noticed)
+				continue;
+			k.noticed = true;
+			if(d.knock)
+				d.knock_more++;
+			else
+			{
+				d.knock = true;
+				d.knock_first.id = k.id;
+				d.knock_first.name = k.name;
+				d.knock_first.web = k.web;
+			}
+		}
+		if(d.knock)
+		{
+			const bool pause = !knock_notice_wait_ms || ElapsedMs(now_ms, knock_notice_ms) >= kKnockNoticePauseMs;
+			knock_notice_wait_ms = pause ? kKnockNoticeMs : std::min(knock_notice_wait_ms * 2, kKnockNoticeMostMs);
+			knock_notice_ms = now_ms;
+		}
+	}
 	// A ticket nobody came with in time is gone (the queue calls the next one)
 	for(auto it = tickets.begin(); it != tickets.end();)
 	{
@@ -4031,12 +4163,16 @@ void Host::SetJoinPolicy(JoinPolicy policy)
 		if(config.join_policy == policy)
 			return;
 		config.join_policy = policy;
-		// Nobody is asked any more: who waits gets in at its next Hello
-		if(policy != JoinPolicy::Ask && !knocks.empty())
+		// Nobody is asked any more: who waits gets in at its next Hello. Not who may have come with an
+		// earlier invite: they are asked about at every door
+		if(policy != JoinPolicy::Ask && !ViewersDoor() && !knocks.empty())
 		{
 			for(const Knock &k : knocks)
-				admitted_players.insert(k.player);
-			knocks.clear();
+			{
+				if(!k.ask)
+					LetIn(k.player);
+			}
+			knocks.erase(std::remove_if(knocks.begin(), knocks.end(), [](const Knock &k) { return !k.ask; }), knocks.end());
 			d.pending_changed = true;
 		}
 	}
@@ -4073,7 +4209,7 @@ void Host::Admit(uint64_t pending_id, bool allow)
 		if(it == knocks.end())
 			return;
 		if(allow)
-			admitted_players.insert(it->player);
+			LetIn(it->player);
 		else
 			refused_players.insert(it->player);
 		d.logs.push_back(it->name + (allow ? " was let in" : " was not let in"));
@@ -4297,7 +4433,7 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 		{
 			// A note stays at the meeting point for half a minute and is seen again and again
 			std::lock_guard<std::mutex> lock(mutex);
-			if(std::find(web_seen.begin(), web_seen.end(), offer.peer_id) != web_seen.end())
+			if(secret != config.secret || std::find(web_seen.begin(), web_seen.end(), offer.peer_id) != web_seen.end())
 				continue;
 			web_seen.push_back(offer.peer_id);
 			if(web_seen.size() > kMaxWebSeen)
@@ -4400,7 +4536,9 @@ void Host::CloseGate(const Gate &gate, uint64_t now_ms)
 {
 	if(gate.relay_peer)
 		RelayClose(gate.relay_peer); // the relay waits a moment itself
-	else
+	// Once for each, however often it goes on saying Hello
+	else if(std::none_of(web_closing.begin(), web_closing.end(),
+		[&](const std::pair<uint64_t, uint64_t> &c) { return c.first == gate.web_peer; }))
 		web_closing.emplace_back(gate.web_peer, now_ms + kWebCloseDelayMs);
 }
 
@@ -4447,7 +4585,22 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 		return;
 	}
 
-	switch(CheckAdmission(hello, gate.browser, now_ms, d))
+	// What counts is the invite a browser's connection was opened with. The relay sees to that for its own;
+	// behind one that does not nobody can tell, and whoever comes is asked about
+	bool ask = false;
+	if(gate.browser && invite_changed)
+	{
+		if(gate.relay_peer)
+			ask = !trunk.web_by_invite;
+		else if(std::find(web_seen.begin(), web_seen.end(), gate.web_peer) == web_seen.end())
+		{
+			reject(RejectReason::Refused);
+			return;
+		}
+	}
+
+	KeepTicket(hello);
+	switch(CheckAdmission(hello, gate.browser, ask, NetworkOf(gate.address), now_ms, d))
 	{
 		case Admission::In:
 			break;
@@ -4532,9 +4685,11 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = hello.player_id && key_mouse_players.count(hello.player_id);
 	g->auto_picture = AutoPicture(config.auto_picture);
+	g->network = NetworkOf(gate.address);
+	g->resend = budgets_left.Take(g->network, now_ms);
 	ApplyTicket(*g, hello, now_ms);
 	if(hello.player_id && g->ticket.empty())
-		admitted_players.insert(hello.player_id);
+		LetIn(hello.player_id);
 
 	WelcomePayload welcome;
 	welcome.conn_id = g->conn_id;

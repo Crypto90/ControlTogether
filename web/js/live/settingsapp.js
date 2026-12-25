@@ -246,13 +246,14 @@ function twitchPage() {
   const subsBox = el('div', 'live-subs');
   bind(() => {
     const e = twitch.events;
-    eventsRow.title_.textContent = e === 'on' ? 'Receiving events' : e === 'connecting' ? 'Connecting to Twitch…'
-      : e === 'error' ? 'Connection lost, trying again' : 'Not connected';
-    eventsRow.setSubtitle(twitch.channelLive ? 'Your channel is live on Twitch right now.' : '');
+    const missing = e === 'on' ? twitch.subs.filter((s) => s.again).map((s) => EVENT_NAMES[s.type] || s.type).join(', ') : '';
+    eventsRow.title_.textContent = e === 'on' ? (missing ? 'Some events are missing, trying again' : 'Receiving events')
+      : e === 'connecting' ? 'Connecting to Twitch…' : e === 'error' ? 'Connection lost, trying again' : 'Not connected';
+    eventsRow.setSubtitle(missing ? `Missing right now: ${missing}.` : twitch.channelLive ? 'Your channel is live on Twitch right now.' : '');
     eventsBadge.textContent = e === 'on' ? 'Connected' : 'Waiting';
     eventsBadge.className = `badge dot ${e === 'on' ? 'good' : 'wait'}`;
     subsBox.replaceChildren(...twitch.subs.map((s) => row({ sub: true, title: EVENT_NAMES[s.type] || s.type, subtitle: s.ok ? '' : s.problem,
-      controls: [badge(s.ok ? 'On' : 'Not available', s.ok ? 'good' : '')] })));
+      controls: [badge(s.ok ? 'On' : s.again ? 'Trying again' : 'Not available', s.ok ? 'good' : s.again ? 'wait' : '')] })));
   });
   const events = group('Events from your channel', [eventsRow,
     row({ title: 'Show my stream in the room list', subtitle: 'While you are live, your public room says so, and people browsing the rooms can watch you on Twitch.',

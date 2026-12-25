@@ -56,6 +56,8 @@ export const EVENT_NAMES = {
 const ID_URL = 'https://id.twitch.tv';
 const API_URL = 'https://api.twitch.tv/helix';
 const EVENTSUB_URL = 'wss://eventsub.wss.twitch.tv/ws';
+/** Twitch asks every app to check its logins once an hour. */
+const CHECK_MS = 3600000;
 
 /** A form as application/x-www-form-urlencoded. */
 export function form(fields) {
@@ -70,6 +72,13 @@ function parse(text) {
     return {};
   }
 }
+
+/** No network, too many requests or a problem of Twitch's: no answer to the question, later there may be one. */
+const passing = (status) => status === 0 || status === 429 || status >= 500;
+/** 2, 4, 8, ... seconds, at most a minute. */
+const waitMs = (tries) => Math.min(60, 2 << Math.min(tries, 5)) * 1000;
+/** What such a status is called where the player looks. */
+const passingText = (status) => (status === 0 || status === 200 ? 'Twitch cannot be reached right now.' : `Twitch has a problem right now (${status}).`);
 
 export class TwitchClient {
   /**
@@ -107,7 +116,12 @@ export class TwitchClient {
     this.keepaliveTimer = null;
     this.reconnectTimer = null;
     this.reconnectTries = 0;
+    this.checkTimer = null;
+    /** Each kind of event: {type, ok, problem, again}; again: missing for the moment, asked for again. */
     this.subs = [];
+    this.subscribeAgain = [];
+    this.subscribeTimer = null;
+    this.subscribeTries = 0;
     this.channelLive = false;
     this.error = '';
     this.refreshing = null;
@@ -148,7 +162,7 @@ export class TwitchClient {
       this.setLoggedOut('The Twitch login is gone from the password store. Log in again.');
       return;
     }
-    await this.validate(false);
+    await this.validate();
   }
 
   async logIn() {
@@ -196,65 +210,91 @@ export class TwitchClient {
       this.deviceCode = '';
       this.userCode = '';
       this.verifyUrl = '';
-      await this.validate(true);
+      this.storeTokens();
+      await this.validate();
       return;
     }
     const message = r.data.message || '';
-    if (message === 'authorization_pending' || message === 'slow_down') return;
+    // Not confirmed yet, or no answer right now: the code still counts
+    if (message === 'authorization_pending' || message === 'slow_down' || passing(r.status)) return;
     this.cancelLogIn();
     this.fail(`Twitch did not log you in (${message || r.status}).`);
   }
 
-  async validate(fresh) {
-    const r = await this.http('GET', `${ID_URL}/oauth2/validate`, { Authorization: `OAuth ${this.access}` }, '');
+  /** Checks the login, then connects to the events if they are not there; `again`: with an access token just renewed. */
+  async validate(again = false) {
+    clearTimeout(this.checkTimer);
+    this.checkTimer = null;
+    if (!this.access) return;
+    this.checkTimer = setTimeout(() => this.validate(), CHECK_MS);
+    const token = this.access;
+    const r = await this.http('GET', `${ID_URL}/oauth2/validate`, { Authorization: `OAuth ${token}` }, '');
     const o = parse(r.body);
-    if (r.status === 401 && this.refreshToken) {
-      if (await this.refresh()) await this.validate(true);
-      else this.setLoggedOut('Twitch ended the login. Log in again.');
+    if (!this.access) return; // logged out meanwhile
+    if (r.status === 401 && !again) {
+      const renewal = await this.refresh(token);
+      if (renewal === 'done') await this.validate(true);
+      else if (renewal === 'later') this.checkLater(0);
+      else if (this.access) this.setLoggedOut('Twitch ended the login. Log in again.');
       return;
     }
-    if (r.status !== 200) {
-      if (r.status === 0) {
-        // No internet right now: the login stays, and it is tried again later
-        this.fail('Twitch cannot be reached right now.');
-        this.scheduleReconnect(() => this.validate(fresh));
-        return;
-      }
-      this.setLoggedOut(`Twitch did not take the login (${r.status}). Log in again.`);
+    if (r.status !== 200 || !o.user_id) {
+      this.checkLater(r.status);
       return;
     }
     this.login = o.login || '';
-    this.userId = o.user_id || '';
+    this.userId = o.user_id;
     // A login from before 1.4.5 may not write in the chat: log in again for it
     this.canWrite = (o.scopes || []).includes('user:write:chat');
     this.set('twitch/login', this.login);
     this.set('twitch/user_id', this.userId);
-    if (fresh) this.storeTokens();
     this.error = '';
     this.onChange();
-    if (this.wantEvents) this.connect();
+    if (this.wantEvents && this.events !== 'on' && this.events !== 'connecting') this.connect();
   }
 
-  /** A new access token; a refresh token works once, so another page may have used it: its new one then. */
-  refresh() {
+  /** Twitch did not say whether the login holds: it stays, and is checked again soon. */
+  checkLater(status) {
+    // The events go on as long as they come; the next check is an hour away at most
+    if (this.events === 'on') return;
+    this.fail(passingText(status));
+    this.scheduleReconnect();
+  }
+
+  /**
+   * A new access token in place of `used`, which got a 401: 'done', 'refused' (Twitch ended the login) or
+   * 'later'. A refresh token works once: one request, and everybody who needs its answer waits for it. Another
+   * page may have used it: its new one then.
+   */
+  refresh(used) {
+    if (this.access && this.access !== used) return Promise.resolve('done'); // renewed since that request was sent
     if (!this.refreshing) {
       this.refreshing = (async () => {
-        if (!this.refreshToken) return false;
-        const used = this.refreshToken;
-        const r = await this.post(`${ID_URL}/oauth2/token`, { client_id: CLIENT_ID, grant_type: 'refresh_token', refresh_token: used });
+        const once = this.refreshToken;
+        if (!once) return 'refused';
+        const r = await this.post(`${ID_URL}/oauth2/token`, { client_id: CLIENT_ID, grant_type: 'refresh_token', refresh_token: once });
+        const changed = () => this.refreshToken !== once; // logged out, or logged in anew, meanwhile
+        if (changed()) return this.access ? 'done' : 'refused';
         if (r.status === 200 && r.data.access_token) {
           this.access = r.data.access_token;
-          this.refreshToken = r.data.refresh_token || used;
+          this.refreshToken = r.data.refresh_token || once;
           this.storeTokens();
-          return true;
+          return 'done';
         }
-        const t = await this.loadTokens();
-        if (t && t.refresh && t.refresh !== used && t.access) {
-          this.access = t.access;
-          this.refreshToken = t.refresh;
-          return true;
+        if (r.status !== 400 && r.status !== 401) return 'later';
+        // The other page's may take a moment to be kept
+        for (const wait of [0, 1500]) {
+          if (wait) await new Promise((resolve) => { setTimeout(resolve, wait); });
+          const t = await this.loadTokens();
+          if (changed()) return this.access ? 'done' : 'refused';
+          if (t && t.refresh && t.refresh !== once && t.access) {
+            this.access = t.access;
+            this.refreshToken = t.refresh;
+            return 'done';
+          }
         }
-        return false;
+        this.setLoggedOut('Twitch ended the login. Log in again.');
+        return 'refused';
       })().finally(() => { this.refreshing = null; });
     }
     return this.refreshing;
@@ -286,12 +326,15 @@ export class TwitchClient {
   // ------------------------------------------------------------ the API
 
   /** A call to Helix: path like "/channel_points/custom_rewards". Resolves {status, data}. */
-  async helix(method, path, body) {
-    const headers = { 'Client-Id': CLIENT_ID, Authorization: `Bearer ${this.access}`, 'Content-Type': 'application/json' };
+  async helix(method, path, body, again = false) {
+    const token = this.access;
+    const headers = { 'Client-Id': CLIENT_ID, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
     const r = await this.http(method, API_URL + path, headers, body ? JSON.stringify(body) : '');
-    if (r.status === 401 && this.refreshToken) {
-      if (!(await this.refresh())) return { status: 401, data: {} };
-      return this.helix(method, path, body);
+    if (r.status === 401 && !again) {
+      // The access token ran out: the new one, and the same call once more
+      const renewal = await this.refresh(token);
+      if (renewal === 'done') return this.helix(method, path, body, true);
+      if (renewal === 'later') return { status: 0, data: {} };
     }
     return { status: r.status, data: parse(r.body) };
   }
@@ -313,6 +356,7 @@ export class TwitchClient {
   connect() {
     if (!this.access || !this.userId || !this.WS) return;
     this.moving = false;
+    clearTimeout(this.reconnectTimer);
     this.closeSocket();
     this.events = 'connecting';
     this.onChange();
@@ -352,24 +396,31 @@ export class TwitchClient {
   stopEvents() {
     clearTimeout(this.reconnectTimer);
     clearTimeout(this.keepaliveTimer);
+    clearTimeout(this.checkTimer);
+    clearTimeout(this.subscribeTimer);
     this.reconnectTimer = null;
     this.keepaliveTimer = null;
+    this.checkTimer = null;
+    this.subscribeTimer = null;
+    this.sessionId = '';
     this.closeSocket();
     this.events = 'off';
     this.subs = [];
   }
 
-  scheduleReconnect(then) {
+  scheduleReconnect() {
     clearTimeout(this.keepaliveTimer);
+    // What was asked for went with the connection
+    clearTimeout(this.subscribeTimer);
+    this.subscribeTimer = null;
+    this.sessionId = '';
     if (!this.access) return;
     this.closeSocket();
     this.events = 'error';
     this.onChange();
-    // 2, 4, 8, ... seconds, at most a minute
-    const wait = Math.min(60, 2 << Math.min(this.reconnectTries, 5));
-    this.reconnectTries++;
     clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = setTimeout(() => (then ? then() : this.connect()), wait * 1000);
+    // The login first, then the events: the access token may have run out meanwhile
+    this.reconnectTimer = setTimeout(() => this.validate(), waitMs(this.reconnectTries++));
   }
 
   /** One message of EventSub. */
@@ -412,9 +463,17 @@ export class TwitchClient {
     }
   }
 
-  subscribe(session) {
-    this.subs = [];
+  /** Asks for every kind of event, or for `only` these once more. */
+  subscribe(session, only) {
+    if (!only) {
+      this.subs = [];
+      this.subscribeAgain = [];
+      this.subscribeTries = 0;
+      clearTimeout(this.subscribeTimer);
+      this.subscribeTimer = null;
+    }
     for (const [type, version, which] of SUBSCRIPTIONS) {
+      if (only && !only.includes(type)) continue;
       const condition = {};
       if (which === 'to') condition.to_broadcaster_user_id = this.userId;
       else condition.broadcaster_user_id = this.userId;
@@ -424,18 +483,26 @@ export class TwitchClient {
       this.helix('POST', '/eventsub/subscriptions', body).then((r) => {
         if (session !== this.sessionId) return;
         if (r.status === 202 || r.status === 200 || r.status === 409) this.setSubscription(type, true, '');
-        else this.setSubscription(type, false, (r.data && r.data.message) || String(r.status));
+        else if (passing(r.status)) {
+          this.setSubscription(type, false, passingText(r.status), true);
+          this.subscribeAgain.push(type);
+          this.subscribeTimer = this.subscribeTimer || setTimeout(() => {
+            this.subscribeTimer = null;
+            this.subscribe(this.sessionId, this.subscribeAgain.splice(0));
+          }, waitMs(this.subscribeTries++));
+        } else this.setSubscription(type, false, (r.data && r.data.message) || String(r.status));
       });
     }
   }
 
-  setSubscription(type, ok, problem) {
+  setSubscription(type, ok, problem, again = false) {
     const s = this.subs.find((x) => x.type === type);
     if (s) {
       s.ok = ok;
       s.problem = problem;
+      s.again = again;
     } else {
-      this.subs.push({ type, ok, problem });
+      this.subs.push({ type, ok, problem, again });
     }
     this.onChange();
   }

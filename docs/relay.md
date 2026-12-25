@@ -208,7 +208,8 @@ Running a relay for others, such as the project's relay for supporters, is in
 
 - **The same version.** The relay has to speak the same co-play protocol as the
   app. An app that finds a relay of another version says so; update the relay
-  with the app.
+  with the app. An older one that still speaks it works too. Behind it, once you made
+  a new invite while you share, whoever joins in a web browser asks you to be let in.
 - **A link with a key.** Whoever has it can use your relay, that is your server's
   bandwidth, but cannot join your sessions with it: that takes an invite. If one
   got out, revoke its key; `--new-identity` makes every link ever printed useless.
@@ -223,6 +224,9 @@ Running a relay for others, such as the project's relay for supporters, is in
   friend what got lost on the way from the relay itself; what got lost on the way
   from you to the relay it asks your app for once, for everybody who lacks it. A
   piece a friend asks for a second time goes out twice (a relay of 0.8.3 or newer).
+  The relay, and your app without one, sends each friend up to half of
+  their picture again; to a line that loses more it sends a new start of the picture
+  (a key frame) instead.
   The parity your app sends a friend far away (0.8.3) passes through the relay as
   it is, so it works with every relay.
 - **Room size.** A room's size counts you: with a relay it holds up to **16

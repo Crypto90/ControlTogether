@@ -28,6 +28,8 @@
 //                                                 fetches its file ("base" or "large"), checks it
 //                                                 (ct_plate_art_check) and hands it over with
 //                                                 ctFriends.plateArt(base64); nothing if it cannot
+//                 {type: 'save-file', id, name, text}  a backup of the friends: the app opens the system's window to
+//                                                 save it and answers with ctFileSaved(id, state) (friends/appfiles.js)
 //   app -> panel  ctFriends.show(chat), .showLink(link), .setProfile(name, jpegBase64), .setPlaying(game | null),
 //                 .setPad(pad | null) (the app's own controller as friends see it: friends/pad.js),
 //                 .setPlate(id) (the app's own nameplate as friends see it: nameplates.js, '' for none),
@@ -37,7 +39,8 @@
 //                 join from there while there is room, and it goes into chats with Invite),
 //                 .check() (a look at the inboxes now: the app was woken in the background),
 //                 .giftOpened(id, ok, note) (what redeeming a gift's code said),
-//                 .plateArt(base64) (a nameplate's pictures file, checked by the app, after a plateArtWanted)
+//                 .plateArt(base64) (a nameplate's pictures file, checked by the app, after a plateArtWanted),
+//                 .noFiles() (Restore: this device has no app to choose a file with)
 //
 // friends.html?check: no panel, one look at the inboxes for an app that is closed or in the
 // background (friends/check.js). The app makes a web view without a window for it, and:
@@ -51,6 +54,7 @@ import { FriendsPanel } from './friends/panel.js';
 import { DEFAULT_LOOKS_URL } from './servers.js';
 import { setInSettings } from './insettings.js';
 import { FriendsClient } from './friends/client.js';
+import { AppFiles } from './friends/appfiles.js';
 import { checkOnce, keepHosting, noteFor, readHosting, sawHosting } from './friends/check.js';
 import { IndexedDbStore } from './friends/store.js';
 import { OWNED_KEY, readOwned } from './ownedhere.js';
@@ -93,6 +97,9 @@ window.ctVouchDone = (id, inst, sig) => {
   vouchWaiting.delete(id);
   done({ inst: String(inst || ''), sig: String(sig || '') });
 };
+// A backup's file: the app saves it (a web view inside an app writes no downloads)
+const files = new AppFiles(post);
+window.ctFileSaved = (id, state) => files.answered(id, String(state || ''));
 function appVouch(r) {
   return new Promise((resolve) => {
     const id = ++idSeq;
@@ -197,6 +204,7 @@ function startPanel() {
     // Get it under a friend's controller: the app's Controller skins, as for a gift that was opened
     onPad: (pad) => post({ type: 'giftuse', what: pad && pad.kind === 'skin' ? `skin:${pad.id}` : 'skin:' }),
     onOpenUrl: (url) => post({ type: 'open', url: String(url || '') }),
+    onSaveFile: (name, text) => files.save(name, text),
     looksOwner: appOwner,
     // Bring your friends: the invite (the looks server, with the app's owner token), the vouch signed
     // by the app's installation key, and the set put on in the app's Controller skins (as a gift)
@@ -241,6 +249,7 @@ function startPanel() {
     plateArt: (base64) => {
       if (base64) addCheckedPlateArt(String(base64)).catch(() => {});
     },
+    noFiles: () => panel.noFiles(),
     show: (chat) => {
       setInSettings(false);
       panel.show(chat || '');

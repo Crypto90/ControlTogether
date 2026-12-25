@@ -10,6 +10,7 @@
 #include "ctclip_internal.h"
 #include "ctlive_internal.h"
 #include "ctguest_internal.h"
+#include "ctsearch.h"
 
 #include <chiaki/audiosender.h>
 #include <chiaki/base64.h>
@@ -26,11 +27,13 @@
 #include <opus.h>
 
 #include <arpa/inet.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -195,6 +198,15 @@ struct ct_finder
 	std::mutex mutex;
 	std::map<std::string, std::string> seen; // host -> the JSON last told
 	std::string send_host;
+	// Address by address (ct_finder_new_each) instead of the service: its socket, who hears the answers, who asks
+	bool each = false;
+	ChiakiDiscovery discovery;
+	ChiakiDiscoveryThread answers;
+	std::thread asks;
+	std::condition_variable stop_cv;
+	bool stop = false; // with `mutex`, as `answered`
+	std::vector<uint32_t> answered;
+	std::atomic<bool> blocked{false};
 };
 
 static void FinderHosts(ChiakiDiscoveryHost *hosts, size_t count, void *user)
@@ -225,6 +237,73 @@ static void FinderHosts(ChiakiDiscoveryHost *hosts, size_t count, void *user)
 		}
 		if(f->found)
 			f->found(f->user, j.c_str());
+	}
+}
+
+/** One answer to ct_finder_new_each(). */
+static void FinderAnswer(ChiakiDiscoveryHost *host, void *user)
+{
+	auto *f = static_cast<ct_finder *>(user);
+	if(host->host_addr)
+	{
+		std::lock_guard<std::mutex> lock(f->mutex);
+		f->answered.push_back(ctinternal::AddressNumber(host->host_addr));
+	}
+	FinderHosts(host, 1, user);
+}
+
+/** Asks one address for a PS4 and a PS5: 0 when it went out, else the errno. */
+static int FinderAsk(ct_finder *f, uint32_t address)
+{
+	int error = 0;
+	for(const bool ps5 : { false, true })
+	{
+		ChiakiDiscoveryPacket packet = {};
+		packet.cmd = CHIAKI_DISCOVERY_CMD_SRCH;
+		packet.protocol_version = const_cast<char *>(ps5 ? CHIAKI_DISCOVERY_PROTOCOL_VERSION_PS5 : CHIAKI_DISCOVERY_PROTOCOL_VERSION_PS4);
+		char buf[512];
+		const int len = chiaki_discovery_packet_fmt(buf, sizeof(buf), &packet);
+		if(len < 0 || static_cast<size_t>(len) >= sizeof(buf))
+			return EINVAL;
+		struct sockaddr_in to = {};
+		to.sin_family = AF_INET;
+		to.sin_addr.s_addr = htonl(address);
+		to.sin_port = htons(ps5 ? CHIAKI_DISCOVERY_PORT_PS5 : CHIAKI_DISCOVERY_PORT_PS4);
+		if(sendto(f->discovery.socket, buf, static_cast<size_t>(len) + 1, 0, reinterpret_cast<struct sockaddr *>(&to), sizeof(to)) < 0 && !error)
+			error = errno;
+	}
+	return error;
+}
+
+/** The thread that asks: `known` as given (addresses and names), then what SearchEach says. */
+static void FinderAsks(ct_finder *f, const std::string &known)
+{
+	std::vector<uint32_t> first;
+	for(size_t at = 0; at < known.size();)
+	{
+		const size_t end = std::min(known.find(',', at), known.size());
+		const std::string one = known.substr(at, end - at);
+		at = end + 1;
+		struct addrinfo hints = {}, *found = nullptr;
+		hints.ai_family = AF_INET;
+		hints.ai_socktype = SOCK_DGRAM;
+		if(one.empty() || getaddrinfo(one.c_str(), nullptr, &hints, &found) != 0)
+			continue;
+		first.push_back(ntohl(reinterpret_cast<struct sockaddr_in *>(found->ai_addr)->sin_addr.s_addr));
+		freeaddrinfo(found);
+	}
+	ctinternal::SearchEach search(first, ctinternal::AddressesAroundUs, [f](uint32_t address) { return FinderAsk(f, address); });
+	std::unique_lock<std::mutex> lock(f->mutex);
+	while(!f->stop)
+	{
+		for(uint32_t a : f->answered)
+			search.Answered(a);
+		f->answered.clear();
+		lock.unlock();
+		const uint32_t wait = search.Tick(SteadyMsNow());
+		f->blocked = search.Blocked();
+		lock.lock();
+		f->stop_cv.wait_for(lock, std::chrono::milliseconds(wait), [f] { return f->stop; });
 	}
 }
 
@@ -262,11 +341,49 @@ ct_finder *ct_finder_new(const char *address, void (*found)(void *user, const ch
 	return f;
 }
 
+ct_finder *ct_finder_new_each(const char *known, void (*found)(void *user, const char *json), void *user)
+{
+	auto *f = new ct_finder;
+	f->found = found;
+	f->user = user;
+	f->each = true;
+	if(chiaki_discovery_init(&f->discovery, Log(), AF_INET) != CHIAKI_ERR_SUCCESS)
+	{
+		delete f;
+		return nullptr;
+	}
+	if(chiaki_discovery_thread_start(&f->answers, &f->discovery, FinderAnswer, f) != CHIAKI_ERR_SUCCESS)
+	{
+		chiaki_discovery_fini(&f->discovery);
+		delete f;
+		return nullptr;
+	}
+	f->asks = std::thread(FinderAsks, f, std::string(known ? known : ""));
+	return f;
+}
+
+int ct_finder_blocked(ct_finder *f)
+{
+	return f && f->blocked ? 1 : 0;
+}
+
 void ct_finder_free(ct_finder *f)
 {
 	if(!f)
 		return;
-	chiaki_discovery_service_fini(&f->service);
+	if(f->each)
+	{
+		{
+			std::lock_guard<std::mutex> lock(f->mutex);
+			f->stop = true;
+		}
+		f->stop_cv.notify_all();
+		f->asks.join();
+		chiaki_discovery_thread_stop(&f->answers);
+		chiaki_discovery_fini(&f->discovery);
+	}
+	else
+		chiaki_discovery_service_fini(&f->service);
 	delete f;
 }
 

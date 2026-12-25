@@ -23,10 +23,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Sharing with friends goes on in the background (HostingService): its notification, the
          processor and the Wi-Fi kept awake; one's console or game computer is a connected device,
-         this device's own screen a media projection; the host's microphone while the voice chat is on,
-         which Android 11 and newer otherwise take from an app behind another one -->
+         this device's own screen a media projection; the microphone while the voice chat is on,
+         which Android 11 and newer otherwise take from an app behind another one. A friend's session and
+         one's own console go on in the same way: their sound plays (media playback) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
@@ -52,6 +54,17 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
+        <!-- The system's windows for files: whether a TV has them, for a backup of one's friends (MainActivity.filesHere) -->
+        <intent>
+            <action android:name="android.intent.action.CREATE_DOCUMENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="*/*" />
         </intent>
     </queries>
 
@@ -140,11 +153,11 @@
             android:name=".AutomationReceiver"
             android:exported="true" />
 
-        <!-- Sharing with friends while the app is in the background (HostingService.kt) -->
+        <!-- Sharing with friends, and playing with them, while the app is in the background (HostingService.kt) -->
         <service
             android:name=".HostingService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice|mediaProjection|microphone" />
+            android:foregroundServiceType="connectedDevice|mediaPlayback|mediaProjection|microphone" />
 
         <!-- Friends' control while this device is shared (RemoteTouch.kt): the user turns it on in
              Android's accessibility settings, and lets each friend in the sharing panel -->

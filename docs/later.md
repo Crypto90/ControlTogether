@@ -16,6 +16,33 @@ would be: the same pages standing upright, 1080 x 1920, at addresses of their ow
   too, and arrange mode;
 - both canvases changing scenes at the same moment, as they do in the app.
 
+## A newer web engine in the Linux app
+
+Looked into on 2026-12-24. The Linux app draws browser sources and the PSN sign-in with Qt WebEngine 6.9.3. Settings →
+Browser sources says up to when that has security fixes, once it is more than a year ago
+(`WebSources::engineFixesUntil`). Windows, Android and iOS use the system's own engine.
+
+Why there is no small step:
+
+- 6.9.3 is the last Qt 6.9, and a web engine only goes with the Qt it was built for.
+- Qt's own builds from 6.10 on need glibc 2.34 on x86_64. The image the AppImage is built in is Ubuntu 20.04 with
+  glibc 2.31: they do not even start there. For aarch64 (Ubuntu 24.04) they would, but the two apps should not differ.
+- Ubuntu 20.04 has no Qt 6 of its own, and building the engine takes hours for each processor type.
+
+What it takes:
+
+1. A builder image of the project's own, on a system with glibc 2.34 or a little newer that still gets fixes, with
+   the newest Qt (its web engine too) and what `scripts/ci/build-linux.sh` expects; named by its digest in
+   `.github/workflows/build.yml`. The AppImage then needs that glibc: Ubuntu 20.04 and Debian 11 are left behind,
+   SteamOS is not. What the build makes itself today because Ubuntu 20.04 has it too old, it finds there.
+2. The same Qt for Windows (`scripts/ci/setup-windows-cross.sh`) in the same step: the check of the app's QML in the
+   Linux build stands for both.
+3. Trying it before a release: browser sources on the wide and the upright picture with their sound
+   (`webpages-test`, which needs a display; Xvfb does), the PSN sign-in, the engine's sandbox on Ubuntu 24.04 and SteamOS,
+   Wayland and X11, Game Mode.
+4. From then on every patch release of Qt, and a line in the build's log with the engine's
+   `qWebEngineChromiumSecurityPatchVersion()`.
+
 ## Joining without opening router ports
 
 Hole punching through a meeting point is done (version 0.1.3,

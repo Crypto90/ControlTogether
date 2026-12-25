@@ -162,6 +162,8 @@ struct Rig
 	std::mutex mutex;
 	std::map<GameComputerId, GcPairedApp> apps;
 	std::string pin;
+	/** Above 0: too many wrong PINs, the next one opens in so many seconds. */
+	std::atomic<uint32_t> pin_wait{0};
 	int tries = 0;
 	std::vector<std::vector<PadState>> pads;
 	std::vector<GcHello> requests;
@@ -187,8 +189,11 @@ struct Rig
 			out = it->second;
 			return true;
 		};
+		config.pin_wait = [this]() { return pin_wait.load(); };
 		config.open_pin = [this](const std::string &, bool &shown, uint32_t &seconds) {
 			std::lock_guard<std::mutex> lock(mutex);
+			if(pin_wait > 0)
+				return;
 			if(pin.empty())
 			{
 				pin = RandomGameComputerPin();
@@ -197,7 +202,7 @@ struct Rig
 			shown = true;
 			seconds = 300;
 		};
-		config.take_pin_try = [this](std::string &out, bool &no_tries) {
+		config.take_pin_try = [this](const Address &, std::string &out, bool &no_tries) {
 			std::lock_guard<std::mutex> lock(mutex);
 			if(pin.empty())
 				return false;
@@ -605,6 +610,16 @@ static MunitResult test_pair(const MunitParameter params[], void *user)
 	munit_assert_int(bad.code.load(), ==, PAD_EXIT_USAGE);
 	ASSERT_STR(Str(io->Lines().back(), "code"), "bad_input");
 	io->Close();
+
+	// Too many wrong PINs: it says how long the next one waits
+	rig.pin_wait = 290;
+	io = NewIo();
+	munit_assert_int(pad_gc_pair(&args, &io->io), ==, PAD_EXIT_FAILED);
+	ASSERT_STR(Str(io->Lines().back(), "code"), "too_many_tries");
+	munit_assert_true(Str(io->Lines().back(), "message").find("It shows a new PIN in 5 minutes.") != std::string::npos);
+	munit_assert_true(io->Event("pin_shown").empty());
+	io->Close();
+	rig.pin_wait = 0;
 
 	// Nothing answers there
 	UdpSocket quiet;

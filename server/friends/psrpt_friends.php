@@ -117,6 +117,13 @@ const PSRPT_FRIENDS_GROUP_DAYS = 30;
 /** Messages kept in one group box; the oldest go when more come. */
 const PSRPT_FRIENDS_MAX_GROUP = 2000;
 /**
+ * Bytes of the envelopes between members (sender keys, the group's changes) kept in one group box,
+ * apart from its messages; the oldest go when more come. Each counts as whole blocks of 4 KB, what a
+ * file takes on most disks: 8192 of the usual ones, more than every device of a group with 90 of them
+ * needs to give the others its sender key once.
+ */
+const PSRPT_FRIENDS_MAX_GROUP_ENVELOPES = 33554432;
+/**
  * New write tokens or owner keys for one group box, from one address, in an hour: an admin who
  * was removed cannot keep the box busy (the remaining admins make a new owner key at once).
  */
@@ -1002,12 +1009,15 @@ function psrpt_friends_group(string $box): ?array
     return $meta;
 }
 
-/** A group box's messages, oldest first: id => path; those older than the group days are removed. */
+/**
+ * A group box's notes, oldest first: id => path; those older than the group days are removed. Named
+ * by id and time, an envelope between members by its size too (psrpt_friends_group_trim).
+ */
 function psrpt_friends_group_notes(string $folder): array
 {
     $oldest = psrpt_friends_now() - psrpt_friends_int('PSRPT_FRIENDS_GROUP_DAYS') * 86400;
     $notes = [];
-    foreach (psrpt_friends_names($folder, '/^[0-9]{12}-[0-9]{10,12}\.note$/') as $name) {
+    foreach (psrpt_friends_names($folder, '/^[0-9]{12}-[0-9]{10,12}(-[0-9]{1,8})?\.note$/') as $name) {
         if ((int) substr($name, 13) < $oldest) {
             @unlink($folder . DIRECTORY_SEPARATOR . $name);
             continue;
@@ -1015,6 +1025,23 @@ function psrpt_friends_group_notes(string $folder): array
         $notes[(int) substr($name, 0, 12)] = $folder . DIRECTORY_SEPARATOR . $name;
     }
     return $notes;
+}
+
+/**
+ * Lets the oldest notes of a group box go: of the messages and of the envelopes between members
+ * each for itself, so that new sender keys in a large group push no message out.
+ */
+function psrpt_friends_group_trim(array $notes): void
+{
+    $messages = psrpt_friends_int('PSRPT_FRIENDS_MAX_GROUP');
+    $envelopes = psrpt_friends_int('PSRPT_FRIENDS_MAX_GROUP_ENVELOPES');
+    foreach (array_reverse($notes) as $path) {
+        $size = (int) (explode('-', basename($path, '.note'))[2] ?? 0);
+        $left = $size > 0 ? ($envelopes -= 4096 * intdiv($size + 4095, 4096)) : --$messages;
+        if ($left < 0) {
+            @unlink($path);
+        }
+    }
 }
 
 /** Whether $token opens a box whose token hash is $hash (hex). */
@@ -1844,11 +1871,8 @@ function psrpt_friends_group_put(): void
     [$box, $folder, $meta] = psrpt_friends_open_group();
     psrpt_friends_room_left();
     $id = $meta['next'];
-    psrpt_friends_put($folder . DIRECTORY_SEPARATOR . sprintf('%012d-%010d.note', $id, psrpt_friends_now()), $note);
-    $notes = psrpt_friends_group_notes($folder);
-    foreach (array_slice($notes, 0, max(0, count($notes) - psrpt_friends_int('PSRPT_FRIENDS_MAX_GROUP'))) as $path) {
-        @unlink($path);
-    }
+    psrpt_friends_put($folder . DIRECTORY_SEPARATOR . sprintf('%012d-%010d', $id, psrpt_friends_now()) . ($envelope ? '-' . strlen($note) : '') . '.note', $note);
+    psrpt_friends_group_trim(psrpt_friends_group_notes($folder));
     $meta['next'] = $id + 1;
     $meta['used'] = psrpt_friends_now();
     psrpt_friends_put_json($folder . DIRECTORY_SEPARATOR . 'meta.json', $meta);

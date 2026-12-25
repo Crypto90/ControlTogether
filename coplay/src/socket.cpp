@@ -143,6 +143,15 @@ size_t Address::Bytes(uint8_t out[16]) const
 	return 0;
 }
 
+std::string Address::Network() const
+{
+	uint8_t bytes[16] = { 0 };
+	const size_t size = Bytes(bytes);
+	if(size == 16)
+		std::memset(bytes + 7, 0, 9);
+	return size ? AddressBytesToString(bytes, size) : std::string();
+}
+
 bool Address::SameEndpoint(const Address &o) const
 {
 	uint8_t a[16], b[16];
@@ -189,6 +198,15 @@ bool ParseAddress(const std::string &literal, uint16_t port, Address &out)
 		return true;
 	}
 	return false;
+}
+
+std::string NetworkOf(const std::string &address_and_port)
+{
+	std::string address = address_and_port.substr(0, address_and_port.rfind(':'));
+	if(address.size() > 2 && address.front() == '[' && address.back() == ']')
+		address = address.substr(1, address.size() - 2);
+	Address a;
+	return ParseAddress(address, 0, a) ? a.Network() : address;
 }
 
 bool Resolve(const std::string &host, uint16_t port, std::vector<Address> &out, std::string *error)
@@ -357,6 +375,28 @@ std::string GuessGlobalIPv6Address()
 	}
 	CloseHandle_(s);
 	return result;
+}
+
+bool InOwnIPv6Network(const Address &address)
+{
+	uint8_t bytes[16];
+	if(address.Bytes(bytes) != 16 || !IsGlobalIPv6(bytes))
+		return false;
+	EnsureSocketsInitialized();
+	// The same question as in GuessGlobalIPv6Address(), asked for that address
+	auto s = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+	if(s == kInvalidHandle)
+		return false;
+	bool same = false;
+	if(connect(s, reinterpret_cast<const sockaddr *>(&address.storage), address.length) == 0)
+	{
+		sockaddr_in6 local;
+		socklen_t len = sizeof(local);
+		same = getsockname(s, reinterpret_cast<sockaddr *>(&local), &len) == 0
+			&& std::memcmp(local.sin6_addr.s6_addr, bytes, 8) == 0;
+	}
+	CloseHandle_(s);
+	return same;
 }
 
 /** Datagrams on their way through a simulated long path, sent by a thread of its own when due. */
