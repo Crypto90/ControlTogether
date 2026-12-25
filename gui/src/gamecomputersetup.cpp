@@ -272,8 +272,9 @@ void GameComputerSetup::showPin()
 	connect(pairing, &QProcess::readyReadStandardOutput, this, read);
 	connect(pairing, &QProcess::finished, this, [this, read, ended](int code, QProcess::ExitStatus how) {
 		read();
-		// Its words are for a terminal: here it is the button beside them
-		const QString err = QString::fromUtf8(pairing->readAllStandardError()).trimmed()
+		// Its words are the last line, after what Qt may say about the system (a locale without UTF-8), and for a
+		// terminal: here it is the button beside them
+		const QString err = QString::fromUtf8(pairing->readAllStandardError()).trimmed().section(QLatin1Char('\n'), -1)
 			.replace(QStringLiteral("Run controltogether-host pair again"), tr("Press Show a PIN again"));
 		ended(how == QProcess::NormalExit && code == 0 ? pin_text_.section(QLatin1Char('\n'), -1) : err);
 	});

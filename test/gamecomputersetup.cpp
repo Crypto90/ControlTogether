@@ -59,6 +59,8 @@ int main(int argc, char *argv[])
 	// controltogether-host's folder and the app's settings, both the test's own
 	qputenv("PSRPT_HOST_DIR", dir.path().toUtf8());
 	qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+	// Without UTF-8 Qt has a few lines to say in every program: none of them is the page's to show
+	qputenv("LC_ALL", "C");
 	QGuiApplication app(argc, argv);
 	QCoreApplication::setOrganizationName(QStringLiteral("ControlTogether test"));
 	QCoreApplication::setApplicationName(QStringLiteral("gamecomputersetup"));
