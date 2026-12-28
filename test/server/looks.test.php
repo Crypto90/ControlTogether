@@ -1833,7 +1833,7 @@ mkdir($work . '/looks/levels/1', 0700, true);
 file_put_contents($work . '/looks/levels/1/levels.json', json_encode(['list' => $level_list, 'sig' => 'made-by-the-pack-key']));
 file_put_contents($work . '/looks/levels/1/japan.zip', "PK\x03\x04japan");
 file_put_contents($work . '/looks/levels/1/moon.zip', "PK\x03\x04moon");
-file_put_contents($work . '/looks/levels/offers.json', json_encode(['offers' => [['kofi' => 'one1one1on', 'levels' => 1], ['kofi' => 'five5five5', 'levels' => 5], ['kofi' => 'all0all0al', 'all' => true]]]));
+file_put_contents($work . '/looks/levels/offers.json', json_encode(['offers' => [['kofi' => 'one1one1on', 'levels' => 1], ['kofi' => 'five5five5', 'levels' => 5], ['kofi' => 'fif15fif15', 'levels' => 15], ['kofi' => 'all0all0al', 'all' => true]]]));
 [$s, , $b] = call($url, 'GET', ['v' => '1', 'levels' => '1']);
 check('the list of levels goes to anybody as it was signed', $s === 200 && ($b['levels'] ?? null) === ['list' => $level_list, 'sig' => 'made-by-the-pack-key'], [$s, $b]);
 foreach (['2', '../1', '01', '', '1/../1'] as $engine) {
@@ -1842,8 +1842,10 @@ foreach (['2', '../1', '01', '', '1/../1'] as $engine) {
 }
 [, , $b] = call($url, 'GET', ['v' => '1']);
 check('ControlTogether\'s own list says nothing of them', !isset($b['levels']), array_keys($b ?? []));
-[$offers] = $lib('[$d] = $in; return [psrpt_looks_level_offer($d, "ONE1one1on"), psrpt_looks_level_offer($d, "five5five5"), psrpt_looks_level_offer($d, "all0all0al"), psrpt_looks_level_offer($d, "70827d3b8c"), psrpt_looks_level_offer($d, "")];', [$work . '/looks']);
-check('the shop\'s webhook learns what a Ko-fi item holds', $offers === [[[], 1], [[], 5], [['all'], 0], null, null], $offers);
+[$offers] = $lib('[$d] = $in; return [psrpt_looks_level_offer($d, "ONE1one1on"), psrpt_looks_level_offer($d, "five5five5"), psrpt_looks_level_offer($d, "fif15fif15"), psrpt_looks_level_offer($d, "all0all0al"), psrpt_looks_level_offer($d, "70827d3b8c"), psrpt_looks_level_offer($d, "")];', [$work . '/looks']);
+check('the shop\'s webhook learns what a Ko-fi item holds', $offers === [[[], 1], [[], 5], [[], 15], [['all'], 0], null, null], $offers);
+[$a_day] = $lib('return PSRPT_LOOKS_CHOOSE_PER_DAY;');
+check('two packages of fifteen are chosen on one day, unless the server says otherwise', $a_day >= 30, $a_day);
 [$words] = $lib('return psrpt_looks_code_words(["levels" => ["all", "moon"], "level_credits" => 5], [], [], [], [], [], [], ["moon" => "On the moon"]);', []);
 check('a new code\'s e-mail names its levels', $words === 'all levels of VacuumAdventure, the VacuumAdventure level On the moon, 5 VacuumAdventure levels to choose', $words);
 // a lost membership's e-mail says where its levels are redeemed, but only once the server has levels
@@ -1946,6 +1948,25 @@ check('one of the shop\'s says that, and nothing else is kept', $froms === ['kof
 check('they are kept for two years; a broken file or a strange id counts for nothing', $old_counts[0] === ['2024-06.json', '2026-05.json', '2026-06.json']
     && $old_counts[1] === ['2024-06-20' => ['list' => 2, 'installs' => 0, 'members' => 0, 'bought' => ['moon' => 3], 'member' => []],
         '2026-06-15' => ['list' => 1, 'installs' => 0, 'members' => 0, 'bought' => [], 'member' => []]], $old_counts);
+
+// Whoever has every level fetches every one on one day, however many there are; one and the same only so often
+$many = array_map(fn ($n) => 'many-' . $n, range(1, 205));
+foreach ($many as $id) {
+    file_put_contents($work . '/looks/levels/1/' . $id . '.zip', "PK\x03\x04" . $id);
+}
+[, $out] = $cli(['issue', 'kofi-level-0004', 'level:all']);
+preg_match($code_re, $out, $m);
+$as_fan = ['v' => '1', 'owner' => $b64(random_bytes(32))];
+call($url, 'POST', $as_fan + ['action' => 'redeem', 'code' => $m[0] ?? '']);
+foreach (['with a code for all' => $as_fan, 'with a supporter key' => ['v' => '1', 'key' => $supporter_key]] as $how => $who) {
+    $came = array_filter($many, fn ($id) => call($url, 'POST', $who + ['action' => 'level', 'id' => $id, 'engine' => '1'])[0] === 200);
+    check('all 205 levels come on one day ' . $how, count($came) === 205, count($came));
+    $again = array_map(fn () => call($url, 'POST', $who + ['action' => 'level', 'id' => 'many-7', 'engine' => '1'])[0], range(2, 13));
+    check('one and the same twelve times, and then no more ' . $how, $again === array_merge(array_fill(0, 11, 200), [429]), $again);
+    [$s] = call($url, 'POST', $who + ['action' => 'level', 'id' => 'many-8', 'engine' => '1']);
+    check('while the others still come ' . $how, $s === 200, $s);
+}
+array_map('unlink', glob($work . '/looks/levels/1/many-*.zip'));
 
 $inviter = $b64(random_bytes(32));
 $inviter_pair = sodium_crypto_sign_keypair();
