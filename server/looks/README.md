@@ -250,7 +250,7 @@ looks no longer install on a new computer.
 |---|---|
 | `<sha256 of the code>.json` | `{"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":0,"order":"<sha256 of the order id>","created":<Unix time>,"owners":["<sha256 of an owner token>", ...],"mail":"<mail mark>","seen":{"<sha256 of an owner token>":<Unix time>}}`; one of a set's codes has `"set":"<its id>"` and every skin of the set |
 | `owners/<sha256 of an owner token>.json` | `{"codes":["<sha256 of a code>", ...]}`: the codes that installation redeemed |
-| `limits/<YYYY-MM-DD>/<sha256>` | the day's count of new codes for one address, or of numbers for one code |
+| `limits/<YYYY-MM-DD>/<sha256>` | the day's count of something limited, such as new codes for one address or numbers for one code; of level packs a count for each level: `{"moon":2}` |
 | `members/<name>.json` | a membership (below); `<name>` is a keyed hash of the buyer's e-mail address |
 | `pool.txt` | the supporter keys signed ahead (`PSRPT_SUPPORTER_POOL`) |
 | `pool-used.txt` | every pool id ever given to a membership, one per line: an id is never given twice |
@@ -414,7 +414,8 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_LOOKS_LOST_PER_DAY` | 3 | New codes one e-mail address may ask for per day (UTC) |
 | `PSRPT_LOOKS_MOVES_PER_DAY` | 3 | Numbers for moving one code per day (UTC) |
 | `PSRPT_LOOKS_TEASE_BYTES` | 2048 | Only as the constant: the most a next look's tease may weigh |
-| `PSRPT_LOOKS_CHOOSE_PER_DAY` | 20 | Skins one code may choose with its credits per day (UTC) |
+| `PSRPT_LOOKS_CHOOSE_PER_DAY` | 100 | Skins one code, or levels of VacuumAdventure one installation, may choose with the credits per day (UTC) |
+| `PSRPT_LOOKS_SAME_LEVEL_PER_DAY` | 12 | How often one installation or supporter key may fetch the pack of one and the same level of VacuumAdventure per day (UTC); every level is counted for itself, so all of them come on one day, however many there are |
 | `PSRPT_LOOKS_PROOF_KEY` | (none) | The file with the secret proof key ("Ownership proofs" below), made with `php psrpt_looks.php proofkey <file>`; without it no proofs are given out |
 | `PSRPT_LOOKS_ORIGINS` | (none) | The page for web browsers, comma-separated origins (`https://play.controltogether.com, https://play.gamernova.net, https://crypto90.github.io`): it may ask for the list, a skin, redeem, peek, choose and renew; everything else stays the app's |
 | `PSRPT_LOOKS_CLIENT_HEADER` | (none) | The header a proxy in front names the caller's address in (`X-Forwarded-For`); only Bring your friends' networks use it, as a keyed hash of a /24 or /48 |
@@ -517,13 +518,13 @@ linked to them (docs/friends.md "Bring your friends").
 
 TikNova (github.com/Crypto90/TikNova) has a 3D game, VacuumAdventure, whose first two levels are free. The others are bought in
 the same Ko-fi shop, or open with the same membership, and this server hands them out: one level of the buyer's choice, five
-of their choice, or all of them for good. ControlTogether shows nothing of them.
+or fifteen of their choice, or all of them for good. ControlTogether shows nothing of them.
 
 The looks folder holds them as
 
 ```
 levels/offers.json          what the shop's items hold: {"offers":[{"kofi":"<item code>","levels":1},
-                            {"kofi":"<item code>","levels":5},{"kofi":"<item code>","all":true}]}
+                            {"kofi":"<item code>","levels":5},{"kofi":"<item code>","levels":15},{"kofi":"<item code>","all":true}]}
 levels/<engine>/levels.json the signed list of the packs for one version of the game: {"list":"<text>","sig":"<Ed25519>"}
 levels/<engine>/<id>.zip    a pack
 ```

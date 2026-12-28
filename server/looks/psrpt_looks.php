@@ -225,7 +225,7 @@
 //           PSRPT_LOOKS_CHOOSE_PER_DAY an installation and day
 //     v=1 action=level id=<id> engine=<n> owner=<owner token>     (or key=<supporter key>)
 //   answer: the level's pack (a zip, application/octet-stream) for whoever has the level or a valid supporter key; 403
-//           for nobody else; 429 after PSRPT_LOOKS_LEVELS_PER_DAY an installation or key and day
+//           for nobody else; 429 after PSRPT_LOOKS_SAME_LEVEL_PER_DAY for that level, an installation or key and day
 //     v=1 action=release owner=<owner token>
 //   answer: {"v":1,"ok":true,"released":<codes>}: the installation gives up its places on all its
 //           codes (a computer being sold or reset); what it installed stays, without updates
@@ -307,10 +307,17 @@ const PSRPT_LOOKS_LINKS_PER_DAY = 3;
 const PSRPT_LOOKS_MOVES_PER_DAY = 3;
 /** Wrong numbers a move takes before it is void. */
 const PSRPT_LOOKS_MOVE_TRIES = 5;
-/** Skins one code, or levels one installation, may choose with its credits per day (UTC). */
-const PSRPT_LOOKS_CHOOSE_PER_DAY = 20;
-/** Level packs one installation or supporter key may fetch per day (UTC): all of them and as many again. */
-const PSRPT_LOOKS_LEVELS_PER_DAY = 160;
+/**
+ * Skins one code, or levels one installation, may choose with its credits per day (UTC). Whoever buys two packages of 15
+ * levels may choose all of them on one day: what is there to choose is bound by the credits, this only stops a loop.
+ */
+const PSRPT_LOOKS_CHOOSE_PER_DAY = 100;
+/**
+ * How often one installation or supporter key may fetch the pack of one and the same level per day (UTC): a key's six
+ * installations twice each. Every level is counted for itself, so whoever has all of them gets all of them on one day,
+ * however many there are by now; what this stops is a pack fetched over and over, and a key that is passed around.
+ */
+const PSRPT_LOOKS_SAME_LEVEL_PER_DAY = 12;
 /**
  * Ownership proofs (docs/controller-skins.md, "Ownership"): how long one is valid. The app asks for
  * fresh ones whenever it is online, so an app that stays offline keeps what was bought this long.
@@ -1849,7 +1856,7 @@ function psrpt_looks_mail_game(string $kicker, string $title, string $preview, s
 </td></tr>
 <tr><td class='ctm-body' style='padding: 26px 30px 8px 30px; word-break: break-word;'>{$body}</td></tr>
 <tr><td align='center' style='padding: 26px 30px; background-color: #ffe9cc; font-size: 12px; color: #6b4f5c; line-height: 1.8;'>
-  <p style='margin: 0 0 10px 0;'><a href='{$site}' style='color: #9a3f1d; text-decoration: none; font-weight: bold;'>VacuumAdventure</a> &middot; part of <a href='{$app}' style='color: #9a3f1d; text-decoration: none; font-weight: bold;'>TikNova</a>, free &middot; &copy; {$year}</p>
+  <p style='margin: 0 0 10px 0;'><a href='{$site}' style='color: #9a3f1d; text-decoration: none; font-weight: bold;'>VacuumAdventure</a> &middot; also part of <a href='{$app}' style='color: #9a3f1d; text-decoration: none; font-weight: bold;'>TikNova</a>, both free &middot; &copy; {$year}</p>
   <p style='margin: 0;'>" . psrpt_looks_mail_e($why) . "</p>
 </td></tr>
 </table></td></tr></table>
@@ -1997,8 +2004,9 @@ function psrpt_looks_mail_number(string $why, string $number, string $code_end =
  * Counts one more of something limited per day (UTC), under a hash of $name in limits/<day>/; days
  * before yesterday are cleared on the way. Gives false, and counts nothing, once $most were counted
  * today (or when it cannot count). $count: how many it was today, with this one when it was counted.
+ * $of: one of many things that are each counted for themselves (a level), all in the one file of $name.
  */
-function psrpt_looks_limit(string $codes, string $name, int $most, int $now, int &$count = 0): bool
+function psrpt_looks_limit(string $codes, string $name, int $most, int $now, int &$count = 0, string $of = ''): bool
 {
     $limits = $codes . DIRECTORY_SEPARATOR . 'limits';
     $day = $limits . DIRECTORY_SEPARATOR . gmdate('Y-m-d', $now);
@@ -2021,12 +2029,15 @@ function psrpt_looks_limit(string $codes, string $name, int $most, int $now, int
         fclose($handle);
         return false;
     }
-    $count = (int) stream_get_contents($handle);
+    $kept = json_decode((string) stream_get_contents($handle), true);
+    $each = is_array($kept) ? $kept : [];
+    $count = $of === '' ? (int) $kept : (int) ($each[$of] ?? 0);
     $ok = $count < $most;
     if ($ok) {
         ftruncate($handle, 0);
         rewind($handle);
-        fwrite($handle, (string) ++$count);
+        $count++;
+        fwrite($handle, $of === '' ? (string) $count : (string) json_encode([$of => $count] + $each));
         fflush($handle);
     }
     flock($handle, LOCK_UN);
@@ -4933,8 +4944,9 @@ if ($action === 'level') {
         $who = 'level-key:' . $supporter['id'];
         $as = 'member';
     }
-    if (!psrpt_looks_limit($codes, $who, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_LEVELS_PER_DAY', (string) PSRPT_LOOKS_LEVELS_PER_DAY)), time())) {
-        psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'enough levels were fetched for today; try again tomorrow']);
+    $fetched = 0;
+    if (!psrpt_looks_limit($codes, $who, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_SAME_LEVEL_PER_DAY', (string) PSRPT_LOOKS_SAME_LEVEL_PER_DAY)), time(), $fetched, $level)) {
+        psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'this level was fetched often enough today; try again tomorrow']);
     }
     psrpt_looks_level_count($dir, $as, time(), $level);
     header('Content-Type: application/octet-stream');
