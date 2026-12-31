@@ -189,8 +189,9 @@ The host puts it on the shared thing:
 - **Friends may control this computer** rests on the session's keys, which all come from the
   invite. Somebody who has the invite and sits on the way between you and a friend (or gets a
   friend to join through them) could pass a live ask and the friend's answer on, and be taken for
-  that friend for this session; the proof cannot be bound to the connection itself without changing
-  how sessions make their keys. They could not reuse a proof later or elsewhere, make one without
+  that friend for this session: the proof is bound to the challenge and the Hello, which whoever is in
+  between passes on, and not to the connection's keys. For that both sides would have to put something
+  of their own into those keys, which today's sessions do not do. They could not reuse a proof later or elsewhere, make one without
   the friend's key, or read who the friend is. The red bar shows who has it, under the name the
   room sees, and the app's log adds the name on your friends list.
 - A guest in the app answers with the friends it had when it joined (the page with its friends at

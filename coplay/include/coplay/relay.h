@@ -28,8 +28,10 @@
  *     psrpt-relay://203.0.113.7:9410/<public key, 32 bytes base64url>?key=<access key>
  *
  * A host pastes it into the app. Only the relay with that identity can answer a
- * host, and each connection is sealed with keys of its own (forward secrecy): a
- * relay that many hosts use shows none of them another's session. The access key
+ * host, and each connection is sealed with keys of its own: a relay that many hosts
+ * use shows none of them another's session. The relay's side of the key agreement is
+ * its identity, so those keys are as secret as the relay's private key (identity.key),
+ * also those of earlier connections: there is no forward secrecy. The access key
  * is optional: a relay may take any host that has its link ("open"), or only hosts
  * with one of the access keys it keeps; whoever runs it makes and revokes those.
  * The access key goes to the relay inside the sealed hello and nowhere else. The

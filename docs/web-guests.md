@@ -187,7 +187,8 @@ The notes are sealed with a key derived from the session's key:
 
 AES-GCM rather than the ChaCha20-Poly1305 of everything else, because it is
 what a browser brings along (WebCrypto). The meeting point cannot read these
-notes either, and cannot write one. An app that does not know them (older than
+notes either, and cannot write one: it does not have the key (that of a public
+room is in the room list, for everybody). An app that does not know them (older than
 this feature) ignores them: it cannot open them as notes of its own.
 
 The meeting point needs nothing new for this. Its limits already fit (a note
@@ -201,13 +202,18 @@ and a web page may talk to it as long as it answers with
 
 - **Only somebody with the link can join.** Without the key a note cannot be
   written, and the host only ever answers a note it could open.
-- **The connection cannot be taken over.** Each note names the fingerprint of
-  its side's certificate, and WebRTC refuses a connection whose certificate
-  does not match. A meeting point (or anybody else on the way) that swapped
-  notes could at most keep the two from connecting.
-- **Encrypted end to end** between the browser and the host's app (DTLS), like
-  every WebRTC data channel. Inside it the packets of the app's protocol
-  travel without their own header and seal, which the connection provides.
+- **Nobody without the link can take the connection over.** Each note names the
+  fingerprint of its side's certificate, and WebRTC refuses a connection whose
+  certificate does not match. Without the link's key nobody can write or change
+  a note: a meeting point (or anybody else on the way) could at most keep the
+  two from connecting. The link is not a proof of who hosts, though: for what
+  everybody who has it can do, and how the meeting point keeps the room for its
+  host, see [nat-traversal.md](nat-traversal.md), "The meeting point".
+- **Encrypted** between the browser and the host's app (DTLS), like every WebRTC
+  data channel; where the host uses a relay, between the browser and that relay,
+  and from there to the host ([relay.md](relay.md), "How it works"). Inside it the
+  packets of the app's protocol travel without their own header and seal, which
+  the connection provides.
 - **The key stays out of sight.** It stands behind the `#` of the link, the
   part of an address a browser never sends to a server. The page copies it
   into the tab's own storage and takes it out of the address bar at once, so
