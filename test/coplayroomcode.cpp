@@ -233,6 +233,29 @@ int main(int argc, char **argv)
 		CHECK(Resolve(list.Url(), DigitsOf(b)).error.contains(QStringLiteral("No room has this code")));
 	}
 
+	std::printf("what a code leads to has to have that code\n");
+	{
+		const coplay::friends::CodeAlias alias = coplay::RoomCodeAlias(DigitsOf(a).toStdString());
+		const QString id = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(alias.id.data()), 32).toHex());
+		const auto keep = [&](const QString &invite, const QString &web) {
+			coplay::friends::Bytes sealed;
+			CHECK(coplay::SealRoomCode(alias, invite.toStdString(), web.toStdString(), sealed));
+			list.codes.insert(id, { QString(), QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(sealed.data()), static_cast<qsizetype>(sealed.size()))
+				.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)) });
+		};
+		const QString invite_b = QStringLiteral("psrpt://-/AgICAgICAgICAgICAgICAg");
+		keep(invite_a, web_a);
+		CHECK(Resolve(list.Url(), DigitsOf(a)).invite == invite_a);
+		for(const auto &other : { std::make_pair(invite_b, QString()), std::make_pair(invite_b, web_a),
+			std::make_pair(invite_a, QStringLiteral("https://play.controltogether.com/#AgICAgICAgICAgICAgICAg")), std::make_pair(QStringLiteral("nothing"), QString()) })
+		{
+			keep(other.first, other.second);
+			const Looked r = Resolve(list.Url(), DigitsOf(a));
+			CHECK(r.done && r.invite.isEmpty() && r.web.isEmpty() && r.error.contains(QStringLiteral("does not belong to it")));
+		}
+		list.codes.clear();
+	}
+
 	std::printf("a code the list says is somebody else's is not shown\n");
 	{
 		list.taken = true;

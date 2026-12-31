@@ -40,8 +40,17 @@ friends::CodeAlias RoomCodeAlias(const std::string &digits, uint32_t iterations 
  */
 bool SealRoomCode(const friends::CodeAlias &alias, const std::string &invite, const std::string &web, friends::Bytes &out,
 	const friends::RandomSource &rnd = nullptr);
-/** Opens what SealRoomCode() made; false if it is not for this alias. */
+/** Opens what SealRoomCode() made; false if it is not for this alias. Whether it belongs to the code: RoomCodeFits(). */
 bool OpenRoomCode(const friends::CodeAlias &alias, const friends::Bytes &data, std::string &invite, std::string &web);
+
+/**
+ * Whether `text`, an invite or a link for web browsers, has this room code: the digits come from an
+ * invite's secret, so whoever looks a code up works them out again from what came back, and joins
+ * only if they are the ones that were typed. False as well for what is no invite.
+ */
+bool RoomCodeFits(const std::string &digits, const std::string &text);
+/** The same for both of what OpenRoomCode() gave: the invite has the code, and so has the link where there is one. */
+bool RoomCodeFits(const std::string &digits, const std::string &invite, const std::string &web);
 
 } // namespace coplay
 

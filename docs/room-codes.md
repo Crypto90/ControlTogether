@@ -33,6 +33,9 @@ as the invite and is free for everybody.
   [play.controltogether.com](https://play.controltogether.com/) and press **Join**.
 - The app or page looks the code up, then joins exactly as with the invite. A code that leads
   nowhere says "No room has this code right now": check the digits, or ask whether they still host.
+- The digits come from the invite, so the app or page works them out again from what the code led
+  to, and joins only if they are the ones you typed. If they are not, it says "This room code led to
+  an invite that does not belong to it, so you were not connected": ask for their invite instead.
 
 ## How it works
 
@@ -59,12 +62,16 @@ stands for sealed under a name worked out from the code, and never sees the code
 - **Looking one up**: `GET ?v=1&code=<A in hex>`; the answer is the sealed invite, which only the
   code opens. One network may look up 20 codes an hour, found or not. With a trillion codes and a
   few hundred sessions at a time, guessing one that leads anywhere is hopeless.
+- **Checking what came back**: `code(secret of the invite) = the digits typed`, and the same for the
+  link for browsers where there is one. Anything else, an invite that cannot be read included, is
+  joined by nobody.
 - **What the server sees**: the alias and the sealed bytes, the host's token (as a hash) and when it
   was last sent; like any web server, the address of whoever asks. Never the code, the invite or
   who joins.
 
 The app's side is `coplay/src/roomcode.cpp` (the code, alias and sealing) and `CoPlayRoomCode` /
-`CoPlayRooms::ResolveCode` in `gui/src/coplayrooms.cpp`; the page's is `web/js/roomcode.js`, held
+`CoPlayRooms::ResolveCode` in `gui/src/coplayrooms.cpp`; the phones' and tablets' is
+`ct_room_code_open` in `mobile/core/src/ctmobile.cpp`; the page's is `web/js/roomcode.js`, held
 to the same bytes by `test/web/friends-vectors.json` ("room_code"). Tests: `coplay-tests room_codes`,
 `build/gui/roomcode-test` (against a stand-in list, or a real one with `ROOMCODE_TEST_LIST=`), and
 `test/web/roomcode.test.mjs`.

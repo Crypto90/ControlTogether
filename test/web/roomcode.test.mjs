@@ -52,6 +52,28 @@ test('another code, changed bytes and what cannot be sealed give nothing', async
   assert.notEqual(hex((await fc.friendCodeAlias(V.code, 1000)).id), hex((await rc.roomCodeAlias(V.code, 1000)).id));
 });
 
+test('the code is worked out again from what it led to', async () => {
+  assert.equal(await rc.roomCodeFits(V.code, V.invite), true);
+  assert.equal(await rc.roomCodeFits(V.code, V.web), true);
+  // Another session's invite under this code: it opens, and has another code, as the app says too
+  const alias = await rc.roomCodeAlias(V.code);
+  assert.deepEqual(await rc.openRoomCode(alias, h(V.data_other)), { invite: V.other_invite, web: '' });
+  assert.notEqual(V.other_code, V.code);
+  assert.equal(await rc.roomCodeFits(V.other_code, V.other_invite), true);
+  assert.equal(await rc.roomCodeFits(V.code, V.other_invite), false);
+  for (const text of ['', 'https://example.org/', 'psrpt://-/KEY', V.code]) assert.equal(await rc.roomCodeFits(V.code, text), false);
+  // Looked up, neither that nor a link of another session beside the right invite is handed on
+  const list = (data) => async () => ({ json: async () => ({ v: 1, ok: true, data: b64url(h(data)) }) });
+  for (const data of [V.data_other, V.data_other_web]) {
+    const r = await rc.resolveRoomCode(V.code, 'x', list(data));
+    assert.equal(r.ok, false);
+    assert.match(r.error, /does not belong to it, so you were not connected/);
+    assert.ok(!('invite' in r) && !('web' in r));
+  }
+  assert.deepEqual(await rc.resolveRoomCode(V.code, 'x', list(V.data)), { ok: true, invite: V.invite, web: V.web });
+  assert.deepEqual(await rc.resolveRoomCode(V.code, 'x', list(V.data_alone)), { ok: true, invite: V.invite, web: '' });
+});
+
 test('what was typed, as a room code', () => {
   assert.deepEqual(rc.parseRoomCode('5335 4062-2863'), { kind: 2, digits: '533540622863' });
   assert.equal(rc.parseRoomCode('5335 40').kind, 1);
@@ -60,18 +82,18 @@ test('what was typed, as a room code', () => {
 });
 
 test('looking a code up', async () => {
-  const alias = await rc.roomCodeAlias('123456789012', 1000);
-  const data = await rc.sealRoomCode(alias, 'psrpt://-/KEY', 'https://example.org/#KEY');
+  const alias = await rc.roomCodeAlias(V.code, 1000);
+  const data = await rc.sealRoomCode(alias, V.invite, V.web);
   const asked = [];
   const list = (answer) => async (url) => {
     asked.push(url);
     return { json: async () => answer };
   };
-  let r = await rc.resolveRoomCode('123456789012', 'https://list.example/rooms.php', list({ v: 1, ok: true, data: b64url(data) }), 1000);
-  assert.deepEqual(r, { ok: true, invite: 'psrpt://-/KEY', web: 'https://example.org/#KEY' });
+  let r = await rc.resolveRoomCode(V.code, 'https://list.example/rooms.php', list({ v: 1, ok: true, data: b64url(data) }), 1000);
+  assert.deepEqual(r, { ok: true, invite: V.invite, web: V.web });
   // The list is asked for the alias only, never the code
   assert.equal(asked[0], `https://list.example/rooms.php?v=1&code=${hex(alias.id)}`);
-  assert.ok(!asked[0].includes('123456789012'));
+  assert.ok(!asked[0].includes(V.code));
   r = await rc.resolveRoomCode('123456789012', 'x', list({ v: 1, ok: false, error: 'no room has this code' }), 1000);
   assert.match(r.error, /No room has this code right now/);
   r = await rc.resolveRoomCode('123456789012', 'x', list({ v: 1, ok: false, error: 'too many codes tried' }), 1000);

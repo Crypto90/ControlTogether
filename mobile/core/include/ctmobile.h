@@ -487,11 +487,14 @@ void ct_session_free(ct_session *session);
 /*
  * Room codes (twelve digits): the public rooms list keeps the invite sealed under an alias.
  * ct_room_code_alias() works out the alias's id (64 hex digits) for the list's request, and keeps
- * the key in `alias` (64 bytes) for ct_room_code_open(), which opens what the list answered
- * (base64url) and writes the app's invite into `invite`. 1 on success.
+ * the key in `alias` (64 bytes); 1 on success. ct_room_code_open() opens what the list answered
+ * (base64url) and writes the app's invite into `invite`: 1 on success, 0 if it does not open,
+ * CT_ROOM_CODE_OTHER if what it holds has another code than `digits` (the code comes from the
+ * invite's secret and is worked out again from it): nobody joins with that.
  */
+#define CT_ROOM_CODE_OTHER (-1)
 int ct_room_code_alias(const char *digits, char *id_hex, size_t id_size, uint8_t alias[64]);
-int ct_room_code_open(const uint8_t alias[64], const char *sealed_base64url, char *invite, size_t invite_size);
+int ct_room_code_open(const char *digits, const uint8_t alias[64], const char *sealed_base64url, char *invite, size_t invite_size);
 
 /* ------------------------------------------------------------------ one's own PS5 or PS4 */
 

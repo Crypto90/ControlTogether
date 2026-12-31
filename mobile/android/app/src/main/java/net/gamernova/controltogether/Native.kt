@@ -280,7 +280,7 @@ object Native {
     external fun setWeakWarning(percent: Int)
     external fun free(handle: Long)
     external fun roomCodeAlias(digits: String): ByteArray?
-    external fun roomCodeOpen(alias: ByteArray, sealed: String): String?
+    external fun roomCodeOpen(digits: String, alias: ByteArray, sealed: String): String?
 
     // Buttons, as the desktop app's
     const val CROSS = 1 shl 0

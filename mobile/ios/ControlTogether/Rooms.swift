@@ -167,10 +167,11 @@ enum Rooms {
         }
         guard let data = o["data"] as? String else { throw Failure("This list of rooms does not know room codes yet. Ask for their invite.") }
         var invite = [CChar](repeating: 0, count: 2048)
-        guard ct_room_code_open(alias, data, &invite, invite.count) != 0 else {
-            throw Failure("No room has this code right now. Check the digits, or ask whether they still host.")
+        switch ct_room_code_open(code, alias, data, &invite, invite.count) {
+        case 1: return String(cString: invite)
+        case CT_ROOM_CODE_OTHER: throw Failure("This room code led to an invite that does not belong to it, so you were not connected. Ask for their invite.")
+        default: throw Failure("No room has this code right now. Check the digits, or ask whether they still host.")
         }
-        return String(cString: invite)
     }
 
     static func isInvite(_ text: String) -> Bool {

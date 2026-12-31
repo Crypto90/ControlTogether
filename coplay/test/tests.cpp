@@ -15955,6 +15955,17 @@ TEST(room_codes)
 	CHECK(!OpenRoomCode(moved, data, invite_out, web_out));
 	data.back() ^= 1;
 	CHECK(!OpenRoomCode(alias, data, invite_out, web_out));
+	// The digits come from the invite's secret: worked out again, they fit this session's invite and link alone
+	const std::string other_invite = "psrpt://-/" + SecretToString(other);
+	CHECK(RoomCodeFits(code, invite) && RoomCodeFits(code, web) && RoomCodeFits(code, invite, web) && RoomCodeFits(code, invite, std::string()));
+	CHECK(RoomCodeFits(code, "controltogether://203.0.113.7:9410/" + SecretToString(secret)));
+	CHECK(RoomCodeFits(RoomCode(other), other_invite) && !RoomCodeFits(code, other_invite) && !RoomCodeFits(code, other_invite, web));
+	CHECK(!RoomCodeFits(code, invite, "https://example.org/#" + SecretToString(other)));
+	CHECK(!RoomCodeFits(code, std::string()) && !RoomCodeFits(code, "https://example.org/") && !RoomCodeFits(code, code));
+	CHECK(!RoomCodeFits(fc::FormatFriendCode(code), invite)); // the twelve digits alone, as ParseFriendCode() gives them
+	// Another session's invite kept under this code opens, and is told apart
+	CHECK(SealRoomCode(alias, other_invite, std::string(), data) && OpenRoomCode(alias, data, invite_out, web_out));
+	CHECK(invite_out == other_invite && !RoomCodeFits(code, invite_out, web_out));
 	// Without a link for browsers, and what cannot be sealed
 	CHECK(SealRoomCode(alias, invite, std::string(), data) && OpenRoomCode(alias, data, invite_out, web_out) && invite_out == invite && web_out.empty());
 	CHECK(!SealRoomCode(alias, std::string(), web, data));
