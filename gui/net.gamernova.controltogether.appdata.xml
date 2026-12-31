@@ -128,6 +128,16 @@
 
   <!-- Newest first; the whole story of each is in CHANGELOG.md -->
   <releases>
+    <release version="1.4.7" date="2026-12-31">
+      <description>
+        <ul>
+          <li>After a session with a viewer queue or your room link on, the app makes a new private invite and says so. In the queue, your place belongs to the device you wait with</li>
+          <li>A friend on a bad line no longer costs the others picture, voice or controls, and Twitch comes back by itself after a lost connection</li>
+          <li>OBS overlay: several sources, up to eight webcams, alerts and a scene side by side, and entrances play on your stream</li>
+          <li>Game computer: Show a PIN opens one at a press, in the app on the game computer itself</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.6" date="2026-12-23">
       <description>
         <ul>
