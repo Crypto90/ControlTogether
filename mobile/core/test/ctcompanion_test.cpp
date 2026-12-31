@@ -59,7 +59,7 @@ class Gateway : public coplay::WebGateway
 		explicit Gateway(std::shared_ptr<Air> air) : air(std::move(air)) {}
 		void Stop() override {}
 		std::array<uint8_t, coplay::kWebFingerprintSize> PeerFingerprint(uint64_t) override { return {}; }
-		void Offer(const coplay::WebOffer &) override {}
+		bool Offer(const coplay::WebOffer &) override { return true; }
 		coplay::WebAnswers Answers() override { return {}; }
 		bool Send(uint64_t peer, const uint8_t *data, size_t size) override
 		{

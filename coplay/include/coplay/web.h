@@ -54,7 +54,7 @@ extern const char *const kDefaultWebUrl;
 
 constexpr size_t kWebFingerprintSize = 32; // SHA-256
 constexpr size_t kWebMaxCandidates = 8;
-/** Browsers that can be on their way in at the same time; one more has to wait a few seconds. */
+/** Browsers that can be on their way in at the same time; one more waits until one of these is in (WebGateway::Offer). */
 constexpr size_t kWebMaxPending = 4;
 
 enum class WebCandidateType : uint8_t
@@ -198,8 +198,12 @@ class WebGateway
 		/** Ends every connection: once it returns no callback comes any more, and the other calls do nothing. */
 		virtual void Stop() = 0;
 
-		/** A browser wants in. The same offer may be handed in any number of times. */
-		virtual void Offer(const WebOffer &offer) = 0;
+		/**
+		 * A browser wants in. The same offer may be handed in any number of times.
+		 * @return false if as many as can be are on their way in already (kWebMaxPending): nothing was done, and the
+		 *   offer is to be handed in again in a moment. True if there is nothing more to do for it.
+		 */
+		virtual bool Offer(const WebOffer &offer) = 0;
 		/** What to tell the browsers that are on their way in right now. */
 		virtual WebAnswers Answers() = 0;
 

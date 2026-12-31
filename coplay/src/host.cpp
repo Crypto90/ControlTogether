@@ -4430,19 +4430,27 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 		}
 		if(!OpenWebOffer(secret, text, offer))
 			continue;
+		const uint64_t now_ms = NowMs();
 		{
 			// A note stays at the meeting point for half a minute and is seen again and again
 			std::lock_guard<std::mutex> lock(mutex);
 			if(secret != config.secret || std::find(web_seen.begin(), web_seen.end(), offer.peer_id) != web_seen.end())
 				continue;
+			// Before the offer: once it is taken the browser may be there at any moment (HandleGateHello)
 			web_seen.push_back(offer.peer_id);
 			if(web_seen.size() > kMaxWebSeen)
 				web_seen.pop_front();
-			AwaitFriend(offer.peer_id, NowMs());
 		}
-		if(callbacks.on_log)
+		const bool taken = web->Offer(offer);
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(taken)
+				AwaitFriend(offer.peer_id, now_ms);
+			else // as many as can be are on their way in: its turn comes when the note is seen again
+				web_seen.erase(std::remove(web_seen.begin(), web_seen.end(), offer.peer_id), web_seen.end());
+		}
+		if(taken && callbacks.on_log)
 			callbacks.on_log("A friend is on the way in from a web browser");
-		web->Offer(offer);
 	}
 }
 
