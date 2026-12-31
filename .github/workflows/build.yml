@@ -303,6 +303,44 @@ jobs:
           echo "== server/meeting-point/selftest.sh"
           server/meeting-point/selftest.sh
 
+  old-versions:
+    # Hosts, guests and relays people already have, against what is built here, in both directions: directly,
+    # at the door, through a meeting point and through a relay (scripts/ci/old-versions.sh says which versions).
+    # The old ones are built from their tags once and kept; the relays are the released files
+    name: Together with released versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install what the builds need
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends curl libopus-dev libssl-dev ninja-build php-cli
+
+      - name: Which versions
+        id: versions
+        run: |
+          versions="$(scripts/ci/old-versions.sh list)"
+          echo "$versions"
+          echo "key=$(echo "$versions" | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the released versions between runs
+        uses: actions/cache@v4
+        with:
+          path: old-versions
+          key: old-versions-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.key }}
+
+      - name: Get the released versions
+        run: scripts/ci/old-versions.sh get old-versions
+
+      - name: Build the new one
+        run: |
+          cmake -S coplay -B build/coplay -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOPLAY_ENABLE_TESTS=OFF -DCOPLAY_ENABLE_WEB=OFF
+          cmake --build build/coplay --target coplay-sim controltogether-relay
+
+      - name: Let them play together
+        run: scripts/ci/old-versions.sh test old-versions build/coplay
+
   mobile:
     # The apps for phones, tablets and TVs, for a release only: mobile.yml's Android and iOS jobs
     # (every push builds them there). The Android one signs with the project's key from the
@@ -321,7 +359,7 @@ jobs:
     # all its files at once, with the notes from CHANGELOG.md
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos, relay-linux, pad-linux, web-page, servers, mobile]
+    needs: [linux, windows, macos, relay-linux, pad-linux, web-page, servers, old-versions, mobile]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

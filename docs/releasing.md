@@ -142,6 +142,15 @@ Nothing is downloaded by itself, and **Settings → Updates & logs → Check for
 switches the check off. So a new release reaches existing users as soon as its
 "Publish the release" job is done.
 
+### Together with released versions
+
+Hosts, guests and relays that people already have go on working with a new version. The job
+"Together with released versions" tries it on every build, and a release waits for it: released
+versions of `coplay-sim` host and join against the new one, directly, at the door, through a meeting
+point, and through released relays and the new one (`scripts/ci/old-versions.sh`, whose head says how
+to run it on your own machine). It takes the last release by itself; a version that changed how hosts
+and guests talk is added to the list in the script. It does not try browsers and the apps' windows.
+
 ### The app updating itself
 
 From 0.5.1 on, **Update and restart** on that page installs the release
