@@ -163,8 +163,11 @@ object Rooms {
         val data = o.optString("data")
         if (data.isEmpty())
             throw IllegalStateException("This list of rooms does not know room codes yet. Ask for their invite.")
-        return Native.roomCodeOpen(alias, data)
+        val invite = Native.roomCodeOpen(digits, alias, data)
             ?: throw IllegalStateException("No room has this code right now. Check the digits, or ask whether they still host.")
+        if (invite.isEmpty())
+            throw IllegalStateException("This room code led to an invite that does not belong to it, so you were not connected. Ask for their invite.")
+        return invite
     }
 
     /**

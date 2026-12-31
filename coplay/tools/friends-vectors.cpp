@@ -346,9 +346,21 @@ int main()
 		Bytes data, data_alone;
 		SealRoomCode(alias, invite, web, data, f.Random());
 		SealRoomCode(alias, invite, std::string(), data_alone, f.Random());
+		// Another session's invite, or link, under this code: it opens, and has another code (RoomCodeFits).
+		// With bytes of its own, so that the values after this stay as they are
+		Fixed own;
+		own.next_rnd = 1000;
+		Secret other = secret;
+		other[0] ^= 1;
+		const std::string other_invite = "psrpt://-/" + SecretToString(other);
+		Bytes data_other, data_other_web;
+		SealRoomCode(alias, other_invite, std::string(), data_other, own.Random());
+		SealRoomCode(alias, invite, "https://play.controltogether.com/#" + SecretToString(other), data_other_web, own.Random());
 		add("room_code", "{\"secret\":\"" + Hex(secret) + "\",\"code\":" + Quote(digits) + ",\"shown\":" + Quote(FormatFriendCode(digits))
 			+ ",\"iterations\":" + std::to_string(kRoomCodeIterations) + ",\"alias\":\"" + Hex(alias.id) + "\",\"key\":\"" + Hex(alias.key)
-			+ "\",\"invite\":" + Quote(invite) + ",\"web\":" + Quote(web) + ",\"data\":\"" + Hex(data) + "\",\"data_alone\":\"" + Hex(data_alone) + "\"}");
+			+ "\",\"invite\":" + Quote(invite) + ",\"web\":" + Quote(web) + ",\"data\":\"" + Hex(data) + "\",\"data_alone\":\"" + Hex(data_alone)
+			+ "\",\"other_invite\":" + Quote(other_invite) + ",\"other_code\":" + Quote(RoomCode(other)) + ",\"data_other\":\"" + Hex(data_other)
+			+ "\",\"data_other_web\":\"" + Hex(data_other_web) + "\"}");
 	}
 
 	// ---- friends in a session: Alice hosts and asks, Bob is her friend and proves it

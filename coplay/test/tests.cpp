@@ -10460,6 +10460,8 @@ struct FakeGateway : WebGateway
 		std::mutex mutex;
 		Callbacks callbacks;
 		std::vector<WebOffer> offers;
+		size_t room = SIZE_MAX; // so many may be on their way in at once, as with the real one (kWebMaxPending)
+		size_t turned_away = 0; // offers handed in while there was no room
 		std::map<uint64_t, std::vector<std::vector<uint8_t>>> sent;
 		std::map<uint64_t, size_t> buffered;
 		std::vector<uint64_t> closed;
@@ -10491,15 +10493,24 @@ struct FakeGateway : WebGateway
 		shared->alive = false;
 	}
 
-	void Offer(const WebOffer &offer) override
+	bool Offer(const WebOffer &offer) override
 	{
 		Callbacks cb;
 		{
 			std::lock_guard<std::mutex> lock(shared->mutex);
+			size_t pending = 0;
+			for(const WebOffer &o : shared->offers)
+				pending += std::find(shared->connected.begin(), shared->connected.end(), o.peer_id) == shared->connected.end() ? 1 : 0;
+			if(pending >= shared->room)
+			{
+				shared->turned_away++;
+				return false;
+			}
 			shared->offers.push_back(offer);
 			cb = shared->callbacks;
 		}
 		cb.on_answers_changed();
+		return true;
 	}
 
 	WebAnswers Answers() override
@@ -10630,6 +10641,44 @@ struct WebTestHost
 
 	size_t Count(uint64_t peer, PacketType type) { return Sent(peer, type).size(); }
 };
+
+/** The browsers a stand-in gateway took, in the order it took them. */
+static std::vector<uint64_t> Taken(FakeGateway::Shared &web)
+{
+	std::vector<uint64_t> out;
+	std::lock_guard<std::mutex> lock(web.mutex);
+	for(const WebOffer &o : web.offers)
+		out.push_back(o.peer_id);
+	return out;
+}
+
+/** The Hello of a browser that reads big rooms, as the page's does. */
+static std::vector<uint8_t> BrowserHello(uint64_t peer)
+{
+	HelloPayload hello;
+	hello.name = "Guest " + std::to_string(peer);
+	hello.want = kWantVideo | kWantAudio;
+	hello.controller = ControllerKind::Xbox;
+	hello.abilities = kAbilityBigRooms;
+	std::vector<uint8_t> frame{ static_cast<uint8_t>(PacketType::Hello), kProtocolVersion };
+	ByteWriter w(frame);
+	WriteHello(w, hello);
+	return frame;
+}
+
+/** A browser's note at a meeting point, as the page leaves it, or takes it away again once it is in. */
+static void BrowserNote(FakeMeetingPoint &point, const Secret &secret, uint64_t peer, bool there)
+{
+	WebOffer offer = SampleOffer();
+	offer.peer_id = peer;
+	std::string note;
+	CHECK(!there || SealWebOffer(secret, offer, note));
+	HttpRequest request;
+	request.url = "https://meet.test/psrpt_meet.php";
+	request.body = MeetRequestBody(MeetRoomId(secret), peer, MeetRole::Guest, note);
+	HttpResponse response;
+	CHECK(point.Post()(request, response, nullptr) && response.status == 200);
+}
 
 /** The companion's side of the app with a stand-in gateway and meeting point; the test is the page. */
 struct TestCompanion
@@ -10991,6 +11040,37 @@ TEST(net_companion_is_found_at_the_meeting_point)
 	CHECK(t.web->offers.size() == 1);
 }
 
+TEST(net_companion_takes_a_device_that_had_to_wait_once_there_is_room)
+{
+	TestCompanion t;
+	{
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		t.web->room = 1;
+	}
+	CHECK(WaitFor([&] { return t.c->State() == MeetState::Ok; }, 4000));
+	const auto offers = [&] {
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		return t.web->offers.size();
+	};
+	BrowserNote(t.point, t.config.secret, 1000, true);
+	CHECK(WaitFor([&] { return offers() == 1; }, 4000));
+	BrowserNote(t.point, t.config.secret, 1001, true);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		return t.web->turned_away >= 2;
+	}, 4000));
+	CHECK(offers() == 1);
+	// The first one is in: the other's turn, and each only once
+	{
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		t.web->connected.push_back(1000);
+	}
+	CHECK(WaitFor([&] { return offers() == 2; }, 4000));
+	SleepMs(200);
+	std::lock_guard<std::mutex> lock(t.web->mutex);
+	CHECK(t.web->offers.size() == 2 && t.web->offers[0].peer_id == 1000 && t.web->offers[1].peer_id == 1001);
+}
+
 TEST(net_browser_is_led_to_the_host_by_the_meeting_point)
 {
 	WebTestHost t;
@@ -11078,6 +11158,84 @@ TEST(net_browser_is_led_to_the_host_by_the_meeting_point)
 		std::lock_guard<std::mutex> lock(t.web->mutex);
 		CHECK(t.web->offers.size() == 1);
 	}
+}
+
+TEST(net_more_browsers_at_once_than_can_be_on_their_way_in_get_their_turn)
+{
+	WebTestHost t(15);
+	{
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		t.web->room = kWebMaxPending;
+	}
+	CHECK(WaitFor([&] { return t.h->host->Reach().meet == MeetState::Ok; }, 4000));
+	const size_t count = 14;
+	for(uint64_t i = 0; i < count; i++)
+		BrowserNote(t.point, t.h->config.secret, 1000 + i, true);
+	std::vector<uint64_t> in;
+	for(size_t round = 0; in.size() < count && round < 2 * count; round++)
+	{
+		// As many as can be are on their way in, never more; the others are handed in again until there is room
+		const size_t want = std::min(count, in.size() + kWebMaxPending);
+		CHECK(WaitFor([&] { return Taken(*t.web).size() == want; }, 4000));
+		if(want < count)
+		{
+			size_t before;
+			{
+				std::lock_guard<std::mutex> lock(t.web->mutex);
+				before = t.web->turned_away;
+			}
+			CHECK(WaitFor([&] {
+				std::lock_guard<std::mutex> lock(t.web->mutex);
+				return t.web->turned_away > before + 1;
+			}, 4000));
+			CHECK(Taken(*t.web).size() == want);
+		}
+		// These are in: the next ones' turn
+		for(const uint64_t peer : Taken(*t.web))
+		{
+			if(std::find(in.begin(), in.end(), peer) != in.end())
+				continue;
+			{
+				std::lock_guard<std::mutex> lock(t.web->mutex);
+				t.web->connected.push_back(peer);
+			}
+			t.FromBrowser(peer, BrowserHello(peer));
+			in.push_back(peer);
+		}
+		CHECK(WaitFor([&] { return t.h->host->Guests().size() == in.size(); }, 2000));
+	}
+	CHECK(in.size() == count && t.h->host->Guests().size() == count);
+	// Each of them once: who is in is not handed in again while the note is still there
+	SleepMs(200);
+	std::vector<uint64_t> taken = Taken(*t.web);
+	std::sort(taken.begin(), taken.end());
+	CHECK(taken.size() == count && std::unique(taken.begin(), taken.end()) == taken.end());
+}
+
+TEST(web_gateway_says_when_it_has_no_room_for_one_more)
+{
+	if(!WebGuestsSupported())
+		return;
+	WebConfig config;
+	config.enabled = true;
+	std::unique_ptr<WebGateway> web = CreateWebGateway(config, WebGateway::Callbacks());
+	CHECK(web != nullptr);
+	if(!web)
+		return;
+	WebOffer offer = SampleOffer();
+	for(uint64_t i = 1; i <= kWebMaxPending; i++)
+	{
+		offer.peer_id = i;
+		CHECK(web->Offer(offer));
+	}
+	offer.peer_id = 1;
+	CHECK(web->Offer(offer)); // being taken care of
+	offer.peer_id = 99;
+	CHECK(!web->Offer(offer) && !web->Offer(offer));
+	// One of them is gone: there is room again
+	web->Close(1);
+	CHECK(WaitFor([&] { return web->Offer(offer); }, 4000));
+	web->Stop();
 }
 
 TEST(net_no_name_holds_a_tag_before_or_after_its_player_is_let_in)
@@ -12671,6 +12829,49 @@ TEST(net_relay_meeting_point_names_the_relay_and_browsers_join_there)
 	}
 	cb.on_closed(peer);
 	CHECK(WaitFor([&] { return h.host->Guests().empty(); }, 2000));
+}
+
+TEST(net_relay_gives_more_browsers_at_once_than_can_be_on_their_way_in_their_turn)
+{
+	TestRelay r(true);
+	{
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		r.web->room = kWebMaxPending;
+	}
+	FakeMeetingPoint point;
+	auto hp = HostWithRelay(r, 15, [&](HostConfig &c) {
+		c.meet = TestMeet(point, {});
+		c.web.enabled = true;
+	});
+	TestHost &h = *hp;
+	CHECK(WaitFor([&] { return h.host->Reach().meet == MeetState::Ok && h.host->WebGuestsOn(); }, 4000));
+	const size_t count = 14;
+	for(uint64_t i = 0; i < count; i++)
+		BrowserNote(point, h.config.secret, 1000 + i, true);
+	std::vector<uint64_t> in;
+	for(size_t round = 0; in.size() < count && round < 2 * count; round++)
+	{
+		const size_t want = std::min(count, in.size() + kWebMaxPending);
+		CHECK(WaitFor([&] { return Taken(*r.web).size() == want; }, 4000));
+		SleepMs(120); // its host hands the notes on again and again, and there is no room
+		CHECK(Taken(*r.web).size() == want);
+		for(const uint64_t peer : Taken(*r.web))
+		{
+			if(std::find(in.begin(), in.end(), peer) != in.end())
+				continue;
+			{
+				std::lock_guard<std::mutex> lock(r.web->mutex);
+				r.web->connected.push_back(peer);
+			}
+			r.FromBrowser(peer, BrowserHello(peer));
+			BrowserNote(point, h.config.secret, peer, false);
+			in.push_back(peer);
+		}
+		CHECK(WaitFor([&] { return h.host->Guests().size() == in.size(); }, 3000));
+	}
+	CHECK(in.size() == count && h.host->Guests().size() == count);
+	std::lock_guard<std::mutex> lock(r.web->mutex);
+	CHECK(r.web->offers.size() == count && r.web->turned_away > 0);
 }
 
 TEST(net_relay_browser_that_cannot_keep_up_waits_for_a_key_frame)
@@ -15955,6 +16156,17 @@ TEST(room_codes)
 	CHECK(!OpenRoomCode(moved, data, invite_out, web_out));
 	data.back() ^= 1;
 	CHECK(!OpenRoomCode(alias, data, invite_out, web_out));
+	// The digits come from the invite's secret: worked out again, they fit this session's invite and link alone
+	const std::string other_invite = "psrpt://-/" + SecretToString(other);
+	CHECK(RoomCodeFits(code, invite) && RoomCodeFits(code, web) && RoomCodeFits(code, invite, web) && RoomCodeFits(code, invite, std::string()));
+	CHECK(RoomCodeFits(code, "controltogether://203.0.113.7:9410/" + SecretToString(secret)));
+	CHECK(RoomCodeFits(RoomCode(other), other_invite) && !RoomCodeFits(code, other_invite) && !RoomCodeFits(code, other_invite, web));
+	CHECK(!RoomCodeFits(code, invite, "https://example.org/#" + SecretToString(other)));
+	CHECK(!RoomCodeFits(code, std::string()) && !RoomCodeFits(code, "https://example.org/") && !RoomCodeFits(code, code));
+	CHECK(!RoomCodeFits(fc::FormatFriendCode(code), invite)); // the twelve digits alone, as ParseFriendCode() gives them
+	// Another session's invite kept under this code opens, and is told apart
+	CHECK(SealRoomCode(alias, other_invite, std::string(), data) && OpenRoomCode(alias, data, invite_out, web_out));
+	CHECK(invite_out == other_invite && !RoomCodeFits(code, invite_out, web_out));
 	// Without a link for browsers, and what cannot be sealed
 	CHECK(SealRoomCode(alias, invite, std::string(), data) && OpenRoomCode(alias, data, invite_out, web_out) && invite_out == invite && web_out.empty());
 	CHECK(!SealRoomCode(alias, std::string(), web, data));

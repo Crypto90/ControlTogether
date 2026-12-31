@@ -7,6 +7,7 @@
 // coplay/src/roomcode.cpp does; both are held to test/web/friends-vectors.json ("room_code").
 
 import { formatFriendCode, hkdf, open, parseFriendCode, randomBytes, seal, twelveDigits } from './friends/crypto.js';
+import { parseInvite } from './meet.js';
 import { DEFAULT_ROOMS_URL } from './servers.js';
 
 /** PBKDF2 rounds from a room code to its alias, as for friend codes. */
@@ -74,6 +75,17 @@ export async function openRoomCode(alias, data) {
   return invite ? { invite, web: line < 0 ? '' : text.slice(line + 1) } : null;
 }
 
+/**
+ * Whether `text`, an invite or a link for web browsers, has this room code: the digits come from an
+ * invite's secret, so whoever looks a code up works them out again from what came back, and joins
+ * only if they are the ones that were typed. False as well for what is no invite.
+ */
+export async function roomCodeFits(digits, text) {
+  // As on a computer of one's own: a meeting point there does not matter for the code
+  const read = parseInvite(text, true);
+  return !!read && await roomCode(read.secret) === digits;
+}
+
 function hex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -116,5 +128,8 @@ export async function resolveRoomCode(digits, url = DEFAULT_ROOMS_URL, fetcher =
   if (typeof answer.data !== 'string') return { ok: false, error: 'This list of rooms does not know room codes yet. Ask for their invite.' };
   const opened = await openRoomCode(alias, fromBase64Url(answer.data));
   if (!opened) return { ok: false, error: 'No room has this code right now. Check the digits, or ask whether they still host.' };
+  if (!await roomCodeFits(digits, opened.invite) || (opened.web && !await roomCodeFits(digits, opened.web))) {
+    return { ok: false, error: 'This room code led to an invite that does not belong to it, so you were not connected. Ask for their invite.' };
+  }
   return { ok: true, invite: opened.invite, web: opened.web };
 }

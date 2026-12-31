@@ -723,7 +723,7 @@ void CoPlayRooms::ResolveCode(const QString &url, const QString &digits, QObject
 	QPointer<QObject> guard(context);
 	// PBKDF2: a moment of work, never on the GUI thread
 	auto *watcher = new QFutureWatcher<RoomAlias>(context);
-	QObject::connect(watcher, &QFutureWatcherBase::finished, context, [watcher, url, done, guard]() {
+	QObject::connect(watcher, &QFutureWatcherBase::finished, context, [watcher, url, digits, done, guard]() {
 		watcher->deleteLater();
 		const RoomAlias alias = watcher->result();
 		QUrl address(url);
@@ -732,7 +732,7 @@ void CoPlayRooms::ResolveCode(const QString &url, const QString &digits, QObject
 		query.addQueryItem(QStringLiteral("code"), AliasHex(alias));
 		address.setQuery(query);
 		QNetworkReply *reply = Network()->get(Request(address));
-		QObject::connect(reply, &QNetworkReply::finished, reply, [reply, alias, done, guard]() {
+		QObject::connect(reply, &QNetworkReply::finished, reply, [reply, alias, digits, done, guard]() {
 			reply->deleteLater();
 			if(!guard)
 				return;
@@ -765,6 +765,12 @@ void CoPlayRooms::ResolveCode(const QString &url, const QString &digits, QObject
 			if(!coplay::OpenRoomCode(alias, coplay::friends::Bytes(raw.constBegin(), raw.constEnd()), invite, web))
 			{
 				done(QString(), QString(), nobody);
+				return;
+			}
+			// The code comes from the invite's secret: worked out again from what came back, it has to be the one that was typed
+			if(!coplay::RoomCodeFits(digits.toStdString(), invite, web))
+			{
+				done(QString(), QString(), said("This room code led to an invite that does not belong to it, so you were not connected. Ask for their invite."));
 				return;
 			}
 			done(QString::fromStdString(invite), QString::fromStdString(web), QString());

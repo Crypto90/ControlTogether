@@ -4533,8 +4533,14 @@ int main(int argc, char **argv)
 			text += b64[v & 63];
 	}
 	char opened[1024];
-	CHECK(ct_room_code_open(alias, text.c_str(), opened, sizeof(opened)) == 1);
+	CHECK(ct_room_code_open(code.c_str(), alias, text.c_str(), opened, sizeof(opened)) == 1);
 	CHECK(link == opened);
+	// As somebody types it, with spaces; another code's invite, or half of one, is handed to nobody
+	CHECK(ct_room_code_open(friends::FormatFriendCode(code).c_str(), alias, text.c_str(), opened, sizeof(opened)) == 1);
+	opened[0] = '\0';
+	CHECK(ct_room_code_open("123456789012", alias, text.c_str(), opened, sizeof(opened)) == CT_ROOM_CODE_OTHER && !opened[0]);
+	CHECK(ct_room_code_open(code.c_str(), alias, text.c_str(), opened, link.size()) == CT_ROOM_CODE_OTHER && !opened[0]);
+	CHECK(ct_room_code_open(code.c_str(), alias, "AAAA", opened, sizeof(opened)) == 0);
 	CHECK(ct_room_code_alias("12345", id, sizeof(id), alias) == 0);
 
 	// The host ends: we hear it

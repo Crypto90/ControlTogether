@@ -1906,14 +1906,21 @@ void ct_session_set_shown_stats(ct_session *s, double shown_fps, double decode_m
 		c->SetShownStats(shown_fps, decode_ms, dropped);
 }
 
+/** The digits of a room code as somebody typed it, without what stands between them. */
+static std::string RoomCodeDigits(const char *typed)
+{
+	std::string clean;
+	for(const char *p = typed; *p; p++)
+		if(*p >= '0' && *p <= '9')
+			clean += *p;
+	return clean;
+}
+
 int ct_room_code_alias(const char *digits, char *id_hex, size_t id_size, uint8_t alias[64])
 {
 	if(!digits || !alias)
 		return 0;
-	std::string clean;
-	for(const char *p = digits; *p; p++)
-		if(*p >= '0' && *p <= '9')
-			clean += *p;
+	const std::string clean = RoomCodeDigits(digits);
 	if(clean.size() != 12)
 		return 0;
 	const friends::CodeAlias a = RoomCodeAlias(clean);
@@ -1960,9 +1967,9 @@ static bool FromBase64Url(const std::string &in, std::vector<uint8_t> &out)
 	return true;
 }
 
-int ct_room_code_open(const uint8_t alias[64], const char *sealed, char *invite, size_t invite_size)
+int ct_room_code_open(const char *digits, const uint8_t alias[64], const char *sealed, char *invite, size_t invite_size)
 {
-	if(!alias || !sealed)
+	if(!digits || !alias || !sealed)
 		return 0;
 	friends::CodeAlias a;
 	std::memcpy(a.id.data(), alias, 32);
@@ -1973,6 +1980,9 @@ int ct_room_code_open(const uint8_t alias[64], const char *sealed, char *invite,
 	std::string app, web;
 	if(!OpenRoomCode(a, friends::Bytes(raw.begin(), raw.end()), app, web))
 		return 0;
+	// All of it or nothing: a part of an invite is another one than the one looked at here
+	if(!RoomCodeFits(RoomCodeDigits(digits), app, web) || app.size() >= invite_size)
+		return CT_ROOM_CODE_OTHER;
 	Copy(app, invite, invite_size);
 	return 1;
 }

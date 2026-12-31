@@ -193,7 +193,12 @@ void Companion::OnNotes(const std::vector<std::string> &texts)
 				seen.erase(seen.begin());
 		}
 		Sweep();
-		web->Offer(offer);
+		if(!web->Offer(offer))
+		{
+			// As many as can be are on their way in: its turn comes when the note is seen again
+			std::lock_guard<std::mutex> lock(mutex);
+			seen.erase(std::remove(seen.begin(), seen.end(), offer.peer_id), seen.end());
+		}
 	}
 }
 

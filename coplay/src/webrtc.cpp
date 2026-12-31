@@ -257,20 +257,20 @@ class RtcGateway : public WebGateway
 				Release(*peer);
 		}
 
-		void Offer(const WebOffer &offer) override
+		bool Offer(const WebOffer &offer) override
 		{
 			if(!usable || !offer.peer_id)
-				return;
+				return true;
 			auto peer = std::make_shared<Peer>();
 			{
 				std::lock_guard<std::mutex> lock(shared->mutex);
 				if(shared->stop || shared->peers.count(offer.peer_id))
-					return; // this browser is being taken care of
+					return true; // this browser is being taken care of
 				size_t pending = 0;
 				for(auto &entry : shared->peers)
 					pending += entry.second->open ? 0 : 1;
 				if(pending >= kWebMaxPending)
-					return; // it asks again in a moment
+					return false;
 				peer->id = offer.peer_id;
 				peer->fingerprint = offer.fingerprint;
 				peer->answer.peer_id = offer.peer_id;
@@ -338,6 +338,7 @@ class RtcGateway : public WebGateway
 				e.text = "A browser could not be let in: " + problem;
 				shared->Push(std::move(e));
 			}
+			return true;
 		}
 
 		/** @return empty if the connection is on its way, otherwise what went wrong */

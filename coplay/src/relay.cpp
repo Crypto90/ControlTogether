@@ -689,7 +689,18 @@ void Relay::Fire(Deferred &d)
 	if(web)
 	{
 		for(const WebOffer &offer : d.offers)
-			web->Offer(offer);
+		{
+			if(web->Offer(offer))
+				continue;
+			// As many as can be are on their way in: its turn comes when its host hands the note on again
+			std::lock_guard<std::mutex> lock(mutex);
+			auto it = web_sessions.find(offer.peer_id);
+			if(it == web_sessions.end())
+				continue;
+			if(Session *s = it->second)
+				s->web_seen.erase(std::remove(s->web_seen.begin(), s->web_seen.end(), offer.peer_id), s->web_seen.end());
+			web_sessions.erase(it);
+		}
 	}
 	if(d.answers_changed)
 		OnWebAnswers();

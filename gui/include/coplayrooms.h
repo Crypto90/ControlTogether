@@ -69,7 +69,8 @@ bool IsConsole(const QString &console);
 /**
  * What a room code stands for (docs/room-codes.md), from the list at `url`: done(invite, web, error),
  * error empty when the code leads somewhere. The code's alias is worked out off the GUI thread
- * (PBKDF2), the list only ever sees the alias. done is not called once context is gone.
+ * (PBKDF2), the list only ever sees the alias. An invite that has another code than `digits` is an
+ * error too (coplay::RoomCodeFits). done is not called once context is gone.
  */
 void ResolveCode(const QString &url, const QString &digits, QObject *context,
 	std::function<void(const QString &invite, const QString &web, const QString &error)> done);

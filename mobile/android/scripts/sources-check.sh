@@ -57,20 +57,24 @@ say(made > 0.1, f"the emulator made its sound for {100 * made:.0f} % of the time
 for name, width, height, unit, x, y, across in (("wide", 1280, 720, 1280 / 1920, 960, 540, 640), ("upright", 1080, 1920, 1, 140, 1000, 800)):
     file = f"dist/android-live-{name}.flv"
     pcm = array.array("h", ffmpeg("-i", file, "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"))
-    frame = ffmpeg("-ss", str(max(0, len(pcm) / 48000 - 4)), "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
-    if len(frame) != width * height * 3:
-        say(False, f"no {name} picture")
+    # Three pictures, a second apart
+    size = width * height * 3
+    frames = ffmpeg("-ss", str(max(0, len(pcm) / 48000 - 4)), "-i", file, "-vf", "fps=1", "-frames:v", "3", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+    if len(frames) != 3 * size:
+        say(False, f"{len(frames) // size} of 3 {name} pictures")
         continue
 
-    def colour(px, py):
-        i = (int((y + py * across / 800) * unit) * width + int((x + px * across / 800) * unit)) * 3
-        return tuple(frame[i:i + 3])
+    def colour(frame, px, py):
+        i = frame * size + (int((y + py * across / 800) * unit) * width + int((x + px * across / 800) * unit)) * 3
+        return tuple(frames[i:i + 3])
 
-    # Points of the page (800 x 400): red, green, its white corner, and where it is clear
-    red, green, white, clear = colour(200, 250), colour(600, 250), colour(750, 350), colour(400, 50)
+    # Points of the page (800 x 400): red, green, its white corner, and where it is clear. What shows through there is the
+    # game, FFmpeg's testsrc2, whose stripe is red or green itself while it passes: that may happen in one of the three
     near = lambda a, b: all(abs(p - q) < 80 for p, q in zip(a, b))
-    say(near(red, (255, 0, 0)) and near(green, (0, 255, 0)) and near(white, (255, 255, 255)) and not near(clear, (255, 0, 0)) and not near(clear, (0, 255, 0)),
-        f"in the {name} picture {red} {green} {white}, clear {clear}")
+    looks = [[colour(frame, *at) for at in ((200, 250), (600, 250), (750, 350), (400, 50))] for frame in range(3)]
+    drawn = all(near(red, (255, 0, 0)) and near(green, (0, 255, 0)) and near(white, (255, 255, 255)) for red, green, white, _ in looks)
+    through = sum(not near(clear, (255, 0, 0)) and not near(clear, (0, 255, 0)) for _, _, _, clear in looks)
+    say(drawn and through >= 2, f"in the {name} picture, three times: " + "; ".join(f"{red} {green} {white}, clear {clear}" for red, green, white, clear in looks))
 
     # In hundredths of a second
     begins = max(0, len(pcm) // 480 - 100 * last)
@@ -83,7 +87,9 @@ for name, width, height, unit, x, y, across in (("wide", 1280, 720, 1280 / 1920,
     levels = [level(i, 480, 1000) for i in range(begins * 480, len(pcm) - 479, 480)]
     right = [0.2 < l < 0.3 for l in levels]
     share = sum(right) / max(1, len(right))
-    say(sum(right) >= 100 and share > 0.75 * made, f"in the {name} one its tone for {100 * share:.0f} % of the last {len(right) / 100:.1f} seconds, the emulator made it for {100 * made:.0f} % of them")
+    # Not all of what was made arrives in time: in GitHub's emulator it was 68 to 98 % of it, run by run, with nothing
+    # wrong in the app (December 2026). This is to find sound that is missing or mostly lost
+    say(sum(right) >= 100 and share > 0.6 * made, f"in the {name} one its tone for {100 * share:.0f} % of the last {len(right) / 100:.1f} seconds, the emulator made it for {100 * made:.0f} % of them")
     say(sum(l >= 0.3 for l in levels) <= 0.02 * len(levels), f"in the {name} one never louder than it is: {sum(l >= 0.3 for l in levels) / 100} seconds")
     # Whole tenths of it: 1000 Hz, neither lower nor higher
     whole = [(begins + i) * 480 for i in range(0, len(right) - 9, 10) if all(right[i:i + 10])]

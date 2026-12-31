@@ -17,8 +17,8 @@ port (or use a mesh VPN) as before.
   have just seen going out come back in, so the two streams meet: *UDP hole
   punching*.
 - The meeting point stores a few hundred bytes per session for half a minute, and
-  for up to ten minutes which host the room is for. It cannot read the notes and never
-  sees a session key.
+  for up to ten minutes which host the room is for. It is never given a session key, so it
+  cannot read the notes (a public room's key is in the room list, for everybody).
 - Since 0.7.0 the app also asks the host's router to forward the sharing port and
   the port for browsers while it shares (UPnP, see "The router opens the ports"
   below). Where the router does, every row of the table below becomes the first one.
@@ -114,7 +114,9 @@ What the meeting point can see: the IP addresses of the computers that talk to
 it (like any web server) and how many notes a room holds. What it cannot: who
 the players are, which game, the session key, the addresses inside the notes.
 What it cannot do: join a session, or make a host send packets anywhere, because
-it cannot write a valid note.
+it cannot write a valid note. All of that rests on the session key, which only who
+has the invite knows. A public room's invite is in the room list, so there everybody
+knows it, and who runs the meeting point can, too.
 
 Everybody who holds the invite can open the notes of that room. So a host also
 shows a token: while its note is there, and for up to ten minutes after its last one,

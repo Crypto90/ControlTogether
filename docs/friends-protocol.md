@@ -541,8 +541,9 @@ the same answer again for the same ask.
 
 **The limit:** the session's keys all come from the invite (a pre-shared key), so somebody who has
 the invite and is on the way between the host and a friend, or who gets a friend to join through
-them, can pass a live ask and its proof on and be taken for that friend; the proof cannot be bound
-to the channel itself. What cannot be done: use a proof on another connection, make one without the
+them, can pass a live ask and its proof on and be taken for that friend. The proof names the challenge
+and the Hello's nonce, not the channel's keys: that would help only if both sides put something of
+their own into those keys, which today's sessions do not do. What cannot be done: use a proof on another connection, make one without the
 friend's key, or read who answered.
 
 ## The server

@@ -50,11 +50,14 @@ concurrency:
   group: mobile-${{ github.ref }}-${{ inputs.release && 'release' || 'check' }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.release }}
 
+# Each job's timeout-minutes is about twice what its longest runs took: an emulator that goes away
+# is waited for without an end otherwise
 jobs:
   core:
     name: Shared core
     if: ${{ !inputs.release }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Submodules for the console library
@@ -139,6 +142,7 @@ jobs:
   android:
     name: Android
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
       NDK_VERSION: 27.2.12479018
       CMAKE_VERSION: 3.22.1
@@ -238,6 +242,7 @@ jobs:
   ios:
     name: iOS and iPadOS
     runs-on: macos-15
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: The core and the project
@@ -433,6 +438,7 @@ jobs:
     name: The iPad's screens
     if: ${{ !inputs.release }}
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: The core (the simulator's half) and the project
@@ -474,6 +480,7 @@ jobs:
     needs: android
     if: ${{ !inputs.release }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -773,6 +780,7 @@ jobs:
     needs: android
     if: ${{ !inputs.release }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

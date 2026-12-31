@@ -1625,16 +1625,18 @@ JNIEXPORT jbyteArray JNICALL FN(roomCodeAlias)(JNIEnv *env, jobject, jstring dig
 	return a;
 }
 
-JNIEXPORT jstring JNICALL FN(roomCodeOpen)(JNIEnv *env, jobject, jbyteArray alias, jstring sealed)
+/** The invite the list keeps under a room code, "" if it has another code, or null if it does not open. */
+JNIEXPORT jstring JNICALL FN(roomCodeOpen)(JNIEnv *env, jobject, jstring digits, jbyteArray alias, jstring sealed)
 {
 	if(!alias || env->GetArrayLength(alias) != 64)
 		return nullptr;
 	uint8_t a[64];
 	env->GetByteArrayRegion(alias, 0, 64, reinterpret_cast<jbyte *>(a));
 	char invite[2048];
-	if(!ct_room_code_open(a, Str(env, sealed).c_str(), invite, sizeof(invite)))
+	const int opened = ct_room_code_open(Str(env, digits).c_str(), a, Str(env, sealed).c_str(), invite, sizeof(invite));
+	if(!opened)
 		return nullptr;
-	return env->NewStringUTF(invite);
+	return env->NewStringUTF(opened == CT_ROOM_CODE_OTHER ? "" : invite);
 }
 
 } // extern "C"

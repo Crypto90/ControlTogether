@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include <coplay/invite.h>
 #include <coplay/roomcode.h>
 
 #include <cstring>
@@ -61,6 +62,17 @@ bool OpenRoomCode(const friends::CodeAlias &alias, const Bytes &data, std::strin
 	if(line != std::string::npos)
 		web = text.substr(line + 1);
 	return !invite.empty();
+}
+
+bool RoomCodeFits(const std::string &digits, const std::string &text)
+{
+	Invite read;
+	return DecodeInvite(text, read, nullptr) && RoomCode(read.secret) == digits;
+}
+
+bool RoomCodeFits(const std::string &digits, const std::string &invite, const std::string &web)
+{
+	return RoomCodeFits(digits, invite) && (web.empty() || RoomCodeFits(digits, web));
 }
 
 } // namespace coplay

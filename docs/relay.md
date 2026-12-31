@@ -289,9 +289,8 @@ The relay terminates every guest's connection itself, with the keys of that
 connection, exactly as a host does. Toward the host it keeps one encrypted
 connection, the trunk: an X25519 key agreement between a key pair the app makes for
 each connection and the relay's identity, whose public half is in the link, gives
-both sides keys that nobody else has (and the relay checks the access key, which
-travels inside). What every guest
-gets goes up the trunk once, marked with the places of the guests it is for; what
+both sides keys that nobody has without the relay's private key, `identity.key`
+(and the relay checks the access key, which travels inside). What every guest gets goes up the trunk once, marked with the places of the guests it is for; what
 the guests send comes down marked with who sent it. Browsers join through the
 meeting point as before: the host hands their notes to the relay, whose WebRTC
 side answers them. The trunk is described in
