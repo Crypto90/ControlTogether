@@ -83,7 +83,9 @@ for name, width, height, unit, x, y, across in (("wide", 1280, 720, 1280 / 1920,
     levels = [level(i, 480, 1000) for i in range(begins * 480, len(pcm) - 479, 480)]
     right = [0.2 < l < 0.3 for l in levels]
     share = sum(right) / max(1, len(right))
-    say(sum(right) >= 100 and share > 0.75 * made, f"in the {name} one its tone for {100 * share:.0f} % of the last {len(right) / 100:.1f} seconds, the emulator made it for {100 * made:.0f} % of them")
+    # Not all of what was made arrives in time: in GitHub's emulator it was 68 to 98 % of it, run by run, with nothing
+    # wrong in the app (December 2026). This is to find sound that is missing or mostly lost
+    say(sum(right) >= 100 and share > 0.6 * made, f"in the {name} one its tone for {100 * share:.0f} % of the last {len(right) / 100:.1f} seconds, the emulator made it for {100 * made:.0f} % of them")
     say(sum(l >= 0.3 for l in levels) <= 0.02 * len(levels), f"in the {name} one never louder than it is: {sum(l >= 0.3 for l in levels) / 100} seconds")
     # Whole tenths of it: 1000 Hz, neither lower nor higher
     whole = [(begins + i) * 480 for i in range(0, len(right) - 9, 10) if all(right[i:i + 10])]
