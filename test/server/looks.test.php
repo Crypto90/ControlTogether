@@ -2242,6 +2242,41 @@ file_put_contents($work . '/looks/codes/pool.txt', $pool_before);
 proc_terminate($process);
 proc_close($process);
 
+// The apps' own nameplates that are older than their look's set (Ember's, Sweetheart's) have no "look" in
+// plates.json: listed as their look's once it is out, so that the apps' shop sells them with it (the same one a
+// full set's code holds); before its day as ever, for whoever wears one. No other changes: one without a look, one
+// whose look has a nameplate of its own, Kindred's
+$aged = $work . '/ownplates';
+@mkdir($aged);
+$plate = ['ring' => ['#ffffff', '#000000'], 'text' => ['#ffffff', '#cccccc'], 'glow' => '#ffffff'];
+file_put_contents($aged . '/plates.json', json_encode(['plates' => [
+    ['id' => 'ember', 'name' => 'Ember'] + $plate, ['id' => 'sweetheart', 'name' => 'Sweetheart'] + $plate, ['id' => 'aurora', 'name' => 'Aurora'] + $plate,
+    ['id' => 'royal', 'name' => 'Royal'] + $plate, ['id' => 'royal-court', 'name' => 'Royal Court', 'look' => 'royal'] + $plate,
+    ['id' => 'kindred', 'name' => 'Kindred', 'earned' => true] + $plate,
+]]));
+foreach (['ember', 'sweetheart', 'royal', 'kindred'] as $id) {
+    file_put_contents($aged . '/' . $id . '.psrptpack', 'PSPK');
+}
+$looks_of = function (string $sweetheart) use ($aged, $lib): array {
+    file_put_contents($aged . '/looks.json', json_encode(['looks' => [
+        ['id' => 'ember', 'name' => 'Ember'], ['id' => 'royal', 'name' => 'Royal'], ['id' => 'kindred', 'name' => 'Kindred', 'earned' => true],
+        ['id' => 'sweetheart', 'name' => 'Sweetheart', 'from' => $sweetheart],
+    ]]));
+    [$got, $err] = $lib('$d = $in["dir"]; $plates = psrpt_looks_plates_released($d, psrpt_looks_released($d));
+        $sold = []; foreach (["ember", "sweetheart", "royal", "kindred"] as $l) { $sold[$l] = psrpt_looks_look_pieces($d, $l)["plate"]; }
+        return ["looks" => array_map(fn ($p) => $p["look"] ?? "", $plates), "sold" => $sold];', ['dir' => $aged]);
+    return [$got['looks'] ?? null, $got['sold'] ?? null, $err];
+};
+[$before, , $err] = $looks_of(gmdate('Y-m-d', time() + 2 * 86400));
+check('a nameplate older than its look\'s set is listed with its look (Ember)', ($before['ember'] ?? null) === 'ember' && trim($err) === '', [$before, $err]);
+check('before its look\'s day it stays listed, without the look (Sweetheart)', ($before['sweetheart'] ?? null) === '', $before);
+[$after, $sold, $err] = $looks_of(gmdate('Y-m-d'));
+check('and with it from that day on', ($after['sweetheart'] ?? null) === 'sweetheart' && ($after['ember'] ?? null) === 'ember' && trim($err) === '', [$after, $err]);
+check('one without a look, one whose look has its own and Kindred\'s stay without', array_diff_key($after ?? [], ['ember' => 1, 'sweetheart' => 1])
+    === ['aurora' => '', 'royal' => '', 'royal-court' => 'royal', 'kindred' => ''], $after);
+check('the list and a full set\'s code name the same nameplate for a look', $sold === ['ember' => 'ember', 'sweetheart' => 'sweetheart', 'royal' => 'royal-court', 'kindred' => ''],
+    $sold);
+
 // An id longer than a whole set may wear (16 letters: skin, nameplate and entrance with their proofs in one
 // Hello) is left out of every list, without a word (the file writes no log: the site's rule)
 $short = 'aaaaaaaa-bbbbbbb';

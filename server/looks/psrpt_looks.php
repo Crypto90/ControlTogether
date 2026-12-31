@@ -68,7 +68,8 @@
 //                        ring with, and the version of its decoration's pictures (web/js/nameplates.js):
 //                        {"plates":[{"id":"coffee-house","name":"Coffee House","look":"coffee-house","art":1,
 //                                    "ring":["#f8e8d0",...],"glow":"rgba(...)","text":["#ffe4c8",...],"accent":[...]}, ...]}
-//                        (a look's own, "look": out with that look, never before it; any other on "from", none: out;
+//                        (a look's own, "look": out with that look, never before it; any other on "from", none: out,
+//                        and one of the apps' own with a look's id is listed as that look's once the look is out;
 //                        "style":"squares" a ring of little squares; "earned":true never sold)
 //     <id>.psrptplate    a nameplate's decoration, a still picture and a small sheet of it moving, signed with the
 //     <id>.large.psrptplate  project's content key (coplay/nameplateart.h; made with the project's private
@@ -1164,9 +1165,10 @@ function psrpt_looks_plate_id($value): ?string
 /**
  * The nameplates of plates.json that are out today: a look's own with its look ($released_looks,
  * psrpt_looks_released()), any other (the apps' own of PSRPT_LOOKS_PLATES, Kindred's) on its "from"
- * (none: out). Only what the apps need to draw it: a colour is #rrggbb or rgba(), "style" '' or
- * 'squares' (a ring of little squares), and "art" the version of its decoration's pictures where their
- * files are here (<id>.psrptplate, <id>.large.psrptplate: coplay/nameplateart.h; none: the ring alone).
+ * (none: out). One of the apps' own with the id of a look (Ember's, Sweetheart's: older than their looks'
+ * sets) is that look's from the look's day on. Only what the apps need to draw it: a colour is #rrggbb
+ * or rgba(), "style" '' or 'squares' (a ring of little squares), and "art" the version of its
+ * decoration's pictures where their files are here (<id>.psrptplate, <id>.large.psrptplate: coplay/nameplateart.h; none: the ring alone).
  *
  * @return array<string, array<string, mixed>>
  */
@@ -1176,17 +1178,22 @@ function psrpt_looks_plates_released(string $dir, array $released_looks): array
     $today = gmdate('Y-m-d');
     $colour = fn ($c) => is_string($c) && (preg_match('/^#[0-9a-f]{6}$/i', $c) || preg_match('/^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(0|1|0?\.\d+)\s*\)$/', $c));
     $colours = fn ($list, $most) => is_array($list) ? array_slice(array_values(array_filter($list, $colour)), 0, $most) : [];
+    $plates = array_filter(is_array($data) && is_array($data['plates'] ?? null) ? $data['plates'] : [], 'is_array');
+    $named = array_column($plates, 'look');
     $out = [];
-    foreach (is_array($data) && is_array($data['plates'] ?? null) ? $data['plates'] : [] as $p) {
-        if (!is_array($p)) {
-            continue;
-        }
+    foreach ($plates as $p) {
         $id = psrpt_looks_plate_id($p['id'] ?? null);
         $id = $id !== null && !in_array($id, PSRPT_LOOKS_PLATES, true) ? psrpt_looks_worn_id($id, 'plates.json') : $id;
         $look = isset($p['look']) ? psrpt_looks_id($p['look']) : '';
         $from = is_string($p['from'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $p['from']) ? $p['from'] : '';
         if ($id === null || $look === null || ($look !== '' ? !isset($released_looks[$look]) : $from > $today)) {
             continue;
+        }
+        // The same nameplate psrpt_looks_look_pieces() gives with the look's full set: without its look the apps'
+        // shop leaves it out. Before the look's day it is listed as ever, for whoever wears it
+        if ($look === '' && $id !== 'kindred' && in_array($id, PSRPT_LOOKS_PLATES, true) && isset($released_looks[$id])
+            && !in_array($id, $named, true)) {
+            $look = $id;
         }
         $ring = $colours($p['ring'] ?? null, 8);
         $text = $colours($p['text'] ?? null, 3);
