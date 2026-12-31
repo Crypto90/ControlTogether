@@ -472,7 +472,9 @@ Every nameplate is in `plates.json` (the project's own of `PSRPT_LOOKS_PLATES`, 
 `coplay/include/coplay/nameplates.h`, every look's own and Kindred's): its numbers (the ring's colours, its
 light, the name's colours, `"style":"squares"` for a ring of little squares) and `"art"`, the version of its
 decoration's pictures. The list (`?v=1`, `"plates"`) gives what is out: a look's own once its look is out, any
-other on its `"from"` (none: at once); `"art"` only where `<id>.psrptplate` is in the looks folder.
+other on its `"from"` (none: at once); one of the project's own with a look's id (Ember's, Sweetheart's) is
+listed with that `"look"` from the look's day on, so the apps' shop has it with the look; `"art"` only where
+`<id>.psrptplate` is in the looks folder.
 
 The pictures are two files a nameplate, made with the project's private renderer and signed with the
 content key (coplay/nameplateart.h, docs/controller-skins.md "Nameplates"): `<id>.psrptplate` (a still and a
