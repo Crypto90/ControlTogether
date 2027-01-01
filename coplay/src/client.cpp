@@ -19,6 +19,8 @@ static const uint32_t kHelloIntervalMs = 250;
 static const uint32_t kFirstNoteWaitMs = 500;
 /** More addresses than this are not tried for one host. */
 static const size_t kMaxTargets = 24;
+/** Next to them as many addresses a host's packets came from (Punch), the newest ones. */
+static const size_t kMaxPunchedFrom = 8;
 static const uint32_t kPingIntervalMs = 500;
 /** Which picture we want: sent this often until the host says it has it, then this often. */
 static const uint32_t kPictureUpIntervalMs = 300;
@@ -127,9 +129,15 @@ bool Client::Connect(std::string *error)
 		return true;
 	};
 
-	HelloPayload hello;
-	if(!RandomBytes(hello.guest_nonce.data(), hello.guest_nonce.size()))
+	// An invite that names its host: only who shows to be that one counts (hostproof.h)
+	const bool provable = ProvableSecret(config.invite.secret);
+	// A key for this one attempt: with the host's own it gives keys the invite does not
+	ExchangeKey exchange;
+	if(!MakeExchangeKey(exchange))
 		return fail("No random numbers available");
+	HelloPayload hello;
+	hello.guest_nonce = NonceOfExchange(exchange.pub);
+	hello.supporter_key = ExchangeField(exchange.pub);
 	hello.want = want;
 	hello.controller = ControllerKindFromWire(controller);
 	hello.name = config.name;
@@ -180,6 +188,14 @@ bool Client::Connect(std::string *error)
 		ByteWriter again(body);
 		WriteHello(again, hello);
 	}
+	// Not much shorter than the answer
+	if(kHeaderSize + body.size() + kTagSize < kExchangeHelloSize)
+	{
+		hello.supporter_key = ExchangeField(exchange.pub, kExchangeHelloSize - kHeaderSize - body.size() - kTagSize);
+		body.clear();
+		ByteWriter again(body);
+		WriteHello(again, hello);
+	}
 	std::vector<uint8_t> hello_packet;
 	if(!SealHandshakePacket(hello_key, PacketType::Hello, body.data(), body.size(), hello_packet))
 		return fail("Cannot build the join request");
@@ -201,6 +217,8 @@ bool Client::Connect(std::string *error)
 	bool have_note = false;
 	uint32_t note_stun_generation = 0;
 	bool host_found = false;
+	// Of an invite that names its host: what came from who does not show to be that one
+	bool unproven_note = false, unproven_answer = false, unproven_version = false;
 	std::unique_ptr<MeetWorker> worker;
 	if(use_meet)
 	{
@@ -212,9 +230,16 @@ bool Client::Connect(std::string *error)
 				std::lock_guard<std::mutex> lock(found_mutex);
 				found.insert(found.end(), notes.begin(), notes.end());
 			});
+		// Our addresses are for the host alone: first we see that it is there
+		if(provable)
+			worker->Look();
 	}
 
 	auto gave_up = [&]() {
+		if(unproven_answer || (unproven_note && !host_found && !unproven_version))
+			return std::string(kUnprovenHostText);
+		if(unproven_version)
+			return std::string("The host may run a different version of the app. Both sides need the same version.");
 		if(!use_meet)
 			return std::string("No answer from the host. Check the invite, and that the host is sharing and reachable on its port.");
 		if(host_found)
@@ -237,6 +262,8 @@ bool Client::Connect(std::string *error)
 	bool hello_now = true;
 	// The host has heard us and lets us in, or not, by hand: that may take a while
 	uint64_t waiting_since = 0;
+	bool told_waiting = false, told_looking = false;
+	std::vector<Address> punched_from;
 	uint8_t buf[2048];
 	while(!cancel_connect)
 	{
@@ -248,7 +275,7 @@ bool Client::Connect(std::string *error)
 		if(waiting_since)
 		{
 			if(ElapsedMs(now, waiting_since) >= config.admission_timeout_ms)
-				return fail("The host did not answer your request to join.");
+				return fail(provable && !told_waiting ? gave_up() : std::string("The host did not answer your request to join."));
 		}
 		else if(ElapsedMs(now, start) >= allowed)
 			return fail(gave_up());
@@ -260,7 +287,7 @@ bool Client::Connect(std::string *error)
 				stun.SetServers(servers);
 			stun.Tick(*s, now);
 
-			bool first_due = !have_note && (stun.Public().IsValid() || config.meet.stun_servers.empty()
+			bool first_due = !have_note && (!provable || host_found) && (stun.Public().IsValid() || config.meet.stun_servers.empty()
 				|| ElapsedMs(now, start) >= kFirstNoteWaitMs);
 			if(first_due || (have_note && stun.Generation() != note_stun_generation))
 			{
@@ -285,6 +312,11 @@ bool Client::Connect(std::string *error)
 			}
 			for(const MeetNote &note : notes)
 			{
+				if(provable && !note.proven)
+				{
+					unproven_note = true;
+					continue;
+				}
 				host_found = true;
 				for(const MeetCandidate &c : note.candidates)
 					hello_now = add_target(c.address) || hello_now;
@@ -297,6 +329,8 @@ bool Client::Connect(std::string *error)
 			last_hello = now;
 			for(const Target &t : targets)
 				s->SendTo(hello_packet.data(), hello_packet.size(), t.address);
+			for(const Address &a : punched_from)
+				s->SendTo(hello_packet.data(), hello_packet.size(), a);
 		}
 
 		Address from;
@@ -320,8 +354,16 @@ bool Client::Connect(std::string *error)
 				continue;
 			// This is where the host's packets come from, whatever its note says: its
 			// router may give every connection a new port. Answer right there.
-			host_found = true;
-			hello_now = add_target(from) || hello_now;
+			if(!provable)
+				host_found = true;
+			const auto there = [&from](const Address &a) { return a.SameEndpoint(from); };
+			if(std::any_of(targets.begin(), targets.end(), [&](const Target &t) { return there(t.address); })
+				|| std::any_of(punched_from.begin(), punched_from.end(), there))
+				continue;
+			punched_from.push_back(from);
+			if(punched_from.size() > kMaxPunchedFrom)
+				punched_from.erase(punched_from.begin());
+			s->SendTo(hello_packet.data(), hello_packet.size(), from);
 			continue;
 		}
 		if(header.type != PacketType::Welcome && header.type != PacketType::Reject && header.type != PacketType::Waiting)
@@ -332,19 +374,49 @@ bool Client::Connect(std::string *error)
 		if(payload.size() < kHandshakeNonceSize
 			|| std::memcmp(payload.data(), hello.guest_nonce.data(), kHandshakeNonceSize) != 0)
 			continue; // answer to someone else's or an old request
+		WelcomePayload p;
+		size_t own_end = kHandshakeNonceSize;
+		if(header.type == PacketType::Reject)
+			own_end = std::min(payload.size(), kHandshakeNonceSize + 1);
+		else if(header.type == PacketType::Welcome)
+		{
+			ByteReader r(payload.data(), payload.size());
+			if(header.version != kProtocolVersion)
+			{
+				if(!provable)
+					return fail("The host runs a different version of the app. Both sides need the same version.");
+				unproven_version = true;
+				continue;
+			}
+			if(!ReadWelcome(r, p) || p.conn_id == 0)
+				continue;
+			own_end = payload.size() - r.remaining();
+		}
+		const AnswerProof proof = ReadAnswerProof(payload, own_end, header.type, exchange.pub, config.invite.secret);
+		if(proof.there && !proof.good && !provable)
+			continue;
+		const bool from_host = !provable || proof.HasHost();
 		if(header.type == PacketType::Waiting)
 		{
 			if(!waiting_since)
-			{
 				waiting_since = NowMs();
-				if(config.on_waiting)
-					config.on_waiting();
-			}
+			bool &told = from_host ? told_waiting : told_looking;
+			const auto &tell = from_host ? config.on_waiting : config.on_looking;
+			// What the host itself says is not taken back
+			if(!told && (from_host || !told_waiting) && tell)
+				tell();
+			told = true;
 			continue;
 		}
 		if(header.type == PacketType::Reject)
 		{
 			uint8_t reason = payload.size() > kHandshakeNonceSize ? payload[kHandshakeNonceSize] : 0;
+			if(!from_host)
+			{
+				// Anybody with the invite can say no: the host may still say yes
+				(reason == static_cast<uint8_t>(RejectReason::Version) ? unproven_version : unproven_answer) = true;
+				continue;
+			}
 			if(reason == static_cast<uint8_t>(RejectReason::Full))
 				return fail("The session is full.");
 			if(reason == static_cast<uint8_t>(RejectReason::Version))
@@ -355,14 +427,26 @@ bool Client::Connect(std::string *error)
 				return fail("The host has closed the session to newcomers.");
 			return fail("The host declined the connection.");
 		}
-		if(header.version != kProtocolVersion)
-			return fail("The host runs a different version of the app. Both sides need the same version.");
-		ByteReader r(payload.data(), payload.size());
-		WelcomePayload p;
-		if(!ReadWelcome(r, p) || p.conn_id == 0)
+		if(!from_host)
+		{
+			unproven_answer = true;
 			continue;
+		}
+		SessionKeys agreed = DeriveSessionKeys(config.invite.secret, hello.guest_nonce, p.host_nonce);
+		if(proof.HasExchange())
+		{
+			ExchangedKeys fresh;
+			if(!DeriveExchangedKeys(config.invite.secret, exchange, exchange.pub, proof.exchange, hello.guest_nonce, p.host_nonce, fresh)
+				|| !AnswerConfirmed(payload, proof, fresh.confirm))
+				continue;
+			agreed = fresh.session;
+		}
 		welcome = p;
-		keys = DeriveSessionKeys(config.invite.secret, hello.guest_nonce, p.host_nonce);
+		keys = agreed;
+		fresh_keys = proof.HasExchange();
+		host_check = !proof.HasHost() ? HostCheck::NotPossible : fresh_keys ? HostCheck::Checked : HostCheck::OlderRelay;
+		joined_host = proof.host;
+		joined_secret = config.invite.secret;
 		host_addr = from;
 		via_meeting_point = true;
 		for(const Target &t : targets)
@@ -1767,6 +1851,12 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 		case PacketType::NewKey: {
 			NewKey k;
 			if(!ReadNewKey(r, k))
+				break;
+			// Of a host that showed who it is, a new invite counts only if it says so itself, and it has to
+			// name its host again
+			if(host_check != HostCheck::NotPossible && !(k.number == new_key_number && k.secret == config.invite.secret)
+				&& (k.number <= new_key_number || !ProvableSecret(k.secret)
+					|| !CheckNewKeyProof(payload, joined_host, joined_secret, k.secret, k.number, welcome.guest_nonce)))
 				break;
 			// Always acknowledged: the earlier answer may have been lost
 			std::vector<uint8_t> ack;

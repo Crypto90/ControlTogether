@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "crypto.h"
+#include "hostproof.h"
 #include "socket.h"
 #include "stun.h"
 
@@ -113,13 +114,17 @@ struct WebAnswers
 	uint8_t protocol = 0;
 	std::array<uint8_t, kWebFingerprintSize> fingerprint{};
 	std::vector<WebAnswer> answers;
+	/** Of an invite that names its host (hostproof.h): this host lets nobody in from a browser. */
+	bool no_browsers = false;
+	/** Opened with such an invite: its host made this note. */
+	bool proven = false;
 };
 
 Key DeriveWebNoteKey(const Secret &secret);
 
 bool SealWebOffer(const Secret &secret, const WebOffer &offer, std::string &text);
 bool OpenWebOffer(const Secret &secret, const std::string &text, WebOffer &offer);
-bool SealWebAnswers(const Secret &secret, const WebAnswers &answers, std::string &text);
+bool SealWebAnswers(const InviteKey &key, const WebAnswers &answers, std::string &text);
 bool OpenWebAnswers(const Secret &secret, const std::string &text, WebAnswers &answers);
 
 /** "AB:CD:..." as it stands in a session description. */

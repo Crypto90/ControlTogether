@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "crypto.h"
+#include "hostproof.h"
 #include "socket.h"
 #include "stun.h"
 
@@ -82,6 +83,8 @@ struct MeetNote
 	/** Counts up when the addresses change. */
 	uint32_t seq = 0;
 	std::vector<MeetCandidate> candidates;
+	/** A host's, opened with an invite that names its host: that host made this note (hostproof.h). */
+	bool proven = false;
 
 	bool SameAddresses(const MeetNote &o) const;
 };
@@ -89,7 +92,7 @@ struct MeetNote
 /** The name of the session at the meeting point: kMeetRoomIdLength characters. */
 std::string MeetRoomId(const Secret &secret);
 /** @param text the sealed note in the form it is sent in (base64url) */
-bool SealMeetNote(const Secret &secret, const MeetNote &note, std::string &text);
+bool SealMeetNote(const InviteKey &key, const MeetNote &note, std::string &text);
 /** @return false if the text was not sealed with this secret, was changed, or makes no sense */
 bool OpenMeetNote(const Secret &secret, const std::string &text, MeetNote &note);
 
@@ -170,7 +173,8 @@ enum class HostLook
  * joined before. One request as a guest that leaves no note: nothing of ours
  * stays at the meeting point, and the host learns nothing of it. A sharing host
  * keeps its note there (MeetWorker); a host that shares without a meeting point
- * is never found this way. Blocks for as long as post does.
+ * is never found this way. Of an invite that names its host only that host's own note counts
+ * (hostproof.h). Blocks for as long as post does.
  */
 HostLook LookForHost(const std::string &url, const HttpPost &post, const Secret &secret, std::string *error = nullptr);
 
@@ -291,7 +295,7 @@ class MeetWorker
 		 */
 		using OnOtherNotes = std::function<void(const std::vector<std::string> &)>;
 
-		MeetWorker(const MeetConfig &config, const Secret &secret, MeetRole role, OnNotes on_notes,
+		MeetWorker(const MeetConfig &config, const InviteKey &secret, MeetRole role, OnNotes on_notes,
 			OnOtherNotes on_other_notes = nullptr);
 		/** Stops; returns when the thread has ended. */
 		~MeetWorker();
@@ -300,6 +304,8 @@ class MeetWorker
 
 		/** The note to keep there from now on. Nothing is sent before the first one is set. */
 		void SetNote(const MeetNote &note);
+		/** A guest's: looks for the host without leaving a note, until one is set. */
+		void Look();
 		/**
 		 * A second note to keep there next to the first, already sealed by the caller
 		 * (a host's answers to browsers, web.h). Empty takes it away again. It costs one
@@ -311,7 +317,7 @@ class MeetWorker
 		 * old room is taken away, so that an old invite does not even find the host any more.
 		 * The extra note goes (it was sealed with the old key); the caller sets a new one.
 		 */
-		void SetSecret(const Secret &secret);
+		void SetSecret(const InviteKey &secret);
 		/** For the day's totals, told with the next request: friends who got in, and tries that could not. */
 		void Tell(uint32_t friends_in, bool first_friend, uint32_t friends_out);
 		/** The meeting point has counted this room (also when it does not answer any more, and after Stop()). */
@@ -334,7 +340,7 @@ class MeetWorker
 
 		const MeetConfig config;
 		// with mutex: they change with SetSecret()
-		Secret secret;
+		InviteKey secret;
 		const MeetRole role;
 		const OnNotes on_notes;
 		const OnOtherNotes on_other_notes;

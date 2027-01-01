@@ -101,7 +101,7 @@ void Host::SendTrunkKeepalive(uint64_t now_ms)
 	w.U8(static_cast<uint8_t>(TrunkMessage::Keepalive));
 	w.U32(++trunk.keepalive_seq);
 	// The invite's key, every time: a lost one is made up for half a second later
-	w.Bytes(config.secret.data(), config.secret.size());
+	w.Bytes(invite.Invite().data(), invite.Invite().size());
 	SendTrunk(m);
 }
 
@@ -298,7 +298,7 @@ void Host::FallBackFromRelay(uint64_t now_ms, Deferred &d, const std::string &wh
 	if(!relay_on)
 		return;
 	// First, for who looks without the lock: strangers who hold the key get nothing of this computer's
-	holds_back = stranger_keys.count(config.secret) > 0;
+	holds_back = stranger_keys.count(invite.Invite()) > 0;
 	relay_on = false;
 	relay_fell_back = true;
 	trunk.state = RelayState::Failed;
@@ -517,6 +517,11 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 		trunk.web_by_invite = (flags & kTrunkWebByInvite) != 0;
 		trunk.version = version;
 		web_on = config.web.enabled && trunk.web;
+		if(invite.Provable())
+		{
+			d.relay_answers_set = true; // whether it takes browsers is known now
+			d.relay_answers = trunk.answers;
+		}
 		d.logs.push_back(trunk.was_up ? std::string("Connected to the relay again")
 			: "Connected to the relay" + (version.empty() ? std::string() : " (" + version + ")")
 				+ (config.web.enabled && !trunk.web ? ": it takes no guests in a web browser" : "")

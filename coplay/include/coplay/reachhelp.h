@@ -55,6 +55,9 @@ std::string FriendUnreachedMessage(const std::string &link);
  */
 std::string GuestUnreachedText(uint16_t port, bool own_router);
 
+/** For a guest whose invite names its host (hostproof.h), when somebody else answered: no way around it is offered. */
+extern const char *const kUnprovenHostText;
+
 /** The project's relay turned a session away, which goes on without it (HostReach::relay_fallback). */
 struct RelayGone
 {

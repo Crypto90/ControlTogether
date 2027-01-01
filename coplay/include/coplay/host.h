@@ -18,6 +18,7 @@
 #include "blob.h"
 #include "crypto.h"
 #include "friends_crypto.h"
+#include "hostproof.h"
 #include "media.h"
 #include "meet.h"
 #include "mixer.h"
@@ -95,6 +96,8 @@ struct HostConfig
 {
 	uint16_t port = kDefaultPort;
 	Secret secret{};
+	/** An invite that names its host (hostproof.h): it takes the place of `secret`, and guests can check who answers them. */
+	InviteKey named_invite;
 	std::string name = "Host";
 	/** The host's picture (an image file's bytes, at most kMaxAvatarSize), or empty. */
 	std::vector<uint8_t> avatar;
@@ -265,6 +268,12 @@ struct GuestInfo
 	 */
 	bool friend_proven = false;
 	std::array<uint8_t, 16> friend_fp{};
+	/**
+	 * And its connection is its own: nobody who only has the invite can sit in between. What a friend is given
+	 * without the host's own doing (Friends may control this computer) takes both. False for an older app or
+	 * page, and behind a relay, until that one takes part in the exchange of keys.
+	 */
+	bool line_certain = false;
 	/** Its supporter key is valid (supporter.h). */
 	bool supporter = false;
 	/** How its controller looks to everybody: a skin only once it is here and checked; see Host::Skin(). */
@@ -676,7 +685,7 @@ class Host
 		 * key to come back: `tell` says whether those who are in get it (NewKey). Apps before 1.4.6 cannot take it.
 		 * Before Start() and after Stop() nobody is in, and Start() goes by the new key; not while one of them runs.
 		 */
-		void SetSecret(const Secret &secret, NewKeyFor tell = NewKeyFor::Nobody);
+		void SetSecret(const InviteKey &secret, NewKeyFor tell = NewKeyFor::Nobody);
 		/**
 		 * This invite's key goes to people the host does not know: the list of public rooms, a called
 		 * viewer, a room link anybody may have. Said before it does. While a relay stands in front of
@@ -691,7 +700,7 @@ class Host
 		 * and is gone, the chat starts empty, and nobody is remembered as let in. Who is blocked
 		 * stays blocked. For a host who has one group after another.
 		 */
-		void StartOver(const Secret &secret);
+		void StartOver(const InviteKey &secret);
 		void SetGuestCanControl(uint8_t slot, bool allowed);
 
 		/*
@@ -852,6 +861,12 @@ class Host
 			std::string ownership_proof;
 			std::array<uint8_t, 64> ownership_sig{};
 			std::array<uint8_t, 16> hello_nonce{};
+			/** GuestInfo::line_certain */
+			bool line_certain = false;
+			/** The invite it joined with: a new one is signed with that one's key. What was signed, and for which number. */
+			InviteKey joined;
+			std::vector<uint8_t> new_key_payload;
+			uint32_t new_key_signed = 0;
 			/** What its Hello says it wears, checked (WearsOf()). */
 			std::vector<std::string> wears;
 			/**
@@ -1084,7 +1099,7 @@ class Host
 		/** The invite's key as a queue's viewers got it (all zero: none did). */
 		Secret viewers_key{};
 		/** Whoever has the invite may be a viewer of a queue, on now or before: newcomers knock, whatever the door says. */
-		bool ViewersDoor() const { return queue_door || viewers_key == config.secret; }
+		bool ViewersDoor() const { return queue_door || viewers_key == invite.Invite(); }
 		/** The ticket of a Hello this host holds for that player, or null. */
 		const Ticket *TicketOf(const HelloPayload &hello, uint64_t now_ms) const;
 		/** Who plays with a ticket and comes back without it (a page whose connection broke) comes back with it. */
@@ -1247,6 +1262,8 @@ class Host
 		HostReach BuildReach();
 
 		HostConfig config;
+		/** The invite there is now (SetSecret()). */
+		InviteKey invite;
 		HostCallbacks callbacks;
 		UdpSocket socket;
 		std::thread thread;
@@ -1259,6 +1276,22 @@ class Host
 		std::map<uint32_t, std::unique_ptr<Guest>> guests; // by conn_id
 		ResendBudgets budgets_left; // of guests that left
 		std::deque<HandshakeNonce> seen_nonces;
+		/** Signatures and key agreements others can have this host make. */
+		ProofBudget proof_budget;
+		/** What was signed for somebody who is not let in (yet): the same again costs nothing. */
+		struct SignedAnswer
+		{
+			HandshakeNonce nonce{};
+			PacketType type = PacketType::Reject;
+			std::vector<uint8_t> body;
+		};
+		std::deque<SignedAnswer> signed_answers;
+		/**
+		 * Puts the host's signature behind a Reject or a Waiting for a guest that sent a key, if the invite names
+		 * its host. @return false if the host has signed enough for now: then no answer goes out
+		 */
+		bool SignAnswer(PacketType type, std::vector<uint8_t> &body, const HandshakeNonce &nonce, const Key *guest,
+			const std::string &network, uint64_t now_ms);
 		InputMixer mixer;
 		PadState last_reported_mix;
 		bool host_in_control = true;
@@ -1428,6 +1461,10 @@ class Host
 		std::vector<std::pair<uint64_t, uint64_t>> web_closing; // peer, when
 		/** Browsers whose note has been acted on, under this invite: a note stays at the meeting point for a while. */
 		std::deque<uint64_t> web_seen;
+		/** The answers to browsers as a note: signed, and there all the time, with an invite that names its host. */
+		void SetWebNote(WebAnswers answers);
+		/** The same with a relay, which answers browsers itself. @param text its note, or empty */
+		void SetRelayAnswers(const std::string &text);
 		/**
 		 * The invite has changed since the start. A browser's Hello names no key: from then on it matters which
 		 * one its connection was opened with (HandleGateHello()).

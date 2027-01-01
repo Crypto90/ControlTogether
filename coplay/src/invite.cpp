@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include <coplay/hostproof.h>
 #include <coplay/invite.h>
 
 #include <coplay/meet.h>
@@ -54,7 +55,7 @@ std::string WithNewScheme(const std::string &text)
 Secret GenerateSecret()
 {
 	Secret s{};
-	RandomBytes(s.data(), s.size());
+	RandomInvite(s);
 	return s;
 }
 
