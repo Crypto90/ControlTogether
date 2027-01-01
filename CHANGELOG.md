@@ -4,6 +4,12 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.4.8
+
+- **Many friends in a browser at once.** When many open your link in the same moment, everybody the room has a place for gets in, a few at a time and within seconds. Until now some of them were told that the host did not answer. It counts for devices that open the companion, too.
+- **A room code leads only to its own room.** Whoever joins with a room code, on a computer, a phone, a tablet or in a browser, has the code checked against the invite that comes back. Should they not belong together, the app does not connect and says so: ask for the invite then. Your room codes stay as they are.
+- **Your own relay:** update it together with the app, so that many friends in a browser get in at once there as well. An older one goes on working as before.
+
 ## 1.4.7
 
 - **A new private invite after a viewer queue.** After a session with the viewer queue or your room link on, the app for computers makes a new private invite and says so. Friends in your Friends list get in as before; send the new one to everybody else. Without either, your invite stays the same from session to session. When you switch the queue off and go on playing, who is in has the new invite by themselves, and who still waits at your door needs it from you. If you used the queue or a room link before this version, the app makes a new one when you first open it; if it says nothing then, choose *New invites…* under Settings › Network & invites once.
