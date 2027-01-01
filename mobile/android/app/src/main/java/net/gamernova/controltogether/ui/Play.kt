@@ -311,7 +311,7 @@ fun PlayScreen(
                 CircularProgressIndicator(color = Ct.focus)
                 Spacer(Modifier.size(16.dp))
                 Text("Joining…", style = MaterialTheme.typography.titleMedium)
-                Text(if (p.still) "Still looking for your host: somebody else answered" else "Looking for your friend's session", style = MaterialTheme.typography.bodyMedium)
+                Text(if (p.still) "Still looking for your host: somebody else answered" else "Looking for your friend's session", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.size(18.dp))
                 CtButton("Cancel", primary = false, onClick = onLeave)
             }

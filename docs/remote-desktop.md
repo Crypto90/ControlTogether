@@ -32,9 +32,10 @@ menu one by one: the room panel in the stream menu has **Friends may control thi
 (**Friends may control the game computer**), under **Open to newcomers**, wherever remote desktop
 is possible (this computer or a game computer, a private session).
 
-- On, every guest who proves to be on your friends list gets it as from the player's menu, also
-  whoever joins later. The proof is their friends identity, checked with keys (below), never their
-  name in the session; somebody who calls themselves Mia gets nothing by it.
+- On, every guest who proves to be on your friends list and joined directly with version 1.4.8 or
+  newer gets it as from the player's menu, also whoever joins later. The proof is their friends
+  identity, checked with keys (below), never their name in the session; somebody who calls themselves
+  Mia gets nothing by it.
 - Off at first, and for this session only, like the player's menu. Needs friends switched on on
   this computer (otherwise the row is grey and says so).
 - The red bar says who, per person, as always. **Stop** takes it back from everybody and switches

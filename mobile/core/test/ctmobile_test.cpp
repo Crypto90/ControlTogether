@@ -3868,12 +3868,56 @@ static void HostIsChecked()
 	CHECK(other.looking == 1 && other.waiting == 0);
 }
 
+/** Who finds their way back to a host that lets guests in by hand is shown as coming back, never as somebody who joins. */
+static void ComingBackIsNotJoining()
+{
+	struct Seen
+	{
+		std::atomic<int> waiting{0}, lost{0};
+	} seen;
+	HostConfig hc;
+	hc.port = 0;
+	hc.secret = GenerateSecret();
+	auto host = std::make_unique<Host>(hc, HostCallbacks());
+	std::string error;
+	CHECK(host->Start(&error));
+	Invite invite;
+	invite.host = "127.0.0.1";
+	invite.port = hc.port = host->Port();
+	invite.secret = hc.secret;
+	ct_callbacks cb{};
+	cb.user = &seen;
+	cb.waiting = [](void *u) { static_cast<Seen *>(u)->waiting++; };
+	cb.console = [](void *u, const char *json) {
+		if(std::strstr(json, "\"rejoin\""))
+			static_cast<Seen *>(u)->lost++;
+	};
+	char why[256] = "";
+	ct_session *s = ct_session_new(EncodeInvite(invite).c_str(), "Ava", 0x52, 0, &cb, why, sizeof(why));
+	CHECK(s && JoinWithin(s, 3000) == 1);
+	ct_session_start(s);
+	CHECK(WaitFor([&] { return host->Guests().size() == 1; }, 3000));
+	host->StopForReconnect();
+	host.reset();
+	std::atomic<int> knocks{0};
+	HostCallbacks hcb;
+	hcb.on_pending_changed = [&] { knocks++; };
+	hc.join_policy = JoinPolicy::Ask;
+	host = std::make_unique<Host>(hc, hcb);
+	CHECK(host->Start(&error));
+	CHECK(WaitFor([&] { return seen.lost > 0 && knocks > 0; }, 20000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(500));
+	CHECK(seen.waiting == 0);
+	ct_session_free(s);
+}
+
 int main(int argc, char **argv)
 {
 	// "ctmobile-test host": who the host is, alone
 	if(argc > 1 && std::string(argv[1]) == "host")
 	{
 		HostIsChecked();
+		ComingBackIsNotJoining();
 		std::printf("ctmobile %s (host): %s\n", ct_version(), failures ? "FAILED" : "all passed");
 		return failures ? 1 : 0;
 	}
@@ -3914,6 +3958,7 @@ int main(int argc, char **argv)
 	GuestExtras();
 	RelayTurnsAway();
 	HostIsChecked();
+	ComingBackIsNotJoining();
 	PublicRoomAndItsPlace();
 
 	// A host, as the desktop app runs it while sharing its console

@@ -880,10 +880,10 @@ class StreamSession : public QObject
 		QPointer<FriendsClient> friends_list;
 		/** Friends may control this computer, on; who got it by it, and who the host took it back from (by fingerprint, or by place before they proved who they are). */
 		bool desktop_for_friends = false;
-		QSet<QString> desktop_by_friends;
+		QMap<int, QString> desktop_by_friends;
 		QSet<QString> desktop_kept_from;
-		/** Friends the host was told about: they joined in a way that only lets them in by hand (GuestInfo::line_certain). */
-		QSet<QString> desktop_asked_about;
+		/** Friends the host was told about, by the place they have: this connection gets it only by hand (GuestInfo::line_certain). */
+		QMap<int, QString> desktop_told_about;
 		QSet<int> desktop_kept_from_slots;
 		/** The player a guest is (2..4), 0 if none; 1 for the host. Only in Each their own controller. */
 		int PcPlayerOf(uint8_t slot);

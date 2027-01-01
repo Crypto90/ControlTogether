@@ -203,7 +203,7 @@ struct PlayView: View {
             centre {
                 ProgressView().tint(Ct.focus).scaleEffect(1.3)
                 Text("Joining…").font(Ct.font(17, .bold)).foregroundColor(Ct.text).padding(.top, 16)
-                Text(session.phase == .stillLooking ? "Still looking for your host: somebody else answered" : "Looking for your friend's session").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                Text(session.phase == .stillLooking ? "Still looking for your host: somebody else answered" : "Looking for your friend's session").font(Ct.font(14)).foregroundColor(Ct.textSoft).multilineTextAlignment(.center)
                 Button("Cancel") { model.leave() }.buttonStyle(CtButtonStyle(primary: false)).padding(.top, 18)
             }
         case .waiting:

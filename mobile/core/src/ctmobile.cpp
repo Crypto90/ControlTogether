@@ -1042,6 +1042,9 @@ void ct_session::Rejoin(Client *old, bool host_back)
 				std::lock_guard<std::mutex> choices(choice_mutex);
 				c = config; // our choices are kept in it as they change
 			}
+			// The app shows that it looks for the way back: these two are about joining
+			c.on_waiting = nullptr;
+			c.on_looking = nullptr;
 			c.controller = ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller_kind.load())));
 			c.battery = battery;
 			c.picture = old->PictureWanted();

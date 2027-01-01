@@ -111,7 +111,7 @@ in the tray, and moderation: blocking people, and removing and banning them from
 - **Proving a friendship in a session:** a host may give its friends something by itself (since
   1.0.0 **Friends may control this computer**, `docs/remote-desktop.md`). It asks each guest, and a
   friend proves it with its identity key, over the session's connection and for that connection's
-  challenge only (since 1.4.8 only over a connection with keys of its own, "Limits" there); the ask names the host only to
+  challenge only. What the host gives by itself also takes a connection with keys of its own, since 1.4.8 ("Limits" there); the ask names the host only to
   who knows it, and only the host reads who answered (`docs/friends-protocol.md`, "Friends in a
   session").
 - **A request** carries the sender's card, name, picture and a line of text. Accepting answers in
