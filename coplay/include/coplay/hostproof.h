@@ -103,6 +103,11 @@ HandshakeNonce NonceOfExchange(const Key &pub);
 std::string ExchangeField(const Key &pub, size_t fill = 0);
 /** @return false if the field holds no key, or another one than the nonce says */
 bool ReadExchangeField(const std::string &field, const HandshakeNonce &nonce, Key &pub);
+/**
+ * The guest's whole Hello in 32 bytes, its key with it: the SHA-256 of what is sealed in it. The host's answer
+ * is one to exactly this Hello, and the guest takes no other.
+ */
+Key HelloMark(const std::vector<uint8_t> &payload);
 
 // ------------------------------------------------------------------ the host's answer
 
@@ -134,8 +139,8 @@ constexpr size_t kConfirmationSize = 16;
 /** Where in an answer's body the part starts that the host itself wrote: before it stands what a relay puts in. */
 size_t AnswerOwnPart(PacketType type);
 
-/** What the host signs for a guest with the key `guest`. */
-std::vector<uint8_t> AnswerStatement(PacketType type, AnswerWay way, const Key &guest, const Key *exchange,
+/** What the host signs for the guest with this Hello (HelloMark()). */
+std::vector<uint8_t> AnswerStatement(PacketType type, AnswerWay way, const Key &hello, const Key *exchange,
 	const uint8_t *own, size_t own_size);
 
 /**
@@ -145,7 +150,7 @@ std::vector<uint8_t> AnswerStatement(PacketType type, AnswerWay way, const Key &
  * With an exchange the confirmation is left empty: ConfirmAnswer() fills it in once the body is complete.
  * @return false if there is nothing to put there, or signing failed
  */
-bool AppendAnswerProof(std::vector<uint8_t> &body, PacketType type, const Key &guest, const Key *exchange, const InviteKey *host);
+bool AppendAnswerProof(std::vector<uint8_t> &body, PacketType type, const Key &hello, const Key *exchange, const InviteKey *host);
 
 /** The session's keys with an exchange, and the key that confirms them. */
 struct ExchangedKeys
@@ -153,8 +158,12 @@ struct ExchangedKeys
 	SessionKeys session;
 	Key confirm{};
 };
-/** @return false for a key of the other side's that gives nothing secret */
-bool DeriveExchangedKeys(const Secret &secret, const ExchangeKey &own, const Key &guest, const Key &host,
+/**
+ * @param guest, host the public halves of both sides, `own` being one of them
+ * @param hello HelloMark() of the guest's Hello
+ * @return false for a key of the other side's that gives nothing secret
+ */
+bool DeriveExchangedKeys(const Secret &secret, const ExchangeKey &own, const Key &guest, const Key &host, const Key &hello,
 	const HandshakeNonce &guest_nonce, const HandshakeNonce &host_nonce, ExchangedKeys &out);
 /** Fills in the confirmation of a body that ends with its block. */
 bool ConfirmAnswer(std::vector<uint8_t> &body, const Key &confirm);
@@ -172,7 +181,7 @@ struct AnswerProof
 	bool HasHost() const { return good && way != AnswerWay::Exchange; }
 };
 /** @param end where the answer's own fields end in the body */
-AnswerProof ReadAnswerProof(const std::vector<uint8_t> &body, size_t end, PacketType type, const Key &guest, const Secret &secret);
+AnswerProof ReadAnswerProof(const std::vector<uint8_t> &body, size_t end, PacketType type, const Key &hello, const Secret &secret);
 bool AnswerConfirmed(const std::vector<uint8_t> &body, const AnswerProof &proof, const Key &confirm);
 
 /** What a guest knows of its host. */
@@ -194,9 +203,16 @@ const char *HostCheckText(HostCheck check);
  *     u16 length of what follows
  *     u8  form           1
  *     u8  flags          NoteFlags
+ *     u32 minute         when it was signed: minutes since 1970 (UTC)
  *     33  host key       in the app's note; 65 in the one for browsers, as an uncompressed point
- *     64  signature      by it, over the label of the note, the flags and the whole note before the block
+ *     64  signature      by it, over the label of the note, the flags, the minute and the whole note before the block
+ *
+ * A note counts for a day: who kept one cannot put it back once the host is long gone. A day, because the
+ * clocks of two devices may be hours apart. The host signs its notes again every hour (MeetWorker).
  */
+constexpr uint32_t kNoteCountsMinutes = 24 * 60;
+/** This computer's clock, as it stands in a note. */
+uint32_t NoteMinute();
 enum NoteFlags : uint8_t
 {
 	/** The note for browsers: this host lets nobody in from a browser. */
@@ -207,9 +223,17 @@ enum class NoteKind
 	App,
 	Browsers
 };
-bool AppendNoteProof(std::vector<uint8_t> &body, NoteKind kind, const InviteKey &host, uint8_t flags = 0);
+bool AppendNoteProof(std::vector<uint8_t> &body, NoteKind kind, const InviteKey &host, uint8_t flags = 0, uint32_t minute = NoteMinute());
+
+enum class NoteCheck
+{
+	Unproven = 0, // nothing shows that the invite's host made it
+	OtherDay = 1, // that host made it, and not today: one of the clocks is wrong, or somebody put an old one back
+	Proven = 2
+};
 /** Whether the note was made by the host its invite names. @param end where the note's own fields end */
-bool CheckNoteProof(const std::vector<uint8_t> &body, size_t end, NoteKind kind, const Secret &secret, uint8_t *flags = nullptr);
+NoteCheck CheckNoteProof(const std::vector<uint8_t> &body, size_t end, NoteKind kind, const Secret &secret, uint8_t *flags = nullptr,
+	uint32_t now = NoteMinute());
 
 // ------------------------------------------------------------------ a new invite
 
@@ -238,6 +262,8 @@ class ProofBudget
 		static constexpr uint32_t kPerNetwork = 40, kPerNetworkEachSecond = 10;
 		static constexpr uint32_t kTotal = 400, kTotalEachSecond = 200;
 		bool Take(const std::string &network, uint64_t now_ms);
+		/** Whether Take() would give one now. */
+		bool Left(const std::string &network, uint64_t now_ms);
 
 	private:
 		struct Bucket

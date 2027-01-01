@@ -49,19 +49,25 @@ test('the nonce names both certificates', async () => {
 
 test('a host\'s note as the app writes it', async () => {
   const { noteKey } = await meet.deriveSession(SECRET);
-  const empty = await meet.openAnswers(noteKey, V.empty, SECRET);
+  const then = V.minute * 60000;
+  const empty = await meet.openAnswers(noteKey, V.empty, SECRET, then);
   assert.equal(hex(empty.fingerprint), V.fingerprint);
   assert.equal(hex(empty.proof.host), V.point);
   assert.deepEqual([empty.answers.length, empty.proof.noBrowsers, empty.protocol], [0, false, P.PROTOCOL_VERSION]);
-  assert.equal((await meet.openAnswers(noteKey, V.no_browsers, SECRET)).proof.noBrowsers, true);
-  const answer = await meet.openAnswers(noteKey, V.answer, SECRET);
+  assert.equal((await meet.openAnswers(noteKey, V.no_browsers, SECRET, then)).proof.noBrowsers, true);
+  const answer = await meet.openAnswers(noteKey, V.answer, SECRET, then);
   assert.ok(answer.proof);
   assert.equal(answer.answers[0].peerId, '0102030405060708');
   // Without a signature it is read and not proven; who does not ask, as with an invite that names nobody, is told nothing
-  const unsigned = await meet.openAnswers(noteKey, V.unsigned, SECRET);
+  const unsigned = await meet.openAnswers(noteKey, V.unsigned, SECRET, then);
   assert.equal(unsigned.answers.length, 1);
   assert.equal(unsigned.proof, null);
   assert.equal((await meet.openAnswers(noteKey, V.answer)).proof, null);
+  // It counts for a day, whichever clock is ahead
+  for (const [hours, counts] of [[23, true], [-23, true], [25, false], [-25, false]]) {
+    const read = await meet.openAnswers(noteKey, V.answer, SECRET, then + hours * 3600000);
+    assert.deepEqual([!!read.proof, read.otherDay], [counts, !counts], `${hours} hours`);
+  }
 });
 
 /** A host in here that signs: its keys, its invite and what it writes. */
@@ -78,8 +84,10 @@ async function makeHost() {
   return {
     point,
     secret,
-    note: async (body, flags = 0) => concat(body, block(new Uint8Array([1, flags]), point,
-      await sign('psrpt host browser note', new Uint8Array([flags]), body))),
+    note: async (body, flags = 0, minute = Math.floor(Date.now() / 60000)) => {
+      const said = new Uint8Array([flags, minute >>> 24, minute >>> 16, minute >>> 8, minute]);
+      return concat(body, block(new Uint8Array([1]), said, point, await sign('psrpt host browser note', said, body)));
+    },
     newKey: async (number, next, nonce, joined = secret) => {
       const head = concat(new Uint8Array([0, 0, number >> 8, number & 255]), next);
       return concat(head, block(new Uint8Array([1]), await sign('psrpt host new invite', joined, next, head.subarray(0, 4), nonce)));
@@ -210,7 +218,7 @@ function meetingPoint(t, hosts) {
 }
 
 /** A host's notes: signed by `by` or not; it answers whoever left an offer, with this certificate. */
-async function hostAt(secret, by, print, flags = 0, protocol = P.PROTOCOL_VERSION) {
+async function hostAt(secret, by, print, flags = 0, protocol = P.PROTOCOL_VERSION, minute = undefined) {
   const { noteKey } = await meet.deriveSession(secret);
   return async (note) => {
     const offer = note ? await meet.openOffer(noteKey, note) : null;
@@ -219,7 +227,7 @@ async function hostAt(secret, by, print, flags = 0, protocol = P.PROTOCOL_VERSIO
     const raw = Buffer.from(text, 'base64url');
     const open = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.subarray(0, 12) }, noteKey, raw.subarray(12)));
     open[3] = protocol;
-    const body = by ? await by.note(open, flags) : open;
+    const body = by ? await by.note(open, flags, minute) : open;
     const sealKey = await keyOf(secret);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     return base64UrlEncode(concat(iv, new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, sealKey, body))));
@@ -265,6 +273,35 @@ test('only others there: nothing of the page\'s goes to them, and it says so', a
   await assert.rejects(reach(way(host.secret)), (e) => e instanceof ReachError && e.kind === 'unproven');
   assert.ok(left.length > 10 && left.every((note) => !note));
   assert.equal(made[0].remote.length, 0);
+});
+
+test('a note the host signed long ago leads nowhere, and it says why', async (t) => {
+  hurry(t);
+  const made = standIn(t);
+  const host = await makeHost();
+  const old = await hostAt(host.secret, host, HOSTS, 0, P.PROTOCOL_VERSION, Math.floor(Date.now() / 60000) - 2 * 24 * 60);
+  const left = meetingPoint(t, [old]);
+  await assert.rejects(reach(way(host.secret)), (e) => e instanceof ReachError && e.kind === 'other-day');
+  assert.ok(left.every((note) => !note));
+  assert.equal(made[0].remote.length, 0);
+  const entry = { invite: `#${base64UrlEncode(host.secret)}?meet=meet.example.org/m.php` };
+  const text = await old('');
+  assert.equal(await lookForHost(entry, false, undefined, async () => ({ notes: [text], pollMs: 0 })), CLOSED);
+});
+
+test('of two notes the host left, the one of our version counts', async (t) => {
+  hurry(t);
+  standIn(t);
+  for (const secretOf of ['named', 'plain']) {
+    const host = await makeHost();
+    const secret = secretOf === 'named' ? host.secret : new Uint8Array(16).fill(4);
+    const by = secretOf === 'named' ? host : null;
+    for (const turn of [false, true]) {
+      const hosts = [await hostAt(secret, by, HOSTS), await hostAt(secret, by, THEIRS, 0, 99)];
+      meetingPoint(t, turn ? hosts.reverse() : hosts);
+      assert.equal(hex((await reach(way(secret))).other), hex(HOSTS));
+    }
+  }
 });
 
 test('a host that lets no browsers in says so', async (t) => {

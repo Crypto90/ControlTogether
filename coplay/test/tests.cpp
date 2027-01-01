@@ -21527,6 +21527,19 @@ TEST(hostproof_an_invite_can_name_its_host)
 	CHECK(!ExpandHostPub(bad, point));
 }
 
+/** The mark of the Hello a guest with this key has sent. */
+static Key MarkOf(const Key &guest, const std::string &name = "Ann")
+{
+	HelloPayload hello;
+	hello.guest_nonce = NonceOfExchange(guest);
+	hello.supporter_key = ExchangeField(guest);
+	hello.name = name;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteHello(w, hello);
+	return HelloMark(payload);
+}
+
 /** A Welcome's body as a host writes it: both nonces, the connection's number, then its own words. */
 static std::vector<uint8_t> SampleAnswer(const Key &guest, PacketType type, const HandshakeNonce &host_nonce)
 {
@@ -21558,24 +21571,25 @@ TEST(hostproof_an_answer_is_this_hosts_to_this_guest_or_nothing)
 	{
 		const std::vector<uint8_t> bare = SampleAnswer(guest.pub, type, host_nonce);
 		// None there, and that is said
-		CHECK(!ReadAnswerProof(bare, bare.size(), type, guest.pub, host.Invite()).there);
+		CHECK(!ReadAnswerProof(bare, bare.size(), type, MarkOf(guest.pub), host.Invite()).there);
 		for(int way = 1; way <= 3; way++)
 		{
 			const Secret &secret = way == 1 ? plain : host.Invite();
 			std::vector<uint8_t> body = bare;
-			CHECK(AppendAnswerProof(body, type, guest.pub, way & 1 ? &own.pub : nullptr, way & 2 ? &host : nullptr));
+			CHECK(AppendAnswerProof(body, type, MarkOf(guest.pub), way & 1 ? &own.pub : nullptr, way & 2 ? &host : nullptr));
 			CHECK(body.size() == bare.size() + 4 + (way & 1 ? 48 : 0) + (way & 2 ? 97 : 0));
 			ExchangedKeys at_host, at_guest;
 			if(way & 1)
 			{
-				CHECK(DeriveExchangedKeys(secret, own, guest.pub, own.pub, nonce, host_nonce, at_host) && ConfirmAnswer(body, at_host.confirm));
-				CHECK(DeriveExchangedKeys(secret, guest, guest.pub, own.pub, nonce, host_nonce, at_guest));
+				CHECK(DeriveExchangedKeys(secret, own, guest.pub, own.pub, MarkOf(guest.pub), nonce, host_nonce, at_host) && ConfirmAnswer(body, at_host.confirm));
+				CHECK(DeriveExchangedKeys(secret, guest, guest.pub, own.pub, MarkOf(guest.pub), nonce, host_nonce, at_guest));
 				CHECK(at_host.session.guest_to_host == at_guest.session.guest_to_host && at_host.session.host_to_guest == at_guest.session.host_to_guest
 					&& at_host.confirm == at_guest.confirm && at_host.session.guest_to_host != at_host.session.host_to_guest);
 			}
 			// Whether a guest would take it: signed by its host, and by whoever made the keys
-			const auto good = [&](const std::vector<uint8_t> &b, size_t end, PacketType t, const ExchangeKey &g, const Secret &s) {
-				const AnswerProof p = ReadAnswerProof(b, end, t, g.pub, s);
+			const auto good = [&](const std::vector<uint8_t> &b, size_t end, PacketType t, const ExchangeKey &g, const Secret &s,
+				const std::string &name = "Ann") {
+				const AnswerProof p = ReadAnswerProof(b, end, t, MarkOf(g.pub, name), s);
 				CHECK(!p.good || p.there);
 				if(!p.good || (ProvableSecret(s) && !p.HasHost()) || (p.HasHost() && p.host != host.Public()))
 					return false;
@@ -21585,7 +21599,7 @@ TEST(hostproof_an_answer_is_this_hosts_to_this_guest_or_nothing)
 				HandshakeNonce hn = host_nonce;
 				if(t == PacketType::Welcome)
 					std::memcpy(hn.data(), b.data() + kHandshakeNonceSize, hn.size());
-				return DeriveExchangedKeys(s, g, g.pub, p.exchange, NonceOfExchange(g.pub), hn, k) && AnswerConfirmed(b, p, k.confirm);
+				return DeriveExchangedKeys(s, g, g.pub, p.exchange, MarkOf(g.pub, name), NonceOfExchange(g.pub), hn, k) && AnswerConfirmed(b, p, k.confirm);
 			};
 			CHECK(good(body, bare.size(), type, guest, secret));
 			// What comes behind it, and behind its parts within its length, changes nothing
@@ -21610,10 +21624,11 @@ TEST(hostproof_an_answer_is_this_hosts_to_this_guest_or_nothing)
 			for(size_t size = bare.size() + 1; size < body.size(); size++)
 			{
 				const std::vector<uint8_t> cut(body.begin(), body.begin() + static_cast<std::ptrdiff_t>(size));
-				CHECK(ReadAnswerProof(cut, bare.size(), type, guest.pub, secret).there && !good(cut, bare.size(), type, guest, secret));
+				CHECK(ReadAnswerProof(cut, bare.size(), type, MarkOf(guest.pub), secret).there && !good(cut, bare.size(), type, guest, secret));
 			}
 			// For another guest, another invite, or as another answer it is none
 			CHECK(!good(body, bare.size(), type, strange, secret));
+			CHECK(!good(body, bare.size(), type, guest, secret, "Bob")); // nor for other words of the same guest
 			CHECK(!good(body, bare.size(), type, guest, other.Invite()));
 			if(way & 2)
 			{
@@ -21626,26 +21641,26 @@ TEST(hostproof_an_answer_is_this_hosts_to_this_guest_or_nothing)
 	// Somebody with the invite and a key of their own
 	std::vector<uint8_t> forged = SampleAnswer(guest.pub, PacketType::Welcome, host_nonce);
 	const size_t end = forged.size();
-	CHECK(AppendAnswerProof(forged, PacketType::Welcome, guest.pub, &strange.pub, &other));
-	CHECK(!ReadAnswerProof(forged, end, PacketType::Welcome, guest.pub, host.Invite()).good);
+	CHECK(AppendAnswerProof(forged, PacketType::Welcome, MarkOf(guest.pub), &strange.pub, &other));
+	CHECK(!ReadAnswerProof(forged, end, PacketType::Welcome, MarkOf(guest.pub), host.Invite()).good);
 	// Nothing to put there
 	std::vector<uint8_t> nothing = SampleAnswer(guest.pub, PacketType::Reject, host_nonce);
 	const InviteKey plain_key(plain);
-	CHECK(!AppendAnswerProof(nothing, PacketType::Reject, guest.pub, nullptr, &plain_key) && nothing.size() == end - 20);
+	CHECK(!AppendAnswerProof(nothing, PacketType::Reject, MarkOf(guest.pub), nullptr, &plain_key) && nothing.size() == end - 20);
 	// Keys that give nothing secret
 	ExchangedKeys k;
-	CHECK(!DeriveExchangedKeys(plain, own, Key{}, own.pub, nonce, host_nonce, k));
+	CHECK(!DeriveExchangedKeys(plain, own, Key{}, own.pub, Key{}, nonce, host_nonce, k));
 }
 
 TEST(hostproof_values_every_side_gets)
 {
 	// The same values stand in test/web/hostproof.test.mjs, and never change: they are what goes over the line
 	const InviteKey host = FixedInviteKey();
-	const Key guest = Filled(0x20), exchange = Filled(0x60);
+	const Key guest = Filled(0x20), exchange = Filled(0x60), hello = Filled(0x90);
 	CHECK(HexOf(NonceOfExchange(guest).data(), 16) == "72dbb7336c76780023f83da4c355f2ee");
 	const uint8_t own[] = { 'h', 'i' };
-	const auto statement = AnswerStatement(PacketType::Welcome, AnswerWay::Both, guest, &exchange, own, 2);
-	CHECK(HexOf(friends::Sha256(statement).data(), 32) == "0f787289970f14b28a7e99d58eb79b673abe382c133dffa10bc5aa17ff20e1e9");
+	const auto statement = AnswerStatement(PacketType::Welcome, AnswerWay::Both, hello, &exchange, own, 2);
+	CHECK(HexOf(friends::Sha256(statement).data(), 32) == "ffb52e7948e8872826576a6712f469db35e195022d5962fa1040bdfd28a2e5e5");
 	std::array<uint8_t, 32> a{}, b{};
 	a.fill(0xaa);
 	b.fill(0xbb);
@@ -21661,10 +21676,10 @@ TEST(hostproof_values_every_side_gets)
 	two.priv = Filled(2);
 	CHECK(RelayPublicKey(one.priv, one.pub) && RelayPublicKey(two.priv, two.pub));
 	ExchangedKeys keys;
-	CHECK(DeriveExchangedKeys(next, one, one.pub, two.pub, nonce, nonce, keys));
-	CHECK(HexOf(keys.session.guest_to_host.data(), 32) == "c07ba4bde533894ba3cdcdadcd717de13112074c435faed5ee5c4b39f355c1a6");
-	CHECK(HexOf(keys.session.host_to_guest.data(), 32) == "86fc11cb75209a2648822e3692da86861a8bf26e4c27186c1b4e5f09fda0ed64");
-	CHECK(HexOf(keys.confirm.data(), 32) == "a0dbd6325768f7863f4acb82d7ac440124b8b5c3f2fbd18d2205e4050e9c9c24");
+	CHECK(DeriveExchangedKeys(next, one, one.pub, two.pub, hello, nonce, nonce, keys));
+	CHECK(HexOf(keys.session.guest_to_host.data(), 32) == "6305ea0fadb67e5bd763916b69bac2bb9f34df5a62f5621b9f7759c90bc0093f");
+	CHECK(HexOf(keys.session.host_to_guest.data(), 32) == "9332a158e61da85ee090966af04dd4602bb8be60a17d646083f03e662330f7ba");
+	CHECK(HexOf(keys.confirm.data(), 32) == "fec5dbf87ce8ba9f0d1cec3dea975ce0016010b80803b91df2bb254f4fc77ecd");
 }
 
 TEST(hostproof_the_hello_brings_a_key)
@@ -21699,6 +21714,12 @@ TEST(hostproof_the_hello_brings_a_key)
 	CHECK(ReadHello(r, read) && ReadExchangeField(read.supporter_key, read.guest_nonce, back) && back == key.pub && read.ticket == "a-ticket");
 }
 
+/** Whether a note counts as its host's. */
+template<typename... Args> static bool Shown(Args &&...args)
+{
+	return CheckNoteProof(std::forward<Args>(args)...) == NoteCheck::Proven;
+}
+
 TEST(hostproof_notes_say_whose_they_are)
 {
 	const InviteKey host = FixedInviteKey();
@@ -21720,27 +21741,37 @@ TEST(hostproof_notes_say_whose_they_are)
 	note.role = MeetRole::Host;
 	CHECK(SealMeetNote(plain, note, text) && OpenMeetNote(plain, text, back) && !back.proven);
 
+	// Yesterday's still counts, an hour of a clock that is ahead does too; what is older is known as the host's and no more
+	const uint32_t now = NoteMinute();
+	for(const auto &[minute, proven] : std::vector<std::pair<uint32_t, bool>>{ { now - 23 * 60, true }, { now + 23 * 60, true }, { now - 25 * 60, false },
+			{ now + 25 * 60, false }, { 0, false }, { UINT32_MAX, false } })
+	{
+		CHECK(SealMeetNote(host, note, text, minute) && OpenMeetNote(host.Invite(), text, back) && back.proven == proven && back.other_day == !proven);
+		WebAnswers old;
+		CHECK(SealWebAnswers(host, WebAnswers(), text, minute) && OpenWebAnswers(host.Invite(), text, old) && old.proven == proven);
+	}
+
 	// The bodies themselves: every bit counts
 	for(const NoteKind kind : { NoteKind::App, NoteKind::Browsers })
 	{
 		std::vector<uint8_t> body = { 1, 2, 3, 4, 5, 6, 7, 8 };
 		const size_t end = body.size();
 		CHECK(AppendNoteProof(body, kind, host, kNoteNoBrowsers));
-		CHECK(body.size() == end + 2 + 2 + (kind == NoteKind::App ? 33 : 65) + 64);
+		CHECK(body.size() == end + 2 + 6 + (kind == NoteKind::App ? 33 : 65) + 64);
 		uint8_t flags = 0;
-		CHECK(CheckNoteProof(body, end, kind, host.Invite(), &flags) && flags == kNoteNoBrowsers);
-		CHECK(!CheckNoteProof(body, end, kind == NoteKind::App ? NoteKind::Browsers : NoteKind::App, host.Invite()));
-		CHECK(!CheckNoteProof(body, end, kind, other.Invite()) && !CheckNoteProof(body, end, kind, plain));
+		CHECK(Shown(body, end, kind, host.Invite(), &flags) && flags == kNoteNoBrowsers);
+		CHECK(!Shown(body, end, kind == NoteKind::App ? NoteKind::Browsers : NoteKind::App, host.Invite()));
+		CHECK(!Shown(body, end, kind, other.Invite()) && !Shown(body, end, kind, plain));
 		for(size_t i = 0; i < body.size() * 8; i++)
 		{
 			std::vector<uint8_t> turned = body;
 			turned[i / 8] ^= static_cast<uint8_t>(1 << (i % 8));
-			CHECK(!CheckNoteProof(turned, end, kind, host.Invite()));
+			CHECK(!Shown(turned, end, kind, host.Invite()));
 		}
 		for(size_t size = 0; size < body.size(); size++)
-			CHECK(!CheckNoteProof(std::vector<uint8_t>(body.begin(), body.begin() + static_cast<std::ptrdiff_t>(size)), end, kind, host.Invite()));
+			CHECK(!Shown(std::vector<uint8_t>(body.begin(), body.begin() + static_cast<std::ptrdiff_t>(size)), end, kind, host.Invite()));
 		std::vector<uint8_t> by_other = { 1, 2, 3, 4, 5, 6, 7, 8 };
-		CHECK(AppendNoteProof(by_other, kind, other) && !CheckNoteProof(by_other, end, kind, host.Invite()));
+		CHECK(AppendNoteProof(by_other, kind, other) && !Shown(by_other, end, kind, host.Invite()));
 	}
 
 	// The note for browsers: also without an answer, and it says when nobody gets in that way
@@ -21748,7 +21779,7 @@ TEST(hostproof_notes_say_whose_they_are)
 	answers.protocol = kProtocolVersion;
 	answers.fingerprint.fill(7);
 	CHECK(SealWebAnswers(host, answers, text) && OpenWebAnswers(host.Invite(), text, read) && read.proven && !read.no_browsers);
-	CHECK(text.size() == 264);
+	CHECK(text.size() == 270);
 	answers.no_browsers = true;
 	CHECK(SealWebAnswers(host, answers, text) && OpenWebAnswers(host.Invite(), text, read) && read.proven && read.no_browsers);
 	CHECK(SealWebAnswers(host.Invite(), answers, text) && OpenWebAnswers(host.Invite(), text, read) && !read.proven && !read.no_browsers);
@@ -22160,6 +22191,164 @@ TEST(net_a_hello_changed_on_the_way_gives_nobody_a_way_in)
 	}
 }
 
+/** Another Hello around the same key and nonce. */
+static bool OtherWords(const Secret &secret, std::vector<uint8_t> &packet, const std::function<void(HelloPayload &)> &change)
+{
+	return Resealed(DeriveHelloKey(secret), packet, PacketType::Hello, [&](std::vector<uint8_t> &payload) {
+		HelloPayload hello;
+		ByteReader r(payload.data(), payload.size());
+		if(!ReadHello(r, hello))
+			return false;
+		change(hello);
+		payload.clear();
+		ByteWriter w(payload);
+		WriteHello(w, hello);
+		return true;
+	});
+}
+
+TEST(net_the_host_answers_a_guests_own_words_or_not_at_all)
+{
+	struct Case
+	{
+		const char *what;
+		bool named, locked;
+		std::function<void(HelloPayload &)> change;
+	};
+	const auto as_bob = [](HelloPayload &h) {
+		h.name = "Bob";
+		h.player_id = 0x22;
+	};
+	const auto ticket = [](HelloPayload &h) { h.ticket = "junk"; };
+	for(const Case &c : { Case{ "another player", true, false, as_bob }, Case{ "another player", false, false, as_bob },
+			 Case{ "a ticket", true, false, ticket }, Case{ "another player, locked", true, true, as_bob } })
+	{
+		InviteKey key(GenerateSecret());
+		if(c.named)
+			CHECK(InviteKey::Make(key));
+		const Secret secret = key.Invite();
+		auto h = NamedHost(key);
+		{
+			TestGuest first(h->MakeInvite(), "Ann", kWantAll, 3000, {}, 0x77);
+			CHECK(first.Connect());
+			CHECK(WaitFor([&] { return h->host->Guests().size() == 1; }, 2000));
+		}
+		CHECK(WaitFor([&] { return h->host->Guests().empty(); }, 4000));
+		h->host->SetLocked(c.locked); // she was in, and may come back
+		{
+			// Only the other Hello arrives: she is not in under another name, and is told no reason that is not hers
+			OnTheWay way(h->host->Port());
+			way.to_host = [&](std::vector<uint8_t> &p, std::vector<std::vector<uint8_t>> &) {
+				OtherWords(secret, p, c.change);
+				return true;
+			};
+			TestGuest g(way.InviteHere(secret), "Ann", kWantAll, 700, {}, 0x77);
+			std::string error;
+			const bool in = g.Connect(&error);
+			CHECK(!in && (c.named ? error == kUnprovenHostText : error.find("did not let you in") == std::string::npos));
+			if(in || (c.named && error != kUnprovenHostText))
+				std::printf("    %s, named %d: in %d, \"%s\"\n", c.what, c.named, in, error.c_str());
+		}
+		// Both arrive, the other one first: the host lets her in with her own words
+		OnTheWay way(h->host->Port());
+		way.to_host = [&](std::vector<uint8_t> &p, std::vector<std::vector<uint8_t>> &also) {
+			std::vector<uint8_t> other = p;
+			if(OtherWords(secret, other, c.change))
+				also.push_back(other);
+			return true;
+		};
+		TestGuest g(way.InviteHere(secret), "Ann", kWantAll, 3000, {}, 0x77);
+		const bool in = g.Connect() && g.client->FreshKeys();
+		CHECK(in && WaitFor([&] {
+			const auto guests = h->host->Guests();
+			return guests.size() == 1 && guests[0].name == "Ann" && guests[0].line_certain;
+		}, 2000));
+		if(!in)
+			std::printf("    %s, named %d: not in with both\n", c.what, c.named);
+	}
+}
+
+/** A Hello with a key, as an app's. */
+static void SayHello(UdpSocket &s, const Address &to, const Secret &secret, const ExchangeKey &k, uint64_t player, const std::string &name)
+{
+	HelloPayload hello;
+	hello.guest_nonce = NonceOfExchange(k.pub);
+	hello.supporter_key = ExchangeField(k.pub, 60);
+	hello.name = name;
+	hello.player_id = player;
+	std::vector<uint8_t> body, packet;
+	ByteWriter w(body);
+	WriteHello(w, hello);
+	CHECK(SealHandshakePacket(DeriveHelloKey(secret), PacketType::Hello, body.data(), body.size(), packet));
+	s.SendTo(packet.data(), packet.size(), to);
+}
+
+TEST(net_many_who_are_not_let_in_keep_nobody_out)
+{
+	// The door is locked, and from the same network as a guest who was in come more Hellos than the host answers
+	InviteKey key;
+	CHECK(InviteKey::Make(key));
+	auto h = NamedHost(key);
+	{
+		TestGuest first(h->MakeInvite(), "Ann", kWantAll, 3000, {}, 0x77);
+		CHECK(first.Connect());
+		CHECK(WaitFor([&] { return h->host->Guests().size() == 1; }, 2000));
+	}
+	CHECK(WaitFor([&] { return h->host->Guests().empty(); }, 4000));
+	h->host->SetLocked(true);
+	std::atomic<bool> stop{false};
+	std::atomic<uint64_t> said{0};
+	std::thread many([&] {
+		UdpSocket s;
+		std::vector<Address> addrs;
+		CHECK(Resolve("127.0.0.1", h->host->Port(), addrs, nullptr) && s.OpenFor(addrs[0], nullptr));
+		while(!stop)
+		{
+			ExchangeKey k;
+			CHECK(MakeExchangeKey(k));
+			SayHello(s, addrs[0], key.Invite(), k, 1000 + said, "Many");
+			said++;
+			SleepMs(2);
+		}
+	});
+	CHECK(WaitFor([&] { return said > 2 * ProofBudget::kPerNetwork; }, 5000));
+	for(int i = 0; i < 3; i++)
+	{
+		TestGuest g(h->MakeInvite(), "Ann", kWantAll, 3000, {}, 0x77);
+		std::string error;
+		CHECK(g.Connect(&error) && error.empty());
+	}
+	stop = true;
+	many.join();
+}
+
+TEST(net_who_comes_back_while_the_host_has_made_enough_keys_keeps_the_place)
+{
+	TestHost h(4);
+	const Invite invite = h.MakeInvite();
+	TestGuest ann(invite, "Ann", kWantAll, 3000, {}, 0x77);
+	CHECK(ann.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	UdpSocket s;
+	std::vector<Address> addrs;
+	CHECK(Resolve("127.0.0.1", h.host->Port(), addrs, nullptr) && s.OpenFor(addrs[0], nullptr));
+	for(uint32_t i = 0; i < 2 * ProofBudget::kPerNetwork; i++)
+	{
+		ExchangeKey k;
+		CHECK(MakeExchangeKey(k));
+		SayHello(s, addrs[0], invite.secret, k, 0x99, "Many"); // the same player each time: one place
+		if(i % 10 == 9)
+			SleepMs(1);
+	}
+	ExchangeKey k;
+	CHECK(MakeExchangeKey(k));
+	SayHello(s, addrs[0], invite.secret, k, 0x77, "Ann");
+	SleepMs(50);
+	// Either her next Hello's turn is still to come, or this one was answered: her place is hers
+	const auto guests = h.host->Guests();
+	CHECK(std::count_if(guests.begin(), guests.end(), [](const auto &g) { return g.name == "Ann"; }) == 1);
+}
+
 TEST(net_what_the_host_itself_answers_counts_at_once)
 {
 	InviteKey key;
@@ -22250,14 +22439,19 @@ TEST(net_a_host_signs_so_much_and_no_more)
 		std::vector<ExchangeKey> keys(301);
 		for(ExchangeKey &k : keys)
 			CHECK(MakeExchangeKey(k));
-		const auto say = [&](const ExchangeKey &k) {
+		const auto words = [&](const ExchangeKey &k) {
 			HelloPayload hello;
 			hello.guest_nonce = NonceOfExchange(k.pub);
 			hello.supporter_key = ExchangeField(k.pub, 60);
 			hello.name = "Many";
-			std::vector<uint8_t> body, packet;
+			std::vector<uint8_t> body;
 			ByteWriter w(body);
 			WriteHello(w, hello);
+			return body;
+		};
+		const auto say = [&](const ExchangeKey &k) {
+			const std::vector<uint8_t> body = words(k);
+			std::vector<uint8_t> packet;
 			CHECK(SealHandshakePacket(DeriveHelloKey(key.Invite()), PacketType::Hello, body.data(), body.size(), packet));
 			CHECK(packet.size() >= kExchangeHelloSize);
 			s.SendTo(packet.data(), packet.size(), addrs[0]);
@@ -22279,7 +22473,7 @@ TEST(net_a_host_signs_so_much_and_no_more)
 				{
 					if(std::equal(payload.begin(), payload.begin() + 16, NonceOfExchange(k.pub).begin()))
 					{
-						signed_ones += ReadAnswerProof(payload, header.type == PacketType::Reject ? 17 : 16, header.type, k.pub, key.Invite()).HasHost();
+						signed_ones += ReadAnswerProof(payload, header.type == PacketType::Reject ? 17 : 16, header.type, HelloMark(words(k)), key.Invite()).HasHost();
 						for_first += &k == &keys[0];
 					}
 				}
@@ -22375,7 +22569,7 @@ struct RawNamedHost
 		std::vector<uint8_t> body, packet;
 		ByteWriter bw(body);
 		WriteWelcome(bw, w);
-		CHECK(AppendAnswerProof(body, PacketType::Welcome, guest_key, nullptr, &key));
+		CHECK(AppendAnswerProof(body, PacketType::Welcome, HelloMark(payload), nullptr, &key));
 		keys = DeriveSessionKeys(key.Invite(), guest_nonce, w.host_nonce);
 		CHECK(SealHandshakePacket(DeriveWelcomeKey(key.Invite()), PacketType::Welcome, body.data(), body.size(), packet));
 		s.SendTo(packet.data(), packet.size(), guest);
@@ -22572,6 +22766,118 @@ static bool BrowsersNote(FakeMeetingPoint &point, const Secret &secret, WebAnswe
 		}
 	}
 	return false;
+}
+
+TEST(net_a_named_hosts_note_of_another_day_leads_nobody_anywhere)
+{
+	InviteKey key;
+	CHECK(InviteKey::Make(key));
+	FakeMeetingPoint point;
+	// Somebody kept the host's own note and puts it back two days later: their socket hears nothing, their room gets no note
+	UdpSocket theirs;
+	CHECK(theirs.Bind(0, nullptr));
+	MeetNote note;
+	note.role = MeetRole::Host;
+	note.peer_id = 9;
+	MeetCandidate c;
+	c.kind = CandidateKind::Public;
+	CHECK(ParseAddress("127.0.0.1", theirs.LocalPort(), c.address));
+	note.candidates.push_back(c);
+	std::string text;
+	CHECK(SealMeetNote(key, note, text, NoteMinute() - 2 * 24 * 60));
+	HttpRequest put;
+	put.body = MeetRequestBody(MeetRoomId(key.Invite()), note.peer_id, MeetRole::Host, text);
+	HttpResponse response;
+	std::string error;
+	CHECK(point.Post()(put, response, &error));
+	Invite invite;
+	invite.secret = key.Invite();
+	TestGuest g(invite, "Ann", kWantAll, 700, {}, 0, 1500, [&](ClientConfig &cc) { cc.meet = TestMeet(point, {}); });
+	CHECK(!g.Connect(&error) && error == kOtherDayText);
+	{
+		std::lock_guard<std::mutex> lock(point.mutex);
+		for(const auto &room : point.rooms)
+		{
+			for(const auto &e : room.second)
+				CHECK(e.role == "h");
+		}
+	}
+	uint8_t buf[2048];
+	Address from;
+	CHECK(theirs.RecvFrom(buf, sizeof(buf), from, 50) <= 0);
+	CHECK(LookForHost("https://meet.test/psrpt_meet.php", point.Post(), key.Invite()) == HostLook::NotThere);
+}
+
+TEST(net_meet_worker_keeps_no_extra_note_of_another_invite)
+{
+	FakeMeetingPoint point;
+	InviteKey first, second;
+	CHECK(InviteKey::Make(first) && InviteKey::Make(second));
+	MeetWorker worker(TestMeet(point, {}), first, MeetRole::Host, nullptr);
+	MeetNote note;
+	note.role = MeetRole::Host;
+	note.peer_id = 7;
+	worker.SetNote(note);
+	const auto there = [&](const Secret &secret) {
+		WebAnswers answers;
+		return BrowsersNote(point, secret, answers);
+	};
+	std::string old, now;
+	CHECK(SealWebAnswers(first, WebAnswers(), old) && SealWebAnswers(second, WebAnswers(), now));
+	const Secret one = first.Invite(), two = second.Invite();
+	worker.SetExtraNote(old, &one);
+	CHECK(WaitFor([&] { return there(one); }, 3000));
+	// Sealed a moment before the new invite, handed on a moment after it
+	worker.SetSecret(second);
+	worker.SetExtraNote(now, &two);
+	worker.SetExtraNote(old, &one);
+	CHECK(WaitFor([&] { return there(two); }, 3000));
+	SleepMs(150);
+	CHECK(there(two) && !there(one)); // and the one in the old room is gone
+}
+
+TEST(net_a_named_host_signs_its_notes_again)
+{
+	// A session that goes on for days stays to be found: the notes are signed anew, with nothing else changed
+	InviteKey key;
+	CHECK(InviteKey::Make(key));
+	FakeMeetingPoint point;
+	auto h = NamedHost(key, 4, [&](HostConfig &c) {
+		c.meet = TestMeet(point, {});
+		c.meet.sign_again_ms = 120;
+	});
+	const auto notes = [&] {
+		std::vector<std::string> out;
+		std::lock_guard<std::mutex> lock(point.mutex);
+		for(const auto &room : point.rooms)
+		{
+			for(const auto &e : room.second)
+			{
+				if(e.role == "h")
+					out.push_back(e.note);
+			}
+		}
+		std::sort(out.begin(), out.end());
+		return out;
+	};
+	CHECK(WaitFor([&] { return notes().size() == 2; }, 3000));
+	for(int i = 0; i < 3; i++)
+	{
+		const std::vector<std::string> before = notes();
+		CHECK(WaitFor([&] {
+			const std::vector<std::string> now = notes();
+			return now.size() == 2 && std::find(now.begin(), now.end(), before[0]) == now.end() && std::find(now.begin(), now.end(), before[1]) == now.end();
+		}, 3000));
+		int app = 0, browsers = 0;
+		for(const std::string &text : notes())
+		{
+			MeetNote note;
+			WebAnswers answers;
+			app += OpenMeetNote(key.Invite(), text, note) && note.proven ? 1 : 0;
+			browsers += OpenWebAnswers(key.Invite(), text, answers) && answers.proven ? 1 : 0;
+		}
+		CHECK(app == 1 && browsers == 1);
+	}
 }
 
 TEST(net_browsers_find_the_named_hosts_own_note)

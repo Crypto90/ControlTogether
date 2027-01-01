@@ -124,7 +124,7 @@ Key DeriveWebNoteKey(const Secret &secret);
 
 bool SealWebOffer(const Secret &secret, const WebOffer &offer, std::string &text);
 bool OpenWebOffer(const Secret &secret, const std::string &text, WebOffer &offer);
-bool SealWebAnswers(const InviteKey &key, const WebAnswers &answers, std::string &text);
+bool SealWebAnswers(const InviteKey &key, const WebAnswers &answers, std::string &text, uint32_t minute = NoteMinute());
 bool OpenWebAnswers(const Secret &secret, const std::string &text, WebAnswers &answers);
 
 /** "AB:CD:..." as it stands in a session description. */

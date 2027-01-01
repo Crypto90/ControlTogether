@@ -275,6 +275,7 @@ export class Session {
           + 'It needs a version that lets friends join from a browser, with "Browsers allowed" switched on on its Host page.',
         'no-host': 'No answer from the host, and it is not at the meeting point either. Check the link, and that the host is sharing right now.',
         unproven: 'Somebody is there with this invite, but could not show that they made it, or does not let web browsers in. Ask your host.',
+        'other-day': 'What the host left at the meeting point is from another day. Check that the date and time are right on both devices, and that the host is sharing right now.',
         version: versionMessage(Number(e.detail) || 0),
         cancelled: 'Cancelled',
       }[e.kind] || e.message, e.kind);

@@ -1,7 +1,7 @@
 # Who the host is, and keys of a session's own
 
-Since 1.4.8 a guest can check that whoever answers it is the one who made its invite, and every
-session between two apps has keys of its own that the invite alone does not give away.
+Since 1.4.8 a guest can check that whoever answers it is the one who made its invite, and two apps
+that connect directly agree on keys of their own, which the invite alone does not give away.
 
 For players that is one line in a session's details (the room panel in the apps, the stream menu in
 a web browser):
@@ -16,9 +16,9 @@ a web browser):
 once the first are handed out. Until then every session says "Host not checked". Old invites go on
 working in both directions, and so do older apps, pages and relays.
 
-While somebody answers who has the invite but cannot show that they made it, the app says **Still
-looking for your host** and goes on looking. If the host does not answer either, it does not connect
-and says why. There is no "join anyway": ask the host for a new invite.
+If somebody answers who has the invite but cannot show that they made it, the app goes on looking for
+the host; told to wait by them, it says **Still looking for your host**. If the host does not answer
+either, it does not connect and says so. There is no "join anyway": ask the host for a new invite.
 
 ## An invite that names its host
 
@@ -44,11 +44,13 @@ own and a zero byte, so that no signature counts for anything else.
 A guest in the app makes an X25519 key pair for each attempt to join and sends the public half `E`
 with its Hello, in a field older hosts skip: `0x01`, the 32 bytes, zeros until the datagram has 160 bytes.
 The Hello's nonce is then the first 16 bytes of SHA-256(`E`). The host takes `E` only if the nonce fits.
+`H` is the SHA-256 of the guest's whole Hello, as it is before it is sealed. It goes into the keys and under the
+signature, so that an answer is one to exactly this Hello, with this name and this player.
 
 Once it lets the guest in, the host answers with a public half `X` of its own, and the session's keys
 come from the invite and from both:
 
-    HKDF-SHA256(invite | X25519(E, X) | E | X, salt = guest's nonce | host's nonce, label)
+    HKDF-SHA256(invite | X25519(E, X) | E | X | H, salt = guest's nonce | host's nonce, label)
     labels: "psrpt coplay v2 guest to host", "psrpt coplay v2 host to guest", "psrpt coplay v2 confirmation"
 
 Without a key on one of the two sides the keys are those of before, from the invite and both nonces.
@@ -68,7 +70,7 @@ Only for a guest that sent a key, a block stands behind the Welcome, the Reject 
 | 64 | the signature (ways 2 and 3) |
 | 16 | confirmation (ways 1 and 3): HMAC-SHA256 with the confirmation key over everything before it |
 
-Signed is: the label `psrpt host answer`, the packet's type, the way, `E`, `X` (way 3) and the SHA-256 of
+Signed is: the label `psrpt host answer`, the packet's type, the way, `H`, `X` (way 3) and the SHA-256 of
 what the host itself wrote into the answer. The guest's nonce, the host's and the connection's number are
 not in it: a relay puts those in.
 
@@ -86,7 +88,11 @@ With an invite that names its host, a guest takes:
 
 Signing costs the host something, so strangers get only so many answers: 40 at once and 10 a second for
 each network they come from, 400 and 200 for all together. Above that no answer goes out, never one that
-is not signed.
+is not signed. Who is let in and who is not (yet) are counted apart, so that many at a closed door take
+nothing from those who may come in. A guest whose turn is still to come keeps the place it had.
+
+If two Hellos with the same key say different things, the host answers the one that came last until its guest
+is in.
 
 ## Notes at the meeting point
 
@@ -98,8 +104,13 @@ both notes end with a block, inside what is sealed:
 | 2 | length of what follows |
 | 1 | form: 1 |
 | 1 | flags: 1 in the note for browsers: this host lets nobody in from a browser |
+| 4 | when it was signed: minutes since 1970 (UTC) |
 | 33 / 65 | the public key: compressed in the apps' note, whole in the one for browsers |
-| 64 | the signature over the label (`psrpt host app note`, `psrpt host browser note`), the flags and the whole note before the block |
+| 64 | the signature over the label (`psrpt host app note`, `psrpt host browser note`), the flags, the time and the whole note before the block |
+
+A note counts for a day before and after that time, by the guest's clock; the host signs its notes again every
+hour. A day, because the clocks of two devices may be hours apart. If the only note there is from another
+day, the app and the page say so, and to check the date and time on both devices.
 
 A guest uses the addresses in a note, and leaves one of its own, only once the note is proven. So that a
 page finds it too, such a host keeps its note for browsers there all the time, also with nobody to answer and

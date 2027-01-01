@@ -119,12 +119,12 @@ export async function sealOffer(noteKey, offer) {
  * @returns {Promise<{protocol: number, fingerprint: Uint8Array, answers: object[],
  *   proof: {host: Uint8Array, noBrowsers: boolean}|null}|null>} proof: with `secret`, that the host itself wrote it
  */
-export async function openAnswers(noteKey, text, secret = null) {
+export async function openAnswers(noteKey, text, secret = null, now = Date.now()) {
   const body = await open(noteKey, text);
   if (!body) return null;
   const r = new Reader(body);
   if (r.u8() !== NOTE_MAGIC || r.u8() !== NOTE_VERSION || r.u8() !== NOTE_ANSWERS) return null;
-  const out = { protocol: r.u8(), fingerprint: r.bytes(32).slice(), answers: [], proof: null };
+  const out = { protocol: r.u8(), fingerprint: r.bytes(32).slice(), answers: [], proof: null, otherDay: false };
   const count = r.u8();
   if (!r.ok) return null;
   for (let i = 0; i < count; i++) {
@@ -134,7 +134,11 @@ export async function openAnswers(noteKey, text, secret = null) {
     if (!side) return null;
     out.answers.push({ peerId, active, side });
   }
-  if (secret) out.proof = await checkNote(body, r.p, secret);
+  if (secret) {
+    const proof = await checkNote(body, r.p, secret, now);
+    out.otherDay = !!proof && proof.otherDay;
+    out.proof = out.otherDay ? null : proof;
+  }
   return out;
 }
 

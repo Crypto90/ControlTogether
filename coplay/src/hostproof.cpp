@@ -8,6 +8,7 @@
 #include <openssl/obj_mac.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <memory>
 
@@ -161,6 +162,11 @@ bool ReadExchangeField(const std::string &field, const HandshakeNonce &nonce, Ke
 	return true;
 }
 
+Key HelloMark(const std::vector<uint8_t> &payload)
+{
+	return friends::Sha256(payload.data(), payload.size());
+}
+
 // ------------------------------------------------------------------ the host's answer
 
 static constexpr uint8_t kWayExchange = 1, kWaySigned = 2;
@@ -171,26 +177,26 @@ size_t AnswerOwnPart(PacketType type)
 	return type == PacketType::Welcome ? 2 * kHandshakeNonceSize + 4 : kHandshakeNonceSize;
 }
 
-static std::vector<uint8_t> Statement(PacketType type, uint8_t way, const Key &guest, const Key *exchange,
+static std::vector<uint8_t> Statement(PacketType type, uint8_t way, const Key &hello, const Key *exchange,
 	const uint8_t *own, size_t own_size)
 {
 	std::vector<uint8_t> out = StartStatement("psrpt host answer");
 	out.push_back(static_cast<uint8_t>(type));
 	out.push_back(way);
-	Add(out, guest);
+	Add(out, hello);
 	if(way & kWayExchange)
 		Add(out, *exchange);
 	Add(out, friends::Sha256(own, own_size));
 	return out;
 }
 
-std::vector<uint8_t> AnswerStatement(PacketType type, AnswerWay way, const Key &guest, const Key *exchange,
+std::vector<uint8_t> AnswerStatement(PacketType type, AnswerWay way, const Key &hello, const Key *exchange,
 	const uint8_t *own, size_t own_size)
 {
-	return Statement(type, static_cast<uint8_t>(way), guest, exchange, own, own_size);
+	return Statement(type, static_cast<uint8_t>(way), hello, exchange, own, own_size);
 }
 
-bool AppendAnswerProof(std::vector<uint8_t> &body, PacketType type, const Key &guest, const Key *exchange, const InviteKey *host)
+bool AppendAnswerProof(std::vector<uint8_t> &body, PacketType type, const Key &hello, const Key *exchange, const InviteKey *host)
 {
 	const bool sign = host && host->Provable();
 	const size_t from = AnswerOwnPart(type);
@@ -198,7 +204,7 @@ bool AppendAnswerProof(std::vector<uint8_t> &body, PacketType type, const Key &g
 		return false;
 	const uint8_t way = static_cast<uint8_t>((exchange ? kWayExchange : 0) | (sign ? kWaySigned : 0));
 	HostSig sig{};
-	if(sign && !host->Sign(Statement(type, way, guest, exchange, body.data() + from, body.size() - from), sig))
+	if(sign && !host->Sign(Statement(type, way, hello, exchange, body.data() + from, body.size() - from), sig))
 		return false;
 	std::vector<uint8_t> block;
 	block.push_back(kProofForm);
@@ -218,7 +224,7 @@ bool AppendAnswerProof(std::vector<uint8_t> &body, PacketType type, const Key &g
 	return true;
 }
 
-bool DeriveExchangedKeys(const Secret &secret, const ExchangeKey &own, const Key &guest, const Key &host,
+bool DeriveExchangedKeys(const Secret &secret, const ExchangeKey &own, const Key &guest, const Key &host, const Key &hello,
 	const HandshakeNonce &guest_nonce, const HandshakeNonce &host_nonce, ExchangedKeys &out)
 {
 	Key shared{};
@@ -229,6 +235,7 @@ bool DeriveExchangedKeys(const Secret &secret, const ExchangeKey &own, const Key
 	Add(in, shared);
 	Add(in, guest);
 	Add(in, host);
+	Add(in, hello);
 	std::vector<uint8_t> salt;
 	Add(salt, guest_nonce);
 	Add(salt, host_nonce);
@@ -259,7 +266,7 @@ bool ConfirmAnswer(std::vector<uint8_t> &body, const Key &confirm)
 	return true;
 }
 
-AnswerProof ReadAnswerProof(const std::vector<uint8_t> &body, size_t end, PacketType type, const Key &guest, const Secret &secret)
+AnswerProof ReadAnswerProof(const std::vector<uint8_t> &body, size_t end, PacketType type, const Key &hello, const Secret &secret)
 {
 	AnswerProof out;
 	const size_t from = AnswerOwnPart(type);
@@ -284,7 +291,7 @@ AnswerProof ReadAnswerProof(const std::vector<uint8_t> &body, size_t end, Packet
 		r.Bytes(sig.data(), sig.size());
 		// Only the host the invite names: anybody can sign with a key of their own
 		if(!r.ok() || !ProvableSecret(secret) || SecretOfHost(out.host) != secret
-			|| !VerifyHost(out.host, Statement(type, way, guest, &out.exchange, body.data() + from, end - from), sig))
+			|| !VerifyHost(out.host, Statement(type, way, hello, &out.exchange, body.data() + from, end - from), sig))
 			return out;
 	}
 	if(way & kWayExchange)
@@ -324,20 +331,31 @@ const char *HostCheckText(HostCheck check)
 
 // ------------------------------------------------------------------ notes at the meeting point
 
-static std::vector<uint8_t> NoteStatement(NoteKind kind, uint8_t flags, const uint8_t *note, size_t size)
+uint32_t NoteMinute()
+{
+	return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::minutes>(std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
+static std::vector<uint8_t> NoteStatement(NoteKind kind, uint8_t flags, uint32_t minute, const uint8_t *note, size_t size)
 {
 	std::vector<uint8_t> out = StartStatement(kind == NoteKind::App ? "psrpt host app note" : "psrpt host browser note");
-	out.push_back(flags);
-	out.insert(out.end(), note, note + size);
+	ByteWriter w(out);
+	w.U8(flags);
+	w.U32(minute);
+	w.Bytes(note, size);
 	return out;
 }
 
-bool AppendNoteProof(std::vector<uint8_t> &body, NoteKind kind, const InviteKey &host, uint8_t flags)
+bool AppendNoteProof(std::vector<uint8_t> &body, NoteKind kind, const InviteKey &host, uint8_t flags, uint32_t minute)
 {
 	HostSig sig{};
-	if(!host.Sign(NoteStatement(kind, flags, body.data(), body.size()), sig))
+	if(!host.Sign(NoteStatement(kind, flags, minute, body.data(), body.size()), sig))
 		return false;
-	std::vector<uint8_t> block{ kProofForm, flags };
+	std::vector<uint8_t> block;
+	ByteWriter b(block);
+	b.U8(kProofForm);
+	b.U8(flags);
+	b.U32(minute);
 	if(kind == NoteKind::App)
 		Add(block, host.Public());
 	else
@@ -349,17 +367,18 @@ bool AppendNoteProof(std::vector<uint8_t> &body, NoteKind kind, const InviteKey 
 	return true;
 }
 
-bool CheckNoteProof(const std::vector<uint8_t> &body, size_t end, NoteKind kind, const Secret &secret, uint8_t *flags)
+NoteCheck CheckNoteProof(const std::vector<uint8_t> &body, size_t end, NoteKind kind, const Secret &secret, uint8_t *flags, uint32_t now)
 {
 	if(end > body.size() || !ProvableSecret(secret))
-		return false;
+		return NoteCheck::Unproven;
 	ByteReader length(body.data() + end, body.size() - end);
 	const size_t size = length.U16();
 	if(!length.ok() || length.remaining() < size)
-		return false;
+		return NoteCheck::Unproven;
 	ByteReader r(length.cursor(), size);
 	const uint8_t form = r.U8();
 	const uint8_t said = r.U8();
+	const uint32_t minute = r.U32();
 	HostPub host{};
 	if(kind == NoteKind::App)
 		r.Bytes(host.data(), host.size());
@@ -370,16 +389,18 @@ bool CheckNoteProof(const std::vector<uint8_t> &body, size_t end, NoteKind kind,
 		host = CompressHostPub(point);
 		friends::Pub whole{};
 		if(!ExpandHostPub(host, whole) || whole != point)
-			return false;
+			return NoteCheck::Unproven;
 	}
 	HostSig sig{};
 	r.Bytes(sig.data(), sig.size());
 	if(!r.ok() || form != kProofForm || SecretOfHost(host) != secret
-		|| !VerifyHost(host, NoteStatement(kind, said, body.data(), end), sig))
-		return false;
+		|| !VerifyHost(host, NoteStatement(kind, said, minute, body.data(), end), sig))
+		return NoteCheck::Unproven;
+	if((now > minute ? now - minute : minute - now) > kNoteCountsMinutes)
+		return NoteCheck::OtherDay;
 	if(flags)
 		*flags = said;
-	return true;
+	return NoteCheck::Proven;
 }
 
 // ------------------------------------------------------------------ a new invite
@@ -452,7 +473,7 @@ bool ProofBudget::Refill(Bucket &b, uint32_t most, uint32_t each_second, uint64_
 	return b.left >= 1;
 }
 
-bool ProofBudget::Take(const std::string &network, uint64_t now_ms)
+bool ProofBudget::Left(const std::string &network, uint64_t now_ms)
 {
 	if(!started)
 	{
@@ -481,9 +502,14 @@ bool ProofBudget::Take(const std::string &network, uint64_t now_ms)
 	}
 	const bool own = Refill(it->second, kPerNetwork, kPerNetworkEachSecond, now_ms);
 	const bool all = Refill(total, kTotal, kTotalEachSecond, now_ms);
-	if(!own || !all)
+	return own && all;
+}
+
+bool ProofBudget::Take(const std::string &network, uint64_t now_ms)
+{
+	if(!Left(network, now_ms))
 		return false;
-	it->second.left -= 1;
+	networks[network].left -= 1;
 	total.left -= 1;
 	return true;
 }

@@ -54,16 +54,18 @@ int main()
 	std::printf("  \"point\": \"%s\",\n  \"secret\": \"%s\",\n  \"next\": \"%s\",\n", Hex(host.PublicPoint()).c_str(), Hex(host.Invite()).c_str(),
 		Hex(next.Invite()).c_str());
 
+	const uint32_t minute = 30000000; // in January 2027
+	std::printf("  \"minute\": %u,\n", minute);
 	WebAnswers answers;
 	answers.protocol = kProtocolVersion;
 	for(size_t i = 0; i < answers.fingerprint.size(); i++)
 		answers.fingerprint[i] = static_cast<uint8_t>(0xa0 + i);
 	std::string text;
-	if(!SealWebAnswers(host, answers, text))
+	if(!SealWebAnswers(host, answers, text, minute))
 		return 1;
 	std::printf("  \"fingerprint\": \"%s\",\n  \"empty\": \"%s\",\n", Hex(answers.fingerprint).c_str(), text.c_str());
 	answers.no_browsers = true;
-	if(!SealWebAnswers(host, answers, text))
+	if(!SealWebAnswers(host, answers, text, minute))
 		return 1;
 	std::printf("  \"no_browsers\": \"%s\",\n", text.c_str());
 	answers.no_browsers = false;
@@ -74,10 +76,10 @@ int main()
 	a.side.pwd = "abcdefghijklmnopqrstuvwx";
 	a.side.candidates.push_back({ WebCandidateType::Reflexive, Address::FromBytes(std::array<uint8_t, 4>{ 203, 0, 113, 7 }.data(), 4, 9411) });
 	answers.answers.push_back(a);
-	if(!SealWebAnswers(host, answers, text))
+	if(!SealWebAnswers(host, answers, text, minute))
 		return 1;
 	std::printf("  \"answer\": \"%s\",\n", text.c_str());
-	if(!SealWebAnswers(host.Invite(), answers, text))
+	if(!SealWebAnswers(host.Invite(), answers, text, minute))
 		return 1;
 	std::printf("  \"unsigned\": \"%s\",\n", text.c_str());
 

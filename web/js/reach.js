@@ -20,7 +20,8 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 /**
  * Why the way did not work out: `kind` is 'unsupported', 'routers' (found, and the two routers could not connect),
  * 'meet' (`detail`: what went wrong at the meeting point), 'no-web' (the app is there and does not answer browsers),
- * 'no-host', 'unproven' (somebody is there, but did not show that they are the host the invite names), 'version'
+ * 'no-host', 'unproven' (somebody is there, but did not show that they are the host the invite names), 'other-day' (that
+ * host's note is from another day), 'version'
  * (`detail`: the app's version of the protocol) or 'cancelled'.
  */
 export class ReachError extends Error {
@@ -110,10 +111,10 @@ export async function reach(way) {
   let note = '';
   let hostSeen = false;
   let host = null;
+  let otherDay = false;
   let noBrowsersMs = 0;
   let answered = false;
   let answeredMs = 0;
-  let hostProtocol = 0;
   let remoteSet = false;
   let other = null;
   const added = new Set();
@@ -125,7 +126,7 @@ export async function reach(way) {
     if (failed || (answered && nowMs() - answeredMs > 25000)) throw new ReachError('routers');
     if (!answered && elapsed > 20000) {
       if (meetFailures > 3 && !hostSeen) throw new ReachError('meet', meetProblem);
-      throw new ReachError(!hostSeen ? 'no-host' : named && !host ? 'unproven' : 'no-web');
+      throw new ReachError(!hostSeen ? 'no-host' : named && !host ? (otherDay ? 'other-day' : 'unproven') : 'no-web');
     }
     if (noBrowsersMs && nowMs() - noBrowsersMs > NO_BROWSERS_MS) throw new ReachError('no-web');
 
@@ -145,14 +146,22 @@ export async function reach(way) {
     }
     if (reply) {
       if (reply.notes.length) hostSeen = true;
+      // Of two notes a host left, before and after an update, the one of our version counts
+      let otherProtocol = 0;
+      let ours = false;
       for (const text of reply.notes) {
         const answers = await meet.openAnswers(noteKey, text, named);
+        if (answers && answers.otherDay) otherDay = true;
         if (!answers || (named && !answers.proof)) continue;
         if (named) {
           host = answers.proof.host;
           noBrowsersMs = answers.proof.noBrowsers ? noBrowsersMs || nowMs() : 0;
         }
-        hostProtocol = answers.protocol;
+        if (!way.anyProtocol && answers.protocol !== PROTOCOL_VERSION) {
+          otherProtocol = answers.protocol;
+          continue;
+        }
+        ours = true;
         const answer = answers.answers.find((a) => a.peerId === myId);
         if (!answer) continue;
         if (!remoteSet) {
@@ -175,8 +184,8 @@ export async function reach(way) {
           }
         }
       }
+      if (otherProtocol && !ours && !remoteSet) throw new ReachError('version', otherProtocol);
     }
-    if (!way.anyProtocol && hostProtocol && hostProtocol !== PROTOCOL_VERSION) throw new ReachError('version', hostProtocol);
     // The host is there: now it can have this browser's note
     if (!known && host) continue;
     if (!opened) await Promise.race([woken(), sleep(meetFailures ? 1500 : 700)]);

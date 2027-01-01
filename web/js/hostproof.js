@@ -11,6 +11,8 @@ const NAMED_SIZE = 13;
 const POINT_SIZE = 65;
 const SIGNATURE_SIZE = 64;
 const FORM = 1;
+/** So long a note counts, in minutes: who kept one cannot put it back once the host is long gone. */
+const COUNTS_MINUTES = 24 * 60;
 /** Flag of a note: this host lets no web browsers in. */
 const NO_BROWSERS = 1;
 
@@ -62,21 +64,25 @@ async function signedBy(point, signature, statement) {
  * @param {Uint8Array} body the whole note, opened
  * @param {number} end where its answers end
  * @param {Uint8Array} secret the invite, which names its host
- * @returns {Promise<{host: Uint8Array, noBrowsers: boolean}|null>} the host's public key; null: not shown to be this host's
+ * @param {number} [now] this device's clock
+ * @returns {Promise<{host: Uint8Array, noBrowsers: boolean, otherDay: boolean}|null>} the host's public key; null: not shown
+ *   to be this host's. otherDay: it is, and from another day, so it does not count
  */
-export async function checkNote(body, end, secret) {
+export async function checkNote(body, end, secret, now = Date.now()) {
   const length = new Reader(body.subarray(end));
   const size = length.u16();
   const block = length.bytes(size);
   if (!length.ok) return null;
   const r = new Reader(block);
   const form = r.u8();
-  const flags = r.u8();
+  const said = r.bytes(5);
   const point = r.bytes(POINT_SIZE);
   const signature = r.bytes(SIGNATURE_SIZE);
   if (!r.ok || form !== FORM || point[0] !== 4 || !bytesEqual(await secretOfHost(point), secret)) return null;
-  const statement = concat(label('psrpt host browser note'), new Uint8Array([flags]), body.subarray(0, end));
-  return await signedBy(point, signature, statement) ? { host: point.slice(), noBrowsers: (flags & NO_BROWSERS) !== 0 } : null;
+  const statement = concat(label('psrpt host browser note'), said, body.subarray(0, end));
+  if (!await signedBy(point, signature, statement)) return null;
+  const minute = new DataView(said.buffer, said.byteOffset).getUint32(1);
+  return { host: point.slice(), noBrowsers: (said[0] & NO_BROWSERS) !== 0, otherDay: Math.abs(Math.floor(now / 60000) - minute) > COUNTS_MINUTES };
 }
 
 /**

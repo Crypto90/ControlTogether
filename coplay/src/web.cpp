@@ -229,7 +229,7 @@ bool OpenWebOffer(const Secret &secret, const std::string &text, WebOffer &offer
 	return true;
 }
 
-bool SealWebAnswers(const InviteKey &key, const WebAnswers &answers, std::string &text)
+bool SealWebAnswers(const InviteKey &key, const WebAnswers &answers, std::string &text, uint32_t minute)
 {
 	std::vector<uint8_t> body;
 	ByteWriter w(body);
@@ -248,7 +248,7 @@ bool SealWebAnswers(const InviteKey &key, const WebAnswers &answers, std::string
 		WriteSide(w, a.side);
 	}
 	// Pages that do not know it stop reading before
-	if(key.Provable() && !AppendNoteProof(body, NoteKind::Browsers, key, answers.no_browsers ? kNoteNoBrowsers : 0))
+	if(key.Provable() && !AppendNoteProof(body, NoteKind::Browsers, key, answers.no_browsers ? kNoteNoBrowsers : 0, minute))
 		return false;
 	return SealNote(key.Invite(), body, text);
 }
@@ -277,7 +277,7 @@ bool OpenWebAnswers(const Secret &secret, const std::string &text, WebAnswers &a
 		out.answers.push_back(std::move(a));
 	}
 	uint8_t flags = 0;
-	out.proven = CheckNoteProof(body, body.size() - r.remaining(), NoteKind::Browsers, secret, &flags);
+	out.proven = CheckNoteProof(body, body.size() - r.remaining(), NoteKind::Browsers, secret, &flags) == NoteCheck::Proven;
 	out.no_browsers = out.proven && (flags & kNoteNoBrowsers);
 	answers = std::move(out);
 	return true;

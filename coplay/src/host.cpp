@@ -696,15 +696,14 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 		return;
 
 	// The guest's key, if its Hello brings one (hostproof.h)
+	const Key mark = HelloMark(payload);
 	Key guest_key{};
 	bool has_key = false;
 	// A Reject or a Waiting: the guest's nonce, and what the host has to say
 	auto answer = [&](PacketType type, const uint8_t *guest_nonce, const uint8_t *own, size_t own_size) {
 		std::vector<uint8_t> body(guest_nonce, guest_nonce + kHandshakeNonceSize);
 		body.insert(body.end(), own, own + own_size);
-		HandshakeNonce nonce{};
-		std::memcpy(nonce.data(), guest_nonce, nonce.size());
-		if(!SignAnswer(type, body, nonce, has_key ? &guest_key : nullptr, from.Network(), now_ms))
+		if(!SignAnswer(type, body, has_key ? &mark : nullptr, from.Network(), now_ms))
 			return;
 		std::vector<uint8_t> packet;
 		if(SealHandshakePacket(welcome_key, type, body.data(), body.size(), packet))
@@ -729,6 +728,8 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	last_hello_ms = now_ms;
 
 	// The guest repeats its Hello until it hears a Welcome
+	uint8_t previous_slot = 0;
+	bool other_words = false;
 	for(auto &entry : guests)
 	{
 		Guest &g = *entry.second;
@@ -737,6 +738,18 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 			// It has its Welcome: this is an old Hello, sent again by somebody
 			if(g.confirmed)
 				return;
+			// Other words around the same key: one of the two was written on the way, and its guest takes
+			// only the answer to its own. That one comes again
+			if(has_key && g.hello_mark != mark)
+			{
+				if(!proof_budget.Left(from.Network(), now_ms))
+					return;
+				other_words = true;
+				if(g.player_id == hello.player_id)
+					previous_slot = g.slot;
+				RemoveGuest(entry.first, d, "is joining again");
+				break;
+			}
 			g.addr = from;
 			socket.SendTo(g.welcome_packet.data(), g.welcome_packet.size(), from);
 			return;
@@ -744,7 +757,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	}
 
 	// A Hello of a guest that is gone is a late duplicate or a replay
-	if(std::find(seen_nonces.begin(), seen_nonces.end(), hello.guest_nonce) != seen_nonces.end())
+	if(!other_words && std::find(seen_nonces.begin(), seen_nonces.end(), hello.guest_nonce) != seen_nonces.end())
 		return;
 
 	KeepTicket(hello);
@@ -764,9 +777,11 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 			reject(hello.guest_nonce.data(), RejectReason::Locked);
 			return;
 	}
+	// More keys than a host makes at once: this guest's turn comes with its next Hello. Until then it keeps its place
+	if(has_key && !proof_budget.Left(from.Network(), now_ms))
+		return;
 	// The same player joining again (its connection broke, or the host came back):
 	// it takes its old place over instead of sitting next to its own ghost
-	uint8_t previous_slot = 0;
 	if(hello.player_id)
 	{
 		for(auto &entry : guests)
@@ -797,7 +812,6 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 		return;
 	}
 
-	// More keys than a host makes at once: this guest's turn comes with its next Hello
 	if(has_key && !proof_budget.Take(from.Network(), now_ms))
 		return;
 
@@ -825,10 +839,11 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	ExchangeKey own;
 	ExchangedKeys fresh;
 	if(has_key && (!MakeExchangeKey(own)
-			|| !DeriveExchangedKeys(invite.Invite(), own, guest_key, own.pub, hello.guest_nonce, host_nonce, fresh)))
+			|| !DeriveExchangedKeys(invite.Invite(), own, guest_key, own.pub, mark, hello.guest_nonce, host_nonce, fresh)))
 		return;
 	g->keys = has_key ? fresh.session : DeriveSessionKeys(invite.Invite(), hello.guest_nonce, host_nonce);
 	g->line_certain = has_key;
+	g->hello_mark = mark;
 	g->created_ms = now_ms;
 	g->last_rx_ms = now_ms;
 	g->want = hello.want;
@@ -864,12 +879,13 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	std::vector<uint8_t> body;
 	ByteWriter w(body);
 	WriteWelcome(w, welcome);
-	if(has_key && (!AppendAnswerProof(body, PacketType::Welcome, guest_key, &own.pub, &invite) || !ConfirmAnswer(body, fresh.confirm)))
+	if(has_key && (!AppendAnswerProof(body, PacketType::Welcome, mark, &own.pub, &invite) || !ConfirmAnswer(body, fresh.confirm)))
 		return;
 	if(!SealHandshakePacket(welcome_key, PacketType::Welcome, body.data(), body.size(), g->welcome_packet))
 		return;
 
-	seen_nonces.push_back(hello.guest_nonce);
+	if(!other_words)
+		seen_nonces.push_back(hello.guest_nonce);
 	if(seen_nonces.size() > kMaxSeenNonces)
 		seen_nonces.pop_front();
 
@@ -879,23 +895,23 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	(void)d;
 }
 
-bool Host::SignAnswer(PacketType type, std::vector<uint8_t> &body, const HandshakeNonce &nonce, const Key *guest,
+bool Host::SignAnswer(PacketType type, std::vector<uint8_t> &body, const Key *hello,
 		const std::string &network, uint64_t now_ms)
 {
 	// An older guest, or one that cannot check it: as ever
-	if(!guest || !invite.Provable())
+	if(!hello || !invite.Provable())
 		return true;
 	for(const SignedAnswer &a : signed_answers)
 	{
-		if(a.type == type && a.nonce == nonce && a.body.size() > body.size() && std::equal(body.begin(), body.end(), a.body.begin()))
+		if(a.type == type && a.hello == *hello && a.body.size() > body.size() && std::equal(body.begin(), body.end(), a.body.begin()))
 		{
 			body = a.body;
 			return true;
 		}
 	}
-	if(!proof_budget.Take(network, now_ms) || !AppendAnswerProof(body, type, *guest, nullptr, &invite))
+	if(!refusal_budget.Take(network, now_ms) || !AppendAnswerProof(body, type, *hello, nullptr, &invite))
 		return false;
-	signed_answers.push_back({ nonce, type, body });
+	signed_answers.push_back({ *hello, type, body });
 	if(signed_answers.size() > kMaxSignedAnswers)
 		signed_answers.pop_front();
 	return true;
@@ -4527,6 +4543,8 @@ void Host::OnWebAnswers()
 		std::lock_guard<std::mutex> lock(mutex);
 		gateway = web.get();
 	}
+	// One after the other, each with the answers as they are by then
+	std::lock_guard<std::mutex> one(web_note_mutex);
 	if(gateway)
 	{
 		SetWebNote(gateway->Answers());
@@ -4583,7 +4601,10 @@ void Host::SetWebNote(WebAnswers answers)
 	// Nobody on the way in: no note. But pages look for the host itself first where the invite names it
 	if(answers.answers.empty() && !key.Provable())
 		text.clear();
-	meet_worker->SetExtraNote(text);
+	meet_worker->SetExtraNote(text, &key.Invite(), key.Provable() ? [key, answers] {
+		std::string again;
+		return SealWebAnswers(key, answers, again) ? again : std::string();
+	} : std::function<std::string()>());
 }
 
 void Host::OnWebMessage(uint64_t peer_id, const uint8_t *data, size_t size)
@@ -4659,11 +4680,12 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	// Answers as a browser gets them, without the guest's nonce, which the relay puts in for a
 	// guest in the app. That one's key, if it sent one: the relay is no part of the exchange, but the
 	// host's signature goes through it as it is (hostproof.h). A browser has the connection's certificates
+	const Key mark = HelloMark(std::vector<uint8_t>(payload, payload + size));
 	Key guest_key{};
 	bool has_key = false;
 	HelloPayload hello;
 	auto answer = [&](PacketType type, std::vector<uint8_t> body) {
-		if(SignAnswer(type, body, hello.guest_nonce, has_key ? &guest_key : nullptr, NetworkOf(gate.address), now_ms))
+		if(SignAnswer(type, body, has_key ? &mark : nullptr, NetworkOf(gate.address), now_ms))
 			SendGateFrame(gate, type, body.data(), body.size());
 	};
 	auto reject = [&](RejectReason reason) {
@@ -4734,6 +4756,10 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 			reject(RejectReason::Locked);
 			return;
 	}
+	// More signatures than a host makes at once: this guest's turn comes with its next Hello. Until then it keeps its place
+	const bool signs = has_key && invite.Provable();
+	if(signs && !proof_budget.Left(NetworkOf(gate.address), now_ms))
+		return;
 	// The same player joining again takes its old place over, as in HandleHello()
 	uint8_t previous_slot = 0;
 	if(hello.player_id)
@@ -4772,8 +4798,6 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 		reject(RejectReason::Full);
 		return;
 	}
-	// More signatures than a host makes at once: this guest's turn comes with its next Hello
-	const bool signs = has_key && invite.Provable();
 	if(signs && !proof_budget.Take(NetworkOf(gate.address), now_ms))
 		return;
 	g->big_rooms = (hello.abilities & kAbilityBigRooms) != 0;
@@ -4832,7 +4856,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	std::vector<uint8_t> body;
 	ByteWriter w(body);
 	WriteWelcome(w, welcome);
-	if(signs && !AppendAnswerProof(body, PacketType::Welcome, guest_key, nullptr, &invite))
+	if(signs && !AppendAnswerProof(body, PacketType::Welcome, mark, nullptr, &invite))
 		return;
 	g->welcome_packet.insert(g->welcome_packet.end(), body.begin(), body.end());
 	send_welcome(*g);

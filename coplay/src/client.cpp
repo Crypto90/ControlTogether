@@ -196,6 +196,7 @@ bool Client::Connect(std::string *error)
 		ByteWriter again(body);
 		WriteHello(again, hello);
 	}
+	const Key hello_mark = HelloMark(body);
 	std::vector<uint8_t> hello_packet;
 	if(!SealHandshakePacket(hello_key, PacketType::Hello, body.data(), body.size(), hello_packet))
 		return fail("Cannot build the join request");
@@ -218,7 +219,7 @@ bool Client::Connect(std::string *error)
 	uint32_t note_stun_generation = 0;
 	bool host_found = false;
 	// Of an invite that names its host: what came from who does not show to be that one
-	bool unproven_note = false, unproven_answer = false, unproven_version = false;
+	bool other_day = false, unproven_note = false, unproven_answer = false, unproven_version = false;
 	std::unique_ptr<MeetWorker> worker;
 	if(use_meet)
 	{
@@ -236,6 +237,8 @@ bool Client::Connect(std::string *error)
 	}
 
 	auto gave_up = [&]() {
+		if(other_day && !host_found && !unproven_answer)
+			return std::string(kOtherDayText);
 		if(unproven_answer || (unproven_note && !host_found && !unproven_version))
 			return std::string(kUnprovenHostText);
 		if(unproven_version)
@@ -314,7 +317,7 @@ bool Client::Connect(std::string *error)
 			{
 				if(provable && !note.proven)
 				{
-					unproven_note = true;
+					(note.other_day ? other_day : unproven_note) = true;
 					continue;
 				}
 				host_found = true;
@@ -392,7 +395,7 @@ bool Client::Connect(std::string *error)
 				continue;
 			own_end = payload.size() - r.remaining();
 		}
-		const AnswerProof proof = ReadAnswerProof(payload, own_end, header.type, exchange.pub, config.invite.secret);
+		const AnswerProof proof = ReadAnswerProof(payload, own_end, header.type, hello_mark, config.invite.secret);
 		if(proof.there && !proof.good && !provable)
 			continue;
 		const bool from_host = !provable || proof.HasHost();
@@ -436,7 +439,7 @@ bool Client::Connect(std::string *error)
 		if(proof.HasExchange())
 		{
 			ExchangedKeys fresh;
-			if(!DeriveExchangedKeys(config.invite.secret, exchange, exchange.pub, proof.exchange, hello.guest_nonce, p.host_nonce, fresh)
+			if(!DeriveExchangedKeys(config.invite.secret, exchange, exchange.pub, proof.exchange, hello_mark, hello.guest_nonce, p.host_nonce, fresh)
 				|| !AnswerConfirmed(payload, proof, fresh.confirm))
 				continue;
 			agreed = fresh.session;

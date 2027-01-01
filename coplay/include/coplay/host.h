@@ -863,6 +863,8 @@ class Host
 			std::array<uint8_t, 16> hello_nonce{};
 			/** GuestInfo::line_certain */
 			bool line_certain = false;
+			/** The Hello its Welcome answers (HelloMark()). */
+			Key hello_mark{};
 			/** The invite it joined with: a new one is signed with that one's key. What was signed, and for which number. */
 			InviteKey joined;
 			std::vector<uint8_t> new_key_payload;
@@ -1276,21 +1278,24 @@ class Host
 		std::map<uint32_t, std::unique_ptr<Guest>> guests; // by conn_id
 		ResendBudgets budgets_left; // of guests that left
 		std::deque<HandshakeNonce> seen_nonces;
-		/** Signatures and key agreements others can have this host make. */
+		/** Signatures and key agreements others can have this host make: for who is let in... */
 		ProofBudget proof_budget;
+		/** ...and for who is not, or not yet: those leave the others theirs. */
+		ProofBudget refusal_budget;
 		/** What was signed for somebody who is not let in (yet): the same again costs nothing. */
 		struct SignedAnswer
 		{
-			HandshakeNonce nonce{};
+			Key hello{};
 			PacketType type = PacketType::Reject;
 			std::vector<uint8_t> body;
 		};
 		std::deque<SignedAnswer> signed_answers;
 		/**
 		 * Puts the host's signature behind a Reject or a Waiting for a guest that sent a key, if the invite names
-		 * its host. @return false if the host has signed enough for now: then no answer goes out
+		 * its host. @param hello HelloMark() of its Hello; null without a key
+		 * @return false if the host has signed enough for now: then no answer goes out
 		 */
-		bool SignAnswer(PacketType type, std::vector<uint8_t> &body, const HandshakeNonce &nonce, const Key *guest,
+		bool SignAnswer(PacketType type, std::vector<uint8_t> &body, const Key *hello,
 			const std::string &network, uint64_t now_ms);
 		InputMixer mixer;
 		PadState last_reported_mix;
@@ -1462,6 +1467,8 @@ class Host
 		/** Browsers whose note has been acted on, under this invite: a note stays at the meeting point for a while. */
 		std::deque<uint64_t> web_seen;
 		/** The answers to browsers as a note: signed, and there all the time, with an invite that names its host. */
+		/** Held from reading the answers to handing them on; `mutex` may be taken inside it, never the other way round. */
+		std::mutex web_note_mutex;
 		void SetWebNote(WebAnswers answers);
 		/** The same with a relay, which answers browsers itself. @param text its note, or empty */
 		void SetRelayAnswers(const std::string &text);
