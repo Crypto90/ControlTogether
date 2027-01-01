@@ -296,3 +296,4 @@ meeting point as before: the host hands their notes to the relay, whose WebRTC
 side answers them. The trunk is described in
 [coplay/include/coplay/relay.h](../coplay/include/coplay/relay.h), the guests'
 protocol in [coplay/include/coplay/protocol.h](../coplay/include/coplay/protocol.h).
+What a guest behind a relay can check of its host is in [host-proof.md](host-proof.md).

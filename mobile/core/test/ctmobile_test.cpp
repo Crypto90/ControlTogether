@@ -460,10 +460,11 @@ static void RoomExtras()
 	radio_on = false;
 	radio.join();
 
-	ct_music_free(am);
-	ct_music_free(hm);
+	// Who feeds the music ends first: it must not touch what is freed
 	hfeed.Stop();
 	afeed.Stop();
+	ct_music_free(am);
+	ct_music_free(hm);
 	ct_session_free(a);
 	ct_session_free(b);
 	ct_host_free(hs);

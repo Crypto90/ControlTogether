@@ -125,8 +125,10 @@ hold their addresses. A host of an older app shows none and is not pushed out; o
 hosts from 1.4.6 have the room to themselves. What a guest reads, the host's note,
 everybody with the invite can read: in a public room without a relay the host's
 address is known to who reads the list.
-A guest still cannot tell the host from somebody else with the invite who was at the
-meeting point first; for that the invite will have to carry a key of the host's.
+Whether the note is the host's or that of somebody else with the invite who was at the
+meeting point first, a guest can tell if the invite names its host
+([host-proof.md](host-proof.md)). The apps check that from 1.4.8 on and do not make such
+invites yet.
 "New invite" makes a new key and with it a new room. Guests who are in
 get that key over their own encrypted connection (`NewKey`, 0x3d), so that they find
 the host again. It comes from whoever hosts the session they are in, and their app

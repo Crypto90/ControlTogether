@@ -10462,6 +10462,7 @@ struct FakeGateway : WebGateway
 		Callbacks callbacks;
 		std::vector<WebOffer> offers;
 		size_t room = SIZE_MAX; // so many may be on their way in at once, as with the real one (kWebMaxPending)
+		size_t own_addresses = 1; // so many addresses of this side stand in each answer
 		size_t turned_away = 0; // offers handed in while there was no room
 		std::map<uint64_t, std::vector<std::vector<uint8_t>>> sent;
 		std::map<uint64_t, size_t> buffered;
@@ -10528,9 +10529,12 @@ struct FakeGateway : WebGateway
 			a.peer_id = o.peer_id;
 			a.side.ufrag = "host";
 			a.side.pwd = "hosthosthosthosthosthost";
-			WebCandidate c;
-			ParseAddress("198.51.100.9", 9411, c.address);
-			a.side.candidates.push_back(c);
+			for(size_t i = 0; i < shared->own_addresses; i++)
+			{
+				WebCandidate c;
+				ParseAddress(i % 2 ? "2001:db8::" + std::to_string(9 + i) : "198.51.100." + std::to_string(9 + i), 9411, c.address);
+				a.side.candidates.push_back(c);
+			}
 			out.answers.push_back(a);
 		}
 		return out;
@@ -22618,6 +22622,55 @@ TEST(net_browsers_find_the_named_hosts_own_note)
 		CHECK(WaitFor([&] { return BrowsersNote(point, key.Invite(), note) && !note.answers.empty(); }, 4000));
 		CHECK(note.proven && !note.no_browsers && note.answers.size() == 1 && note.answers[0].peer_id == 500);
 	}
+}
+
+TEST(net_four_browsers_with_many_addresses_take_turns_in_a_named_hosts_note)
+{
+	// With the signature the answers to four browsers with eight addresses each (IPv4 and IPv6) are too long for one note: three are
+	// answered, and the fourth, which nobody has forgotten, once one of them is in
+	InviteKey key;
+	CHECK(InviteKey::Make(key));
+	WebTestHost t(8, JoinPolicy::Open, [&](HostConfig &c) {
+		c.named_invite = key;
+		c.secret = key.Invite();
+	});
+	{
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		t.web->room = kWebMaxPending;
+		t.web->own_addresses = 8;
+	}
+	for(uint64_t peer = 601; peer <= 604; peer++)
+		BrowserNote(t.point, key.Invite(), peer, true);
+	WebAnswers note;
+	CHECK(WaitFor([&] { return BrowsersNote(t.point, key.Invite(), note) && note.answers.size() == 3; }, 5000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		return t.web->offers.size() == 4 && !t.web->turned_away;
+	}, 3000));
+	CHECK(note.proven);
+	std::set<uint64_t> answered;
+	for(const WebAnswer &a : note.answers)
+	{
+		CHECK(a.side.candidates.size() == 8);
+		answered.insert(a.peer_id);
+	}
+	CHECK(answered.size() == 3);
+	const uint64_t first = note.answers.front().peer_id;
+	uint64_t left = 0;
+	for(uint64_t peer = 601; peer <= 604; peer++)
+		left = answered.count(peer) ? left : peer;
+	t.Join(first, "First");
+	WebGateway::Callbacks cb;
+	{
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		cb = t.web->callbacks;
+	}
+	cb.on_answers_changed(); // as the real one does when a browser is connected
+	CHECK(WaitFor([&] {
+		if(!BrowsersNote(t.point, key.Invite(), note) || !note.proven || note.answers.size() != 3)
+			return false;
+		return std::any_of(note.answers.begin(), note.answers.end(), [&](const WebAnswer &a) { return a.peer_id == left; });
+	}, 5000));
 }
 
 TEST(net_a_browsers_line_is_certain_by_both_certificates)

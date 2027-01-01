@@ -640,7 +640,7 @@ void StreamSession::CoPlayApplyFriendsDesktop()
 				desktop_asked_about.insert(fp);
 				CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: %s, on your friends list as %s, joined with an older app or through a relay: only by hand",
 					g.name.c_str(), qPrintable(friends_list->FriendName(fp)));
-				emit CoPlayNotice(tr("%1 is on your friends list, but joined with an older app or through a relay. To let them control this computer, choose them under Players.")
+				emit CoPlayNotice(tr("%1 from your friends list joined with an older app or through a relay and does not control this computer by themselves. If it is really them, let them in their menu under Players.")
 					.arg(friends_list->FriendName(fp)));
 			}
 		}
