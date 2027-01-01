@@ -456,6 +456,8 @@ class StreamSession : public QObject
 	/** What an invite to a friend shows: invite, web, title, host, game, cover, console, policy, control, players, max, talk. */
 	Q_PROPERTY(QVariantMap coplayInviteCard READ GetCoPlayInviteCard NOTIFY CoPlayChanged)
 	Q_PROPERTY(QString coplayReachText READ GetCoPlayReachText NOTIFY CoPlayChanged)
+	/** As a guest: what we know of who the host is (coplay/hostproof.h), in words; empty as the host. */
+	Q_PROPERTY(QString coplayHostCheck READ GetCoPlayHostCheck NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayReachGood READ GetCoPlayReachGood NOTIFY CoPlayChanged)
 	/**
 	 * Hosting: a friend was in this room (from then on the note that asks to send the link is gone),
@@ -880,6 +882,8 @@ class StreamSession : public QObject
 		bool desktop_for_friends = false;
 		QSet<QString> desktop_by_friends;
 		QSet<QString> desktop_kept_from;
+		/** Friends the host was told about: they joined in a way that only lets them in by hand (GuestInfo::line_certain). */
+		QSet<QString> desktop_asked_about;
 		QSet<int> desktop_kept_from_slots;
 		/** The player a guest is (2..4), 0 if none; 1 for the host. Only in Each their own controller. */
 		int PcPlayerOf(uint8_t slot);
@@ -1396,6 +1400,7 @@ class StreamSession : public QObject
 		QVariantMap GetCoPlayInviteCard() const;
 		/** While sharing: whether friends elsewhere get in without a forwarded port, in a sentence. Empty when there is nothing to say. */
 		QString GetCoPlayReachText() const;
+		QString GetCoPlayHostCheck() const;
 		/** Whether that sentence is good news. */
 		bool GetCoPlayReachGood() const;
 		bool GetCoPlayHadFriend() const;

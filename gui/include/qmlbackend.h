@@ -154,6 +154,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(bool coplayJoining READ coplayJoining NOTIFY coplayJoiningChanged)
     /** Joining a public room whose host lets each newcomer in: the host has to answer. */
     Q_PROPERTY(bool coplayJoinWaiting READ coplayJoinWaiting NOTIFY coplayJoiningChanged)
+    /** Somebody answered who did not show that they made the invite: the host is still looked for. */
+    Q_PROPERTY(bool coplayJoinLooking READ coplayJoinLooking NOTIFY coplayJoiningChanged)
     /** In a streamer's viewer queue (docs/viewer-queue.md): ViewerQueueGuest::State() and "link"; empty when not. */
     Q_PROPERTY(QVariantMap coplayQueue READ coplayQueue NOTIFY coplayQueueChanged)
     Q_PROPERTY(bool reconnecting READ reconnecting NOTIFY reconnectingChanged)
@@ -354,6 +356,7 @@ public:
     // Play Together, see qmlbackend_coplay.cpp
     bool coplayJoining() const { return coplay_joining; }
     bool coplayJoinWaiting() const { return coplay_join_waiting; }
+    bool coplayJoinLooking() const { return coplay_join_looking && !coplay_join_waiting; }
     /** Stops joining: no more waiting for the host. */
     Q_INVOKABLE void coplayCancelJoin();
     /** Address of the stream overlay for OBS; empty while it is switched off. */
@@ -682,6 +685,7 @@ private:
     QTimer *console_reconnect_timer = {};
     bool coplay_joining = false;
     bool coplay_join_waiting = false;
+    bool coplay_join_looking = false;
     std::weak_ptr<coplay::Client> coplay_join_client;
     /** Names this player to a host for as long as the app runs, see coplay::ClientConfig. */
     quint64 coplay_player_id = 0;

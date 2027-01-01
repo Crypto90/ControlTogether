@@ -12,6 +12,7 @@
 #include <coplay/client.h>
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
+#include <coplay/hostproof.h>
 #include <coplay/invite.h>
 #include <coplay/crypto.h>
 #include <coplay/meet.h>
@@ -3801,8 +3802,80 @@ static void PublicRoomAndItsPlace()
 	ct_host_free(h);
 }
 
+/**
+ * An invite that names its host (docs/host-proof.md): the session says that the host was checked, and
+ * somebody else who has the invite is passed by: no "waiting to be let in", the host is still looked for.
+ */
+static void HostIsChecked()
+{
+	InviteKey named;
+	CHECK(InviteKey::Make(named));
+	struct Seen
+	{
+		std::mutex mutex;
+		std::string state;
+		std::atomic<int> waiting{0}, looking{0};
+	};
+	const auto join = [&](const HostConfig &config, int ms, Seen &seen, const char *says) {
+		Host host(config, HostCallbacks());
+		std::string error;
+		CHECK(host.Start(&error));
+		Invite invite;
+		invite.host = "127.0.0.1";
+		invite.port = host.Port();
+		invite.secret = config.secret;
+		ct_callbacks cb{};
+		cb.user = &seen;
+		cb.state = [](void *u, const char *json) {
+			auto *s = static_cast<Seen *>(u);
+			std::lock_guard<std::mutex> lock(s->mutex);
+			s->state = json;
+		};
+		cb.waiting = [](void *u) { static_cast<Seen *>(u)->waiting++; };
+		cb.looking = [](void *u) { static_cast<Seen *>(u)->looking++; };
+		char why[256] = "";
+		ct_session *s = ct_session_new(EncodeInvite(invite).c_str(), "Ava", 0x51, 0, &cb, why, sizeof(why));
+		CHECK(s);
+		if(!s)
+			return;
+		const int in = JoinWithin(s, ms);
+		CHECK((in == 1) == (says != nullptr));
+		ct_session_start(s);
+		if(says)
+			CHECK(WaitFor([&] {
+				std::lock_guard<std::mutex> lock(seen.mutex);
+				return seen.state.find(std::string("\"hostCheck\":\"") + says) != std::string::npos;
+			}, 3000));
+		ct_session_free(s);
+	};
+	HostConfig hc;
+	hc.port = 0;
+	hc.name = "Mika";
+	hc.named_invite = named;
+	hc.secret = named.Invite();
+	Seen checked, old, other;
+	join(hc, 3000, checked, "Host checked: ");
+	HostConfig plain;
+	plain.port = 0;
+	plain.secret = GenerateSecret();
+	join(plain, 3000, old, "Host not checked: ");
+	HostConfig theirs;
+	theirs.port = 0;
+	theirs.secret = named.Invite();
+	theirs.join_policy = JoinPolicy::Ask;
+	join(theirs, 1500, other, nullptr);
+	CHECK(other.looking == 1 && other.waiting == 0);
+}
+
 int main(int argc, char **argv)
 {
+	// "ctmobile-test host": who the host is, alone
+	if(argc > 1 && std::string(argv[1]) == "host")
+	{
+		HostIsChecked();
+		std::printf("ctmobile %s (host): %s\n", ct_version(), failures ? "FAILED" : "all passed");
+		return failures ? 1 : 0;
+	}
 	// "ctmobile-test list": the public room's place on the list alone
 	if(argc > 1 && std::string(argv[1]) == "list")
 	{
@@ -3839,6 +3912,7 @@ int main(int argc, char **argv)
 	PadExtras();
 	GuestExtras();
 	RelayTurnsAway();
+	HostIsChecked();
 	PublicRoomAndItsPlace();
 
 	// A host, as the desktop app runs it while sharing its console

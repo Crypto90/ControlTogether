@@ -66,6 +66,9 @@ func doorWords(_ policy: String) -> String {
 struct JoinWait: Equatable {
     let invite: String
     let waiting: Bool
+    var still = false
+    /// Until the host has answered; still: somebody else did, with its invite.
+    var looking: String { still ? "Still looking for your host…" : "Looking for the host…" }
 }
 
 /// What the list shows: every filter and the order, as the desktop's Join page.
@@ -415,7 +418,7 @@ private struct RoomCard: View {
         HStack(spacing: 12) {
             DotPulse(color: Ct.wait)
             VStack(alignment: .leading, spacing: 2) {
-                Text(j.waiting ? "Waiting for the host to let you in…" : "Looking for the host…").font(Ct.font(14, .heavy))
+                Text(j.waiting ? "Waiting for the host to let you in…" : j.looking).font(Ct.font(14, .heavy))
                     .foregroundColor(Color(hex: 0xFDE4A8))
                 if j.waiting && !room.host.isEmpty {
                     Text("\(room.host) sees your name. You can keep looking around meanwhile.").font(Ct.font(12)).foregroundColor(Ct.textSoft)

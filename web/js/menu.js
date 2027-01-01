@@ -337,6 +337,8 @@ export class StreamMenu {
     // Remote desktop, where the host lets this player control its computer: as in the app
     this.desktopRow = this.switchRow('Control the computer', () => h.onDesktop());
     this.pictureRow = this.switchRow('Picture and sound', () => h.onPicture());
+    // Whether the host has shown that it made the invite (hostproof.js), as in the apps
+    this.hostCheck = el('div', 'mroom-line');
     // Just talk: the lobby or the plain view, as the app's Scenes have them
     this.lobbyRow = this.switchRow('Lobby', () => h.onLobby());
     this.buildMusicNow(h);
@@ -348,7 +350,7 @@ export class StreamMenu {
       onGet: (pack) => this.h.onEmoteGet && this.h.onEmoteGet(pack),
     });
     this.emotePicker.el.hidden = true;
-    room.append(roomHead, this.emotePicker.el, this.musicNow, this.asleepRow, this.lobbyRow, this.desktopRow, this.keyMouseRow, this.pictureRow);
+    room.append(roomHead, this.emotePicker.el, this.musicNow, this.asleepRow, this.lobbyRow, this.desktopRow, this.keyMouseRow, this.pictureRow, this.hostCheck);
 
     // Who plays when one plays at a time: whose turn, its clock, handing on (js/turns.js)
     this.whoBox = el('div', 'mwho');
@@ -1301,6 +1303,11 @@ export class StreamMenu {
     this.voiceSettings.hidden = !v.voice && !v.cam;
     this.layoutSoon();
     this.recoverSoon();
+  }
+
+  /** What we know of who the host is, in words (hostproof.js hostCheckText). */
+  setHostCheck(text) {
+    this.hostCheck.textContent = text;
   }
 
   /**

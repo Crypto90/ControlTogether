@@ -1823,7 +1823,7 @@ class MainActivity : ComponentActivity() {
                         onName = { name = it; prefs.edit().putString("name", it).apply(); friends?.setProfile(it, avatar) },
                         onJoin = { joinProblem = ""; join(it, fromPage = true) },
                         joining = if (s != null && (phase is Phase.Connecting || phase is Phase.Waiting))
-                            net.gamernova.controltogether.ui.JoinWait(lastInvite, phase is Phase.Waiting) else null,
+                            net.gamernova.controltogether.ui.JoinWait(lastInvite, phase is Phase.Waiting, still = (phase as? Phase.Connecting)?.still == true) else null,
                         joinProblem = joinProblem,
                         onCancelJoin = { leave() },
                         tv = tv,

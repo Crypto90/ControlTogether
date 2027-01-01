@@ -89,6 +89,8 @@ data class RoomState(
     /** Who runs the host's viewer queue for their stream (0 the host itself), and the queue while that is us. */
     val queueManager: Int = 0,
     val queue: HostQueue = HostQueue(),
+    /** What we know of who the host is, in words (ctmobile.h). */
+    val hostCheck: String = "",
 ) {
     val me: Player? get() = players.firstOrNull { it.slot == you }
     /** The host lets us run its viewer queue for our stream. */
@@ -152,6 +154,7 @@ data class RoomState(
                 players = players,
                 receivedMs = android.os.SystemClock.uptimeMillis(),
                 rights = o.optJSONObject("rights")?.let { Rights(it.optBoolean("camera", true), it.optBoolean("chat", true), it.optBoolean("queue")) } ?: Rights(),
+                hostCheck = o.optString("hostCheck"),
                 queueManager = o.optInt("queueManager"),
                 queue = HostQueue.parse(o.optJSONObject("queue")),
             )
@@ -199,7 +202,8 @@ data class Stats(
 }
 
 sealed class Phase {
-    data object Connecting : Phase()
+    /** still: somebody else answered with the invite, and the host is still looked for. */
+    data class Connecting(val still: Boolean = false) : Phase()
     data object Waiting : Phase()
     data object Playing : Phase()
     data class Failed(val why: String) : Phase()
@@ -355,7 +359,7 @@ class GuestSession(
     /** Our messages on their way. */
     val pending: StateFlow<List<PendingLine>> = _pending
     private var pendingKey = 0
-    private val _phase = MutableStateFlow<Phase>(Phase.Connecting)
+    private val _phase = MutableStateFlow<Phase>(Phase.Connecting())
     val phase: StateFlow<Phase> = _phase
     private val _room = MutableStateFlow<RoomState?>(null)
     val room: StateFlow<RoomState?> = _room
@@ -690,6 +694,10 @@ class GuestSession(
 
     override fun onWaiting() {
         _phase.value = Phase.Waiting
+    }
+
+    override fun onLooking() {
+        _phase.value = Phase.Connecting(still = true)
     }
 
     override fun onState(json: ByteArray) {

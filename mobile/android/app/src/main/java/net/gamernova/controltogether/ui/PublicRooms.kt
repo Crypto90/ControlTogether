@@ -166,7 +166,10 @@ internal fun controlWords(control: String) = when (control) { "turns" -> "One at
 internal fun doorWords(policy: String) = when (policy) { "ask" -> "Ask to join"; "watch" -> "Join as viewers"; else -> "Join and play" }
 
 /** Joining one now: its invite, whether the host was found and it waits to be let in, the room's title and host where known. */
-data class JoinWait(val invite: String, val waiting: Boolean, val title: String = "", val host: String = "")
+data class JoinWait(val invite: String, val waiting: Boolean, val title: String = "", val host: String = "", val still: Boolean = false) {
+    /** Until the host has answered; still: somebody else did, with its invite. */
+    val looking: String get() = if (still) "Still looking for your host…" else "Looking for the host…"
+}
 
 /**
  * The list of public rooms from the settings (one's own, or off), read again as often as the list
@@ -458,7 +461,7 @@ private fun WaitingInCard(j: JoinWait, host: String, onCancel: () -> Unit) {
         DotPulse(Ct.wait)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(if (!j.waiting) "Looking for the host…" else "Waiting for the host to let you in…", color = Color(0xFFFDE4A8),
+            Text(if (!j.waiting) j.looking else "Waiting for the host to let you in…", color = Color(0xFFFDE4A8),
                 style = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold))
             if (j.waiting && host.isNotBlank()) Text("$host sees your name. You can keep looking around meanwhile.", color = Ct.textSoft,
                 modifier = Modifier.padding(top = 2.dp), style = TextStyle(fontFamily = Jakarta, fontSize = 12.sp))

@@ -154,7 +154,7 @@ internal fun JoinPage(
                 val who = joiningTitle.ifEmpty { host.first }
                 NoteBox(
                     when {
-                        !joining!!.waiting -> "Looking for the host…"
+                        !joining!!.waiting -> joining.looking
                         joiningTitle.isNotEmpty() -> "Waiting for the host of “$joiningTitle” to let you in…"
                         who.isNotEmpty() -> "Waiting for $who to let you in…"
                         else -> "Waiting for the host to let you in…"

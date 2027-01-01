@@ -5,10 +5,14 @@
 // the companion (companion/link.js). Nothing but the two notes passes a server.
 
 import { hex } from './bytes.js';
+import { isProvable } from './hostproof.js';
 import * as meet from './meet.js';
 import { PROTOCOL_VERSION } from './proto.js';
 
 export const STUN_SERVERS = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
+
+/** A host that lets no browsers in says so in its note: this long it may still change its mind, as while it starts. */
+const NO_BROWSERS_MS = 4000;
 
 const nowMs = () => performance.now();
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -16,7 +20,8 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 /**
  * Why the way did not work out: `kind` is 'unsupported', 'routers' (found, and the two routers could not connect),
  * 'meet' (`detail`: what went wrong at the meeting point), 'no-web' (the app is there and does not answer browsers),
- * 'no-host', 'version' (`detail`: the app's version of the protocol) or 'cancelled'.
+ * 'no-host', 'unproven' (somebody is there, but did not show that they are the host the invite names), 'version'
+ * (`detail`: the app's version of the protocol) or 'cancelled'.
  */
 export class ReachError extends Error {
   constructor(kind, detail = '') {
@@ -27,7 +32,8 @@ export class ReachError extends Error {
 }
 
 /**
- * Finds the app that has this key and opens the data channel to it.
+ * Finds the app that has this key and opens the data channel to it. An invite that names its host (hostproof.js) leads
+ * to that host alone: only notes it signed count, and this browser leaves its own once there is one.
  * @param {object} way
  * @param {Uint8Array} way.secret the key of the invite or of the companion's link
  * @param {string} way.meetUrl
@@ -41,8 +47,9 @@ export class ReachError extends Error {
  * @param {function} way.lost the connection ended after it had been there
  * @param {function} [way.status] (text) how far it is
  * @param {AbortSignal} way.signal
- * @returns {Promise<{pc: RTCPeerConnection, dc: RTCDataChannel, own: Uint8Array, other: Uint8Array}>} with the channel
- *   open; own and other: the fingerprints of the two certificates it was made with, this browser's and the app's
+ * @returns {Promise<{pc: RTCPeerConnection, dc: RTCDataChannel, own: Uint8Array, other: Uint8Array, host: Uint8Array|null}>}
+ *   with the channel open; own and other: the fingerprints of the two certificates it was made with, this browser's and
+ *   the app's; host: the public key of the host that was checked, null where the invite names none
  * @throws {ReachError}
  */
 export async function reach(way) {
@@ -51,6 +58,8 @@ export async function reach(way) {
   const peerId = crypto.getRandomValues(new Uint8Array(8));
   peerId[0] |= 1; // never all zeros
   const myId = hex(peerId);
+  // A companion's key names nobody
+  const named = !way.anyProtocol && await isProvable(way.secret) ? way.secret : null;
 
   status('Getting ready…');
   const stun = way.stun || '';
@@ -100,6 +109,8 @@ export async function reach(way) {
   const started = nowMs();
   let note = '';
   let hostSeen = false;
+  let host = null;
+  let noBrowsersMs = 0;
   let answered = false;
   let answeredMs = 0;
   let hostProtocol = 0;
@@ -114,16 +125,18 @@ export async function reach(way) {
     if (failed || (answered && nowMs() - answeredMs > 25000)) throw new ReachError('routers');
     if (!answered && elapsed > 20000) {
       if (meetFailures > 3 && !hostSeen) throw new ReachError('meet', meetProblem);
-      throw new ReachError(hostSeen ? 'no-web' : 'no-host');
+      throw new ReachError(!hostSeen ? 'no-host' : named && !host ? 'unproven' : 'no-web');
     }
+    if (noBrowsersMs && nowMs() - noBrowsersMs > NO_BROWSERS_MS) throw new ReachError('no-web');
 
     if (noteStale) {
       noteStale = false;
       note = await meet.sealOffer(noteKey, { peerId, fingerprint: mine.fingerprint, mid: mine.mid, side: mine.side });
     }
     let reply = null;
+    const known = !named || host;
     try {
-      reply = await meet.visit(way.meetUrl, room, peerId, note, way.signal);
+      reply = await meet.visit(way.meetUrl, room, peerId, known ? note : '', way.signal);
       meetFailures = 0;
     } catch (e) {
       if (way.gone()) break;
@@ -133,8 +146,12 @@ export async function reach(way) {
     if (reply) {
       if (reply.notes.length) hostSeen = true;
       for (const text of reply.notes) {
-        const answers = await meet.openAnswers(noteKey, text);
-        if (!answers) continue;
+        const answers = await meet.openAnswers(noteKey, text, named);
+        if (!answers || (named && !answers.proof)) continue;
+        if (named) {
+          host = answers.proof.host;
+          noBrowsersMs = answers.proof.noBrowsers ? noBrowsersMs || nowMs() : 0;
+        }
         hostProtocol = answers.protocol;
         const answer = answers.answers.find((a) => a.peerId === myId);
         if (!answer) continue;
@@ -160,11 +177,13 @@ export async function reach(way) {
       }
     }
     if (!way.anyProtocol && hostProtocol && hostProtocol !== PROTOCOL_VERSION) throw new ReachError('version', hostProtocol);
+    // The host is there: now it can have this browser's note
+    if (!known && host) continue;
     if (!opened) await Promise.race([woken(), sleep(meetFailures ? 1500 : 700)]);
   }
   if (way.gone()) throw new ReachError('cancelled');
 
   // The note has done its work
   meet.visit(way.meetUrl, room, peerId, '', way.signal).catch(() => {});
-  return { pc, dc, own: mine.fingerprint, other };
+  return { pc, dc, own: mine.fingerprint, other, host };
 }

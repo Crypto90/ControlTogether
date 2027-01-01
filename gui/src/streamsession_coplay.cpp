@@ -1964,6 +1964,12 @@ void StreamSession::CoPlayKeyWentToStrangers()
 		coplay->settings->SetCoPlaySecretWithStrangers(QString::fromStdString(coplay::SecretToString(coplay->invite_secret)));
 }
 
+QString StreamSession::GetCoPlayHostCheck() const
+{
+	const std::shared_ptr<coplay::Client> client = CoPlayClient();
+	return client ? QString::fromUtf8(coplay::HostCheckText(client->HostChecked())) : QString();
+}
+
 QString StreamSession::GetCoPlayReachText() const
 {
 	if(!IsCoPlayHosting())

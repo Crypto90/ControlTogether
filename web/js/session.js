@@ -6,6 +6,7 @@
 // only the two notes that set the connection up pass a server.
 
 import { bytesEqual, concat } from './bytes.js';
+import { checkNewKey, nonceOfBrowser } from './hostproof.js';
 import { ReachError, reach } from './reach.js';
 import * as P from './proto.js';
 import { FrameAssembler } from './video.js';
@@ -217,6 +218,9 @@ export class Session {
     this.emotesSeen = [];
     /** The number of the last new key of the invite taken (onNewKey). */
     this.newKeyNumber = 0;
+    this.newKeySecret = null;
+    /** With an invite that names its host (hostproof.js): the host's public key, the invite we came with and our Hello's nonce. */
+    this.proven = null;
     /** Handing control on: sent a few times, until the state shows it is done. */
     this.controlSeq = 0;
     this.controlOut = null;
@@ -249,8 +253,9 @@ export class Session {
       throw new JoinError('This browser has no WebRTC, which the direct connection to the host needs.', 'unsupported');
     }
     const { secret, meetUrl, stun } = this.options;
+    let way;
     try {
-      await reach({
+      way = await reach({
         secret, meetUrl, stun, label: 'psrpt',
         // Like UDP: no order, nothing sent again. The protocol repairs what it needs itself.
         channel: { ordered: false, maxRetransmits: 0 },
@@ -269,18 +274,26 @@ export class Session {
         'no-web': 'The host is sharing, but its app did not answer a web browser. '
           + 'It needs a version that lets friends join from a browser, with "Browsers allowed" switched on on its Host page.',
         'no-host': 'No answer from the host, and it is not at the meeting point either. Check the link, and that the host is sharing right now.',
+        unproven: 'Somebody is there with this invite, but could not show that they made it, or does not let web browsers in. Ask your host.',
         version: versionMessage(Number(e.detail) || 0),
         cancelled: 'Cancelled',
       }[e.kind] || e.message, e.kind);
     }
 
     this.status('Connected, saying hello…');
-    await this.handshake();
+    // It names both certificates: the host sees that nobody sits in between
+    const nonce = await nonceOfBrowser(way.other, way.own);
+    if (way.host) this.proven = { host: way.host, secret, nonce };
+    await this.handshake(nonce);
   }
 
-  async handshake() {
+  /** Whether the host has shown that it made the invite we came with; false where the invite cannot tell. */
+  get hostChecked() {
+    return !!this.proven;
+  }
+
+  async handshake(nonce = crypto.getRandomValues(new Uint8Array(16))) {
     const dc = this.dc;
-    const nonce = crypto.getRandomValues(new Uint8Array(16));
     // A host that asks whether we are its friend binds the answer to it (onFriendAsk)
     this.helloNonce = nonce;
     // That we support the project: the looks server's proof, signed for this Hello (never the key)
@@ -989,11 +1002,12 @@ export class Session {
         // The host made a new invite: the one we came with leads in no more, this key does
         const k = P.readNewKey(payload);
         if (!k) break;
-        // Always acknowledged: the earlier answer may have been lost
-        this.send(P.u32Frame(P.PT.NewKeyAck, k.number));
-        if (k.number <= this.newKeyNumber) break; // the same again, or an older one that comes late
-        this.newKeyNumber = k.number;
-        if (this.h.onNewKey) this.h.onNewKey(k.secret);
+        if (!this.proven || (k.number === this.newKeyNumber && bytesEqual(k.secret, this.newKeySecret))) this.takeNewKey(k);
+        else if (k.number > this.newKeyNumber) {
+          // Of a host that showed who it is, one counts only if the host says so itself
+          const own = payload.slice();
+          checkNewKey(own, this.proven).then((good) => { if (good && !this.closed) this.takeNewKey(k); });
+        }
         break;
       }
       case P.PT.Bye: {
@@ -1005,6 +1019,15 @@ export class Session {
       default:
         break;
     }
+  }
+
+  takeNewKey(k) {
+    // Always acknowledged: the earlier answer may have been lost
+    this.send(P.u32Frame(P.PT.NewKeyAck, k.number));
+    if (k.number <= this.newKeyNumber) return; // the same again, or an older one that comes late
+    this.newKeyNumber = k.number;
+    this.newKeySecret = k.secret;
+    if (this.h.onNewKey) this.h.onNewKey(k.secret);
   }
 
   /**

@@ -289,7 +289,7 @@ void RequestKey(Session *s);
 struct Session
 {
 	jobject listener = nullptr; // global
-	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks, on_cam, on_music, on_inputs, on_console;
+	jmethodID on_waiting, on_looking, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks, on_cam, on_music, on_inputs, on_console;
 	jmethodID on_emote = nullptr;
 	jshortArray pcm = nullptr; // global, reused
 	ct_session *session = nullptr;
@@ -364,6 +364,14 @@ void OnWaiting(void *user)
 	JNIEnv *env = Env();
 	if(env && !s->closing)
 		env->CallVoidMethod(s->listener, s->on_waiting);
+}
+
+void OnLooking(void *user)
+{
+	Session *s = Session::Of(user);
+	JNIEnv *env = Env();
+	if(env && !s->closing)
+		env->CallVoidMethod(s->listener, s->on_looking);
 }
 
 void OnState(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_state, json); }
@@ -502,6 +510,7 @@ Session *NewSession(JNIEnv *env, jobject listener)
 	s->listener = env->NewGlobalRef(listener);
 	jclass c = env->GetObjectClass(listener);
 	s->on_waiting = env->GetMethodID(c, "onWaiting", "()V");
+	s->on_looking = env->GetMethodID(c, "onLooking", "()V");
 	s->on_state = env->GetMethodID(c, "onState", "([B)V");
 	s->on_chat = env->GetMethodID(c, "onChat", "([B)V");
 	s->on_audio = env->GetMethodID(c, "onAudio", "(I[SIII)V");
@@ -525,6 +534,7 @@ ct_callbacks CallbacksOf(Session *s)
 	cb.user = s;
 	cb.http_post = HttpPost;
 	cb.waiting = OnWaiting;
+	cb.looking = OnLooking;
 	cb.state = OnState;
 	cb.video_config = OnVideoConfig;
 	cb.video_frame = OnVideoFrame;

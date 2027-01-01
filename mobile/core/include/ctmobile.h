@@ -191,6 +191,11 @@ typedef struct ct_callbacks
 	 * {"keep":true}: the right stick pressed while Create is held, the player's own Save clip (ctclip.h).
 	 */
 	void (*emote)(void *user, const char *json);
+	/*
+	 * Somebody answered who did not show that they made the invite, which names its host
+	 * (docs/host-proof.md): "Still looking for your host". ct_session_connect goes on looking.
+	 */
+	void (*looking)(void *user);
 } ct_callbacks;
 
 /* For http_post: the meeting point's answer. */

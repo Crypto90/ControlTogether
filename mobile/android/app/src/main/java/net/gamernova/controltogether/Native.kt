@@ -322,6 +322,8 @@ object Native {
 /** What the native side tells a session; called from its threads. Texts come as UTF-8 bytes. */
 interface SessionListener {
     fun onWaiting()
+    /** Somebody answered who did not show that they made the invite: the host is still looked for. */
+    fun onLooking()
     fun onState(json: ByteArray)
     fun onChat(json: ByteArray)
     /** stream: 0 the game, 1 the room's music, 16 + slot a player's voice. */

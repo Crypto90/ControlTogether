@@ -1068,7 +1068,7 @@ object LiveStream {
             o.put("justTalk", talkOnly)
             val phase = s.phase.value
             if (phase is Phase.Ended) o.put("reconnecting", phase.reason == Native.END_HOST_RECONNECTING)
-            if (phase == Phase.Connecting) o.put("reconnecting", true)
+            if (phase is Phase.Connecting) o.put("reconnecting", true)
             // The host lets us run its viewer queue for our stream (docs/viewer-queue.md): its card on our stream, "Play with" us
             o.put("room", if (s.room.value?.runsQueue == true) JSONObject().put("queue", s.queueJson) else JSONObject())
         } else if (c != null || h?.device == true) {

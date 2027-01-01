@@ -199,11 +199,11 @@ struct PlayView: View {
 
     @ViewBuilder private var overlay: some View {
         switch session.phase {
-        case .connecting:
+        case .connecting, .stillLooking:
             centre {
                 ProgressView().tint(Ct.focus).scaleEffect(1.3)
                 Text("Joining…").font(Ct.font(17, .bold)).foregroundColor(Ct.text).padding(.top, 16)
-                Text("Looking for your friend's session").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                Text(session.phase == .stillLooking ? "Still looking for your host: somebody else answered" : "Looking for your friend's session").font(Ct.font(14)).foregroundColor(Ct.textSoft)
                 Button("Cancel") { model.leave() }.buttonStyle(CtButtonStyle(primary: false)).padding(.top, 18)
             }
         case .waiting:
@@ -398,6 +398,10 @@ struct PlayView: View {
                 PanelSwitch(title: "Picture and sound",
                             text: session.pictureAndSound ? "The game here too, as the host sends it" : "Controller only: your controller plays along, rumble too",
                             on: session.pictureAndSound, id: "play.pictureandsound") { session.setPictureAndSound($0) }
+            }
+            // Whether the host has shown that it made the invite (docs/host-proof.md)
+            if !r.hostCheck.isEmpty {
+                Text(r.hostCheck).font(Ct.font(12)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
             }
             if r.desktop {
                 PanelSwitch(title: "Control the computer",

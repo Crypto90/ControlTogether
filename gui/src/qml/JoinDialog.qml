@@ -22,6 +22,8 @@ FocusScope {
 
     readonly property bool joining: !!Chiaki.coplayJoining
     readonly property bool waiting: !!Chiaki.coplayJoinWaiting
+    /** What is said until the host has answered. */
+    readonly property string lookingText: Chiaki.coplayJoinLooking ? qsTr("Still looking for your host…") : qsTr("Looking for the host…")
     /** The room being joined from the list, for what is said while waiting. */
     property string joiningTitle: ""
     /** The invite of the room being joined from the list; empty when joined with an invite. */
@@ -784,7 +786,7 @@ FocusScope {
                               ? (dialog.joiningTitle ? qsTr("Waiting for the host of \"%1\" to let you in…").arg(dialog.joiningTitle)
                                  : dialog.inviteHost.name ? qsTr("Waiting for %1 to let you in…").arg(dialog.inviteHost.name)
                                                           : qsTr("Waiting for the host to let you in…"))
-                              : qsTr("Looking for the host…")
+                              : dialog.lookingText
                     }
 
                     C.PillButton {
@@ -2258,7 +2260,7 @@ FocusScope {
                                         font.pixelSize: 14
                                         font.weight: Font.ExtraBold
                                         color: "#fde4a8"
-                                        text: !dialog.waiting ? qsTr("Looking for the host…")
+                                        text: !dialog.waiting ? dialog.lookingText
                                             : roomCard.modelData.host ? qsTr("Waiting for %1 to let you in…").arg(roomCard.modelData.host)
                                             : qsTr("Waiting for the host of \"%1\" to let you in…").arg(roomCard.modelData.title)
                                     }

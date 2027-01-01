@@ -235,6 +235,15 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
             emit coplayJoiningChanged();
         }, Qt::QueuedConnection);
     };
+    // Somebody else answers first who has the invite: say that their host is still looked for
+    config.on_looking = [this]() {
+        QMetaObject::invokeMethod(this, [this] {
+            if (!coplay_joining)
+                return;
+            coplay_join_looking = true;
+            emit coplayJoiningChanged();
+        }, Qt::QueuedConnection);
+    };
 
     auto client = std::make_shared<coplay::Client>(config);
     coplay_join_client = client;
@@ -259,6 +268,7 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         watcher->deleteLater();
         coplay_joining = false;
         coplay_join_waiting = false;
+        coplay_join_looking = false;
         coplay_join_client.reset();
         emit coplayJoiningChanged();
         if (failure == QLatin1String("Cancelled")) {

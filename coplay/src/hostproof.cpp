@@ -307,6 +307,21 @@ bool AnswerConfirmed(const std::vector<uint8_t> &body, const AnswerProof &proof,
 	return CRYPTO_memcmp(mac.data(), body.data() + proof.confirmation_at, mac.size()) == 0;
 }
 
+const char *HostCheckText(HostCheck check)
+{
+	switch(check)
+	{
+		case HostCheck::Checked:
+			return "Host checked: it is the one who made your invite.";
+		case HostCheck::OlderRelay:
+			return "Host checked: it is the one who made your invite. Its relay is older: somebody who has the invite and sits on the way "
+				"could listen in or change what arrives.";
+		case HostCheck::NotPossible:
+			break;
+	}
+	return "Host not checked: this invite cannot show who made it.";
+}
+
 // ------------------------------------------------------------------ notes at the meeting point
 
 static std::vector<uint8_t> NoteStatement(NoteKind kind, uint8_t flags, const uint8_t *note, size_t size)

@@ -183,6 +183,9 @@ enum class HostCheck : uint8_t
 	OlderRelay = 2    // it is who made the invite; the relay between still takes its keys from the invite
 };
 
+/** That in words, for a session's details; the page says the same (web/js/hostproof.js hostCheckText). */
+const char *HostCheckText(HostCheck check);
+
 // ------------------------------------------------------------------ notes at the meeting point
 
 /**

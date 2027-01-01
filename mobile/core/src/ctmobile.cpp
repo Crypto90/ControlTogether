@@ -768,6 +768,8 @@ struct ct_session
 	std::string StateNowLocked() const
 	{
 		std::string j = StateJson(state, has_picture ? &picture : nullptr);
+		if(const Client *client = C())
+			j.insert(j.size() - 1, ",\"hostCheck\":\"" + std::string(HostCheckText(client->HostChecked())) + "\"");
 		if(queue_managing)
 		{
 			const uint64_t now = SteadyMs();
@@ -1174,6 +1176,10 @@ ct_session *ct_session_new(const char *invite_text, const char *name, uint64_t p
 	c.on_waiting = [s] {
 		if(s->cb.waiting)
 			s->cb.waiting(s->cb.user);
+	};
+	c.on_looking = [s] {
+		if(s->cb.looking)
+			s->cb.looking(s->cb.user);
 	};
 	return s;
 }

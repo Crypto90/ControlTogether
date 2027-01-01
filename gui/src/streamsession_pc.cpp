@@ -632,7 +632,19 @@ void StreamSession::CoPlayApplyFriendsDesktop()
 		if(desktop_kept_from_slots.remove(g.slot))
 			desktop_kept_from.insert(fp);
 		const bool friend_now = friends_list->IsFriend(fp);
-		if(!g.desktop && friend_now && !desktop_kept_from.contains(fp))
+		if(!g.desktop && friend_now && !desktop_kept_from.contains(fp) && !g.line_certain)
+		{
+			// Their proof came over a connection somebody else could sit on (an older app, a relay): the host decides by hand
+			if(!desktop_asked_about.contains(fp))
+			{
+				desktop_asked_about.insert(fp);
+				CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: %s, on your friends list as %s, joined with an older app or through a relay: only by hand",
+					g.name.c_str(), qPrintable(friends_list->FriendName(fp)));
+				emit CoPlayNotice(tr("%1 is on your friends list, but joined with an older app or through a relay. To let them control this computer, choose them under Players.")
+					.arg(friends_list->FriendName(fp)));
+			}
+		}
+		else if(!g.desktop && friend_now && !desktop_kept_from.contains(fp))
 		{
 			if(!CoPlayGiveDesktop(g.slot, true))
 			{
