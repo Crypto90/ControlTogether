@@ -998,6 +998,18 @@ Rectangle {
                     text: problem
                 }
 
+                // As a guest: whether the host has shown that it made the invite (docs/host-proof.md)
+                Text {
+                    readonly property string check: panel.guest && panel.active ? (panel.session.coplayHostCheck || "") : ""
+                    Layout.fillWidth: true
+                    visible: check.length > 0
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 12
+                    color: C.Theme.textDim
+                    textFormat: Text.PlainText
+                    text: check
+                }
+
                 // While sharing: whether friends elsewhere get in without a forwarded port
                 Text {
                     readonly property string reach: panel.hosting ? (panel.session.coplayReachText || "") : ""
@@ -1068,7 +1080,7 @@ Rectangle {
                     visible: panel.hosting && panel.session.coplayDesktopPossible
                     enabled: friendsOn || checked
                     title: gameComputer ? qsTr("Friends may control the game computer") : qsTr("Friends may control this computer")
-                    subtitle: friendsOn || checked ? qsTr("Everybody on your friends list who joins can use the pointer and keys. Only for this session.")
+                    subtitle: friendsOn || checked ? qsTr("Everybody on your friends list who joins directly with a current app can use the pointer and keys. Others: let them in their menu. Only for this session.")
                                                    : qsTr("Switch on friends first: only people on your friends list get it.")
                     checked: panel.hosting && panel.session.coplayFriendsDesktop
                     onToggled: panel.session.coplayFriendsDesktop = checked

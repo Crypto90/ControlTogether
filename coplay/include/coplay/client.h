@@ -17,6 +17,7 @@
 #include "blob.h"
 #include "crypto.h"
 #include "friends_crypto.h"
+#include "hostproof.h"
 #include "invite.h"
 #include "media.h"
 #include "meet.h"
@@ -90,6 +91,11 @@ struct ClientConfig
 	 * guest in first. Connect() goes on waiting.
 	 */
 	std::function<void()> on_waiting;
+	/**
+	 * Called once, as on_waiting, when somebody says so who does not show that they made this invite,
+	 * which names its host (hostproof.h): a relay whose door is full, for one. Connect() goes on looking.
+	 */
+	std::function<void()> on_looking;
 	/** The session counts as lost after this long without a packet from the host. */
 	uint32_t host_timeout_ms = 6000;
 	FrameAssembler::Config assembler;
@@ -206,6 +212,10 @@ class Client
 		bool Connect(std::string *error);
 		/** Whether the host answered under an address that was not in the invite. Valid after Connect() succeeded. */
 		bool ViaMeetingPoint() const { return via_meeting_point; }
+		/** What we know of who the host is (hostproof.h), once connected. */
+		HostCheck HostChecked() const { return host_check; }
+		/** The session's keys are its own: the invite alone does not open what goes over the line. */
+		bool FreshKeys() const { return fresh_keys; }
 		void CancelConnect() { cancel_connect = true; }
 		bool IsConnected() const { return connected; }
 		/** What the host said about the session. Valid after Connect() succeeded. */
@@ -416,6 +426,11 @@ class Client
 		uint32_t delay_ms = 0;
 		UdpSocket::Filter simulated_filter = UdpSocket::Filter::None;
 		bool via_meeting_point = false;
+		// Who the host is, as it showed when we joined: a new invite has to come from the same one
+		HostCheck host_check = HostCheck::NotPossible;
+		bool fresh_keys = false;
+		HostPub joined_host{};
+		Secret joined_secret{};
 
 		// Network thread only
 		FrameAssembler assembler;

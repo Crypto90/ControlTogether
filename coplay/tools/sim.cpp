@@ -11,6 +11,7 @@
 #include <coplay/crypto.h>
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
+#include <coplay/hostproof.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
 #include <coplay/companion.h>
@@ -72,6 +73,7 @@ static void Usage()
 		"      --port N            (default %u)\n"
 		"      --address HOST      address written into the invite (default 127.0.0.1)\n"
 		"      --secret TEXT       reuse a session key instead of generating one\n"
+		"      --named             the invite names this host, and guests check that it is the one (docs/host-proof.md)\n"
 		"      --name NAME\n"
 		"      --avatar FILE       picture shown to the other players (JPEG, PNG or WebP, at most\n"
 		"                          48 KB and 1024 pixels a side)\n"
@@ -198,6 +200,8 @@ struct Options
 	int turn_seconds = 600;
 	/** A viewer queue's ticket the host holds (--ticket, docs/viewer-queue.md), and its door: who comes without one knocks. */
 	std::string ticket;
+	/** An invite that names its host (coplay/hostproof.h). */
+	bool named = false;
 	bool may_pass = false;
 	int give = -1;
 	bool no_system_buttons = false;
@@ -252,6 +256,7 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--size") { if(!value(o.size)) return false; }
 		else if(a == "--address") { if(!value(o.address)) return false; }
 		else if(a == "--secret") { if(!value(o.secret)) return false; }
+		else if(a == "--named") o.named = true;
 		else if(a == "--name") { if(!value(o.name)) return false; }
 		else if(a == "--mode") { if(!value(o.mode)) return false; }
 		else if(a == "--who") { if(!value(o.who)) return false; }
@@ -645,6 +650,15 @@ static int RunHost(const Options &o)
 			std::fprintf(stderr, "--secret is not a valid session key\n");
 			return 2;
 		}
+	}
+	else if(o.named)
+	{
+		if(!InviteKey::Make(config.named_invite))
+		{
+			std::fprintf(stderr, "--named: no key could be made\n");
+			return 1;
+		}
+		config.secret = config.named_invite.Invite();
 	}
 	else
 		config.secret = GenerateSecret();
@@ -1523,6 +1537,9 @@ static int RunGuest(const Options &o)
 	}
 	std::printf("Connected after %llu ms, %s\n", static_cast<unsigned long long>(NowMs() - connect_started),
 		client.ViaMeetingPoint() ? "under an address from the meeting point" : "under the address in the invite");
+	std::printf("The host: %s; the session's keys: %s\n",
+		client.HostChecked() == HostCheck::Checked ? "checked" : client.HostChecked() == HostCheck::OlderRelay ? "checked, over an older relay" : "cannot be checked",
+		client.FreshKeys() ? "its own" : "the invite's");
 	const WelcomePayload &welcome = client.Welcome();
 	static const char *codecs[] = { "H.264", "H.265", "H.265 HDR" };
 	std::printf("Joined \"%s\" at %s as player %u: %s %ux%u @ %u fps\n", welcome.host_name.c_str(),

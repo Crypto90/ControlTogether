@@ -66,6 +66,11 @@ std::string RoomTakenText()
 		"off the list now. Make a new invite, and it goes back on the list with that one.";
 }
 
+const char *const kUnprovenHostText = "Somebody answered who cannot show that they made this invite, so you were not connected. "
+	"Ask your host for a new invite.";
+const char *const kOtherDayText = "What the host left at the meeting point is from another day. Check that the date and time are right "
+	"on both devices, and that the host is sharing right now.";
+
 std::string GuestUnreachedText(uint16_t port, bool own_router)
 {
 	return std::string("The host is sharing, but your two routers could not connect. Try these, easiest first:\n")

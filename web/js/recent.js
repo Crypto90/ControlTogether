@@ -9,7 +9,8 @@
 // of it. The invites stay in this browser, like the app keeps them on its computer.
 
 import { base64UrlDecode, base64UrlEncode } from './bytes.js';
-import { deriveSession, parseInvite, visit } from './meet.js';
+import { isProvable } from './hostproof.js';
+import { deriveSession, openAnswers, parseInvite, visit } from './meet.js';
 
 export const MAX_RECENT = 8;
 export const RECENT_KEY = 'psrpt.recent';
@@ -163,11 +164,14 @@ export async function lookForHost(entry, pageIsLocal = false, signal = undefined
   const invite = parseInvite(entry.invite, pageIsLocal);
   if (!invite) return UNKNOWN;
   try {
-    const { room } = await deriveSession(invite.secret);
+    const { room, noteKey } = await deriveSession(invite.secret);
     // A new id every time, and an empty note: nothing of ours stays there
     const id = crypto.getRandomValues(new Uint8Array(8));
     const answer = await visitFn(invite.meetUrl, room, id, '', signal);
-    return answer.notes.some(isHostNote) ? OPEN : CLOSED;
+    if (!await isProvable(invite.secret)) return answer.notes.some(isHostNote) ? OPEN : CLOSED;
+    // An invite that names its host: only what that host signed shows that it is there
+    const notes = await Promise.all(answer.notes.map((text) => openAnswers(noteKey, text, invite.secret)));
+    return notes.some((n) => n && n.proof) ? OPEN : CLOSED;
   } catch (e) {
     return UNKNOWN;
   }

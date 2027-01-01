@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "crypto.h"
+#include "hostproof.h"
 #include "socket.h"
 #include "stun.h"
 
@@ -82,6 +83,10 @@ struct MeetNote
 	/** Counts up when the addresses change. */
 	uint32_t seq = 0;
 	std::vector<MeetCandidate> candidates;
+	/** A host's, opened with an invite that names its host: that host made this note (hostproof.h). */
+	bool proven = false;
+	/** That host's, and from another day: not proven (NoteCheck::OtherDay). */
+	bool other_day = false;
 
 	bool SameAddresses(const MeetNote &o) const;
 };
@@ -89,7 +94,7 @@ struct MeetNote
 /** The name of the session at the meeting point: kMeetRoomIdLength characters. */
 std::string MeetRoomId(const Secret &secret);
 /** @param text the sealed note in the form it is sent in (base64url) */
-bool SealMeetNote(const Secret &secret, const MeetNote &note, std::string &text);
+bool SealMeetNote(const InviteKey &key, const MeetNote &note, std::string &text, uint32_t minute = NoteMinute());
 /** @return false if the text was not sealed with this secret, was changed, or makes no sense */
 bool OpenMeetNote(const Secret &secret, const std::string &text, MeetNote &note);
 
@@ -170,7 +175,8 @@ enum class HostLook
  * joined before. One request as a guest that leaves no note: nothing of ours
  * stays at the meeting point, and the host learns nothing of it. A sharing host
  * keeps its note there (MeetWorker); a host that shares without a meeting point
- * is never found this way. Blocks for as long as post does.
+ * is never found this way. Of an invite that names its host only that host's own note counts
+ * (hostproof.h). Blocks for as long as post does.
  */
 HostLook LookForHost(const std::string &url, const HttpPost &post, const Secret &secret, std::string *error = nullptr);
 
@@ -214,6 +220,8 @@ struct MeetConfig
 	 * is its own (MeetHostToken()).
 	 */
 	uint32_t host_retry_ms = 3000;
+	/** How often a host whose invite names it signs its notes again, which count for a day (hostproof.h). */
+	uint32_t sign_again_ms = 3600000;
 	uint32_t guest_retry_ms = 1500;
 	/** How long a host keeps sending to the addresses of a guest it has found. */
 	uint32_t punch_ms = 6000;
@@ -291,7 +299,7 @@ class MeetWorker
 		 */
 		using OnOtherNotes = std::function<void(const std::vector<std::string> &)>;
 
-		MeetWorker(const MeetConfig &config, const Secret &secret, MeetRole role, OnNotes on_notes,
+		MeetWorker(const MeetConfig &config, const InviteKey &secret, MeetRole role, OnNotes on_notes,
 			OnOtherNotes on_other_notes = nullptr);
 		/** Stops; returns when the thread has ended. */
 		~MeetWorker();
@@ -300,18 +308,22 @@ class MeetWorker
 
 		/** The note to keep there from now on. Nothing is sent before the first one is set. */
 		void SetNote(const MeetNote &note);
+		/** A guest's: looks for the host without leaving a note, until one is set. */
+		void Look();
 		/**
 		 * A second note to keep there next to the first, already sealed by the caller
 		 * (a host's answers to browsers, web.h). Empty takes it away again. It costs one
 		 * more request per round, so it is only set while it is needed.
+		 * @param of the invite it is sealed with: with another one by now (SetSecret()) the note is dropped
+		 * @param again makes the same note signed anew, if it is signed
 		 */
-		void SetExtraNote(const std::string &text);
+		void SetExtraNote(const std::string &text, const Secret *of = nullptr, std::function<std::string()> again = nullptr);
 		/**
 		 * Another invite's key: the note moves to that key's room at once, and the one in the
 		 * old room is taken away, so that an old invite does not even find the host any more.
-		 * The extra note goes (it was sealed with the old key); the caller sets a new one.
+		 * The extra note goes as well (it was sealed with the old key); the caller sets a new one.
 		 */
-		void SetSecret(const Secret &secret);
+		void SetSecret(const InviteKey &secret);
 		/** For the day's totals, told with the next request: friends who got in, and tries that could not. */
 		void Tell(uint32_t friends_in, bool first_friend, uint32_t friends_out);
 		/** The meeting point has counted this room (also when it does not answer any more, and after Stop()). */
@@ -328,19 +340,23 @@ class MeetWorker
 
 	private:
 		void Run();
+		/** With mutex: signs the notes again once it is time. */
+		void SignAgain();
 
 		/** For the constructor: a host's config with a key of its own, if the app gave none. */
 		static MeetConfig WithHostKey(MeetConfig config);
 
 		const MeetConfig config;
 		// with mutex: they change with SetSecret()
-		Secret secret;
+		InviteKey secret;
 		const MeetRole role;
 		const OnNotes on_notes;
 		const OnOtherNotes on_other_notes;
 		std::string room;
 		/** A room to take our note out of, once (SetSecret()); empty when there is none. */
 		std::string leave_room;
+		/** And the extra note with it. */
+		bool leave_extra = false;
 		/** The note as it is, for sealing it again with a new key. */
 		MeetNote plain_note;
 		uint64_t sender_id = 0;
@@ -355,6 +371,9 @@ class MeetWorker
 		bool note_new = false;
 		std::string note_text;
 		std::string extra_text;
+		std::function<std::string()> extra_again;
+		/** By the clock on the wall, which goes on while the computer sleeps. */
+		int64_t signed_ms = 0;
 		/** The extra note differs from what the meeting point has. */
 		bool extra_new = false;
 		/** The meeting point holds an extra note of ours. */

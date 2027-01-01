@@ -6,6 +6,7 @@
 
 import { withOldScheme } from './scheme.js';
 import { Reader, Writer, base64UrlDecode, base64UrlEncode, hex } from './bytes.js';
+import { checkNote } from './hostproof.js';
 import { PROTOCOL_VERSION } from './proto.js';
 import { DEFAULT_MEET_URL } from './servers.js';
 
@@ -114,14 +115,16 @@ export async function sealOffer(noteKey, offer) {
 
 /**
  * A host's note with its answers to the browsers that are on their way in.
- * @returns {Promise<{protocol: number, fingerprint: Uint8Array, answers: object[]}|null>}
+ * @param {Uint8Array} [secret] an invite that names its host (hostproof.js isProvable()): the note is checked against it
+ * @returns {Promise<{protocol: number, fingerprint: Uint8Array, answers: object[],
+ *   proof: {host: Uint8Array, noBrowsers: boolean}|null}|null>} proof: with `secret`, that the host itself wrote it
  */
-export async function openAnswers(noteKey, text) {
+export async function openAnswers(noteKey, text, secret = null, now = Date.now()) {
   const body = await open(noteKey, text);
   if (!body) return null;
   const r = new Reader(body);
   if (r.u8() !== NOTE_MAGIC || r.u8() !== NOTE_VERSION || r.u8() !== NOTE_ANSWERS) return null;
-  const out = { protocol: r.u8(), fingerprint: r.bytes(32).slice(), answers: [] };
+  const out = { protocol: r.u8(), fingerprint: r.bytes(32).slice(), answers: [], proof: null, otherDay: false };
   const count = r.u8();
   if (!r.ok) return null;
   for (let i = 0; i < count; i++) {
@@ -130,6 +133,11 @@ export async function openAnswers(noteKey, text) {
     const side = r.ok ? readSide(r) : null;
     if (!side) return null;
     out.answers.push({ peerId, active, side });
+  }
+  if (secret) {
+    const proof = await checkNote(body, r.p, secret, now);
+    out.otherDay = !!proof && proof.otherDay;
+    out.proof = out.otherDay ? null : proof;
   }
   return out;
 }

@@ -218,7 +218,7 @@ fun CompanionScreen(
         title = room?.hostName?.takeIf { it.isNotBlank() }?.let { "$it’s session" } ?: "ControlTogether",
         line = listOfNotNull(
             when (phase) {
-                Phase.Connecting -> "Joining…"
+                is Phase.Connecting -> "Joining…"
                 Phase.Waiting -> "Waiting to be let in"
                 is Phase.Failed, is Phase.Ended -> "Not in a session"
                 Phase.Playing -> modeText(room?.mode)

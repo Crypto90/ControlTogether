@@ -32,9 +32,10 @@ menu one by one: the room panel in the stream menu has **Friends may control thi
 (**Friends may control the game computer**), under **Open to newcomers**, wherever remote desktop
 is possible (this computer or a game computer, a private session).
 
-- On, every guest who proves to be on your friends list gets it as from the player's menu, also
-  whoever joins later. The proof is their friends identity, checked with keys (below), never their
-  name in the session; somebody who calls themselves Mia gets nothing by it.
+- On, every guest who proves to be on your friends list and joined directly with version 1.4.8 or
+  newer gets it as from the player's menu, also whoever joins later. The proof is their friends
+  identity, checked with keys (below), never their name in the session; somebody who calls themselves
+  Mia gets nothing by it.
 - Off at first, and for this session only, like the player's menu. Needs friends switched on on
   this computer (otherwise the row is grey and says so).
 - The red bar says who, per person, as always. **Stop** takes it back from everybody and switches
@@ -46,8 +47,9 @@ is possible (this computer or a game computer, a private session).
   Somebody you remove from your friends list loses what the switch gave them; switching friends off
   on this computer switches it off.
 - Friends in the app and in a web browser alike prove it by themselves, if they have friends
-  switched on and you among their friends. Older apps and pages, and anybody without friends,
-  simply never get it this way; the player's menu still works for them.
+  switched on and you among their friends, and join you directly with version 1.4.8 or newer. A friend
+  with an older app or page, or through a relay, does not get it by themselves: the app says so, and you
+  let them in the player's menu, as you do anybody who has no friends switched on.
 
 ## What the friend does
 
@@ -186,14 +188,11 @@ The host puts it on the shared thing:
   reach. Where it cannot put the input in, its log says so (`Remote desktop cannot control this
   computer`); the app does not hear of it.
 - Two friends at once: one pointer, keys from both count together, as with games.
-- **Friends may control this computer** rests on the session's keys, which all come from the
-  invite. Somebody who has the invite and sits on the way between you and a friend (or gets a
-  friend to join through them) could pass a live ask and the friend's answer on, and be taken for
-  that friend for this session: the proof is bound to the challenge and the Hello, which whoever is in
-  between passes on, and not to the connection's keys. For that both sides would have to put something
-  of their own into those keys, which today's sessions do not do. They could not reuse a proof later or elsewhere, make one without
-  the friend's key, or read who the friend is. The red bar shows who has it, under the name the
-  room sees, and the app's log adds the name on your friends list.
+- **Friends may control this computer** counts only friends whose connection has keys of its own
+  ([host-proof.md](host-proof.md)): who joins directly with an app or page from 1.4.8 on. For the others the host
+  cannot rule out that somebody with the invite sits in between, so they get it only by hand, in the player's
+  menu, and anew at each join. The red bar shows who has it, under the name the room sees, and the app's log adds
+  the name on your friends list.
 - A guest in the app answers with the friends it had when it joined (the page with its friends at
   every ask): a friend made during the session in the app proves it after joining again.
 

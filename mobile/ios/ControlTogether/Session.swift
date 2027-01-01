@@ -96,6 +96,8 @@ struct RoomState: Equatable {
     var queueManager = 0
     /// While that is us: the host's queue as its screen shows it (ctroom.h ct_session_queue_*), with "remote" and "hostName".
     var queue = HostQueue()
+    /// What we know of who the host is, in words (ctmobile.h).
+    var hostCheck = ""
 
     var me: Player? { players.first { $0.slot == you } }
     var hostName: String { players.first { $0.host }?.name ?? "" }
@@ -150,7 +152,8 @@ struct RoomState: Equatable {
                 GuestRights(camera: r["camera"] as? Bool ?? true, chat: r["chat"] as? Bool ?? true, queue: r["queue"] as? Bool ?? false)
             } ?? GuestRights(),
             queueManager: o["queueManager"] as? Int ?? 0,
-            queue: (o["queue"] as? [String: Any]).map { HostQueue($0) } ?? HostQueue())
+            queue: (o["queue"] as? [String: Any]).map { HostQueue($0) } ?? HostQueue(),
+            hostCheck: o["hostCheck"] as? String ?? "")
     }
 }
 
@@ -229,7 +232,8 @@ struct Stats: Equatable {
 }
 
 enum Phase: Equatable {
-    case connecting, waiting, playing
+    /// stillLooking: somebody else answered with the invite, and the host is still looked for.
+    case connecting, stillLooking, waiting, playing
     case failed(String)
     case ended(Int32)
 }
@@ -519,6 +523,7 @@ final class Session: ObservableObject {
                 return 1
             }
             cb.waiting = { user in Session.of(user).publish { $0.phase = .waiting } }
+            cb.looking = { user in Session.of(user).publish { $0.phase = .stillLooking } }
             cb.state = { user, json in
                 guard let json else { return }
                 let text = String(cString: json)

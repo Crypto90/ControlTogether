@@ -965,7 +965,7 @@ final class LiveStream: ObservableObject {
             o["hostName"] = s.room?.hostName ?? ""
             o["justTalk"] = talkOnly
             if case .ended(let reason) = s.phase { o["reconnecting"] = reason == Int32(CT_END_HOST_RECONNECTING) }
-            if s.phase == .connecting { o["reconnecting"] = true }
+            if s.phase == .connecting || s.phase == .stillLooking { o["reconnecting"] = true }
             // The host lets us run its viewer queue: its card on our stream ("Play with" us, the host's link), as the host's room.queue
             o["room"] = s.runsQueue ? ["queue": s.queueState] as [String: Any] : [String: Any]()
         } else if let c = console {

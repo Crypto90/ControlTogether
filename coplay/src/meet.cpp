@@ -44,7 +44,7 @@ std::string MeetRoomId(const Secret &secret)
 	return Base64UrlEncode(room.data(), room.size());
 }
 
-bool SealMeetNote(const Secret &secret, const MeetNote &note, std::string &text)
+bool SealMeetNote(const InviteKey &key, const MeetNote &note, std::string &text, uint32_t minute)
 {
 	std::vector<uint8_t> entries;
 	ByteWriter e(entries);
@@ -72,9 +72,12 @@ bool SealMeetNote(const Secret &secret, const MeetNote &note, std::string &text)
 	w.U32(note.seq);
 	w.U8(count);
 	w.Bytes(entries.data(), entries.size());
+	// A host that can show that the invite is its own does: apps that do not know it stop reading before
+	if(note.role == MeetRole::Host && key.Provable() && !AppendNoteProof(body, NoteKind::App, key, 0, minute))
+		return false;
 
 	std::vector<uint8_t> sealed;
-	if(!SealHandshakePacket(DeriveMeetKey(secret), PacketType::MeetNote, body.data(), body.size(), sealed))
+	if(!SealHandshakePacket(DeriveMeetKey(key.Invite()), PacketType::MeetNote, body.data(), body.size(), sealed))
 		return false;
 	text = Base64UrlEncode(sealed.data(), sealed.size());
 	return text.size() <= kMeetMaxNoteText;
@@ -127,6 +130,9 @@ bool OpenMeetNote(const Secret &secret, const std::string &text, MeetNote &note)
 		c.address = Address::FromBytes(bytes, size, port);
 		out.candidates.push_back(c);
 	}
+	const NoteCheck check = out.role == MeetRole::Host ? CheckNoteProof(body, body.size() - r.remaining(), NoteKind::App, secret) : NoteCheck::Unproven;
+	out.proven = check == NoteCheck::Proven;
+	out.other_day = check == NoteCheck::OtherDay;
 	note = std::move(out);
 	return true;
 }
@@ -162,7 +168,7 @@ HostLook LookForHost(const std::string &url, const HttpPost &post, const Secret 
 	for(const std::string &text : reply.notes)
 	{
 		MeetNote note;
-		if(OpenMeetNote(secret, text, note) && note.role == MeetRole::Host)
+		if(OpenMeetNote(secret, text, note) && note.role == MeetRole::Host && (note.proven || !ProvableSecret(secret)))
 			return HostLook::There;
 	}
 	return HostLook::NotThere;
@@ -388,10 +394,10 @@ MeetConfig MeetWorker::WithHostKey(MeetConfig config)
 	return config;
 }
 
-MeetWorker::MeetWorker(const MeetConfig &config, const Secret &secret, MeetRole role, OnNotes on_notes,
+MeetWorker::MeetWorker(const MeetConfig &config, const InviteKey &secret, MeetRole role, OnNotes on_notes,
 		OnOtherNotes on_other_notes)
 	: config(WithHostKey(config)), secret(secret), role(role), on_notes(std::move(on_notes)),
-	on_other_notes(std::move(on_other_notes)), room(MeetRoomId(secret))
+	on_other_notes(std::move(on_other_notes)), room(MeetRoomId(secret.Invite()))
 {
 	RandomBytes(reinterpret_cast<uint8_t *>(&sender_id), sizeof(sender_id));
 	tally.again = config.continues;
@@ -427,17 +433,31 @@ void MeetWorker::SetNote(const MeetNote &note)
 	changed.notify_all();
 }
 
-void MeetWorker::SetSecret(const Secret &new_secret)
+void MeetWorker::Look()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	if(have_note)
+		return;
+	note_text.clear();
+	have_note = true;
+	note_new = true;
+	changed.notify_all();
+}
+
+void MeetWorker::SetSecret(const InviteKey &new_secret)
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	if(new_secret == secret)
 		return;
 	const std::string old_room = room;
 	secret = new_secret;
-	room = MeetRoomId(new_secret);
+	room = MeetRoomId(new_secret.Invite());
 	// Another invite for the same evening: not a session more
 	tally.again = tally.again || state == MeetState::Ok;
+	// Also one that is on its way there right now
+	leave_extra = have_note && (extra_there || !extra_text.empty());
 	extra_text.clear();
+	extra_again = nullptr;
 	extra_there = false;
 	extra_new = false;
 	// Nothing is known of the new room before the first answer
@@ -455,11 +475,34 @@ void MeetWorker::SetSecret(const Secret &new_secret)
 	changed.notify_all();
 }
 
-void MeetWorker::SetExtraNote(const std::string &text)
+void MeetWorker::SignAgain()
+{
+	if(role != MeetRole::Host || !secret.Provable())
+		return;
+	const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+	// Also after the clock was set back
+	if(now >= signed_ms && now - signed_ms < static_cast<int64_t>(config.sign_again_ms))
+		return;
+	signed_ms = now;
+	std::string text;
+	if(SealMeetNote(secret, plain_note, text))
+		note_text = std::move(text);
+	if(!extra_text.empty() && extra_again)
+	{
+		text = extra_again();
+		if(!text.empty() && text.size() <= kMeetMaxNoteText)
+			extra_text = std::move(text);
+	}
+}
+
+void MeetWorker::SetExtraNote(const std::string &text, const Secret *of, std::function<std::string()> again)
 {
 	if(text.size() > kMeetMaxNoteText)
 		return;
 	std::lock_guard<std::mutex> lock(mutex);
+	if(of && *of != secret.Invite())
+		return;
+	extra_again = std::move(again);
 	if(text == extra_text)
 		return;
 	extra_text = text;
@@ -521,13 +564,16 @@ void MeetWorker::Run()
 			continue;
 		}
 		note_new = false;
+		SignAgain();
 		HttpRequest request;
 		request.url = config.url;
 		// The room and key of this round: SetSecret() may change them meanwhile
 		const std::string round_room = room;
-		const Secret round_secret = secret;
+		const Secret round_secret = secret.Invite();
 		const std::string leave = leave_room;
 		leave_room.clear();
+		const bool leave_both = leave_extra;
+		leave_extra = false;
 		request.body = MeetRequestBody(round_room, sender_id, role, note_text);
 		// Only this host's own: with it the meeting point keeps the room for us while we are here
 		const std::string own = host ? "&token=" + MeetHostToken(config.host_key, round_room) : std::string();
@@ -550,12 +596,12 @@ void MeetWorker::Run()
 		requests++;
 		bool ok = config.post(request, response, &problem);
 
-		// An old invite's room: our note out of it (an empty one takes it away), once. After the note in the
+		// An old invite's room: our notes out of it (an empty one takes each away), once. After the note in the
 		// new one, so that this is ours as soon as can be
-		if(!leave.empty())
+		for(uint64_t n = 0; !leave.empty() && n < (leave_both ? 2 : 1); n++)
 		{
 			HttpRequest away = request;
-			away.body = MeetRequestBody(leave, sender_id, role, std::string());
+			away.body = MeetRequestBody(leave, sender_id + n, role, std::string());
 			if(host)
 				away.body += "&token=" + MeetHostToken(config.host_key, leave);
 			HttpResponse away_response;
@@ -601,7 +647,7 @@ void MeetWorker::Run()
 		lock.lock();
 		now = NowMs();
 		// One that did not get through is simply sent again in the next round
-		if(extra_due && extra_ok)
+		if(extra_due && extra_ok && round_room == room)
 			extra_there = !extra.empty();
 		if(ok)
 		{

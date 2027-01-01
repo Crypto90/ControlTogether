@@ -32,6 +32,7 @@ add_library(coplay STATIC
 	include/coplay/gamecomputer_pads.h
 	include/coplay/gamecomputer_steam.h
 	include/coplay/host.h
+	include/coplay/hostproof.h
 	include/coplay/imagecheck.h
 	include/coplay/invite.h
 	include/coplay/media.h
@@ -68,6 +69,7 @@ add_library(coplay STATIC
 	src/ownership.cpp
 	src/host.cpp
 	src/host_relay.cpp
+	src/hostproof.cpp
 	src/invite.cpp
 	src/media.cpp
 	src/meet.cpp

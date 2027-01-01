@@ -539,11 +539,12 @@ How often: the host asks every two seconds until the guest has proved it, and ch
 proofs a few times a second at most; a guest works on a new ask once a second at most and sends
 the same answer again for the same ask.
 
-**The limit:** the session's keys all come from the invite (a pre-shared key), so somebody who has
-the invite and is on the way between the host and a friend, or who gets a friend to join through
-them, can pass a live ask and its proof on and be taken for that friend. The proof names the challenge
-and the Hello's nonce, not the channel's keys: that would help only if both sides put something of
-their own into those keys, which today's sessions do not do. What cannot be done: use a proof on another connection, make one without the
+**Which connection it was:** the proof names the challenge and the Hello's nonce. Since 1.4.8 that nonce
+belongs to the connection: in the app it is made from the guest's key for this session, in the page from
+both certificates ([host-proof.md](host-proof.md)). The host then knows that nobody is in between, and
+says so beside the proof (`GuestInfo::line_certain`). With an older app or page, and behind a relay, it
+cannot know that. So **Friends may control this computer** takes both, the proof and the connection, and for
+everybody else the host decides by hand. What cannot be done either way: use a proof on another connection, make one without the
 friend's key, or read who answered.
 
 ## The server

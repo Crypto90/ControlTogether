@@ -492,9 +492,9 @@ void StreamSession::coplaySetDesktop(int slot, bool allowed)
 		if(g.slot == slot)
 			fp = FriendFp(g);
 	}
+	desktop_by_friends.remove(slot);
 	if(!fp.isEmpty())
 	{
-		desktop_by_friends.remove(fp);
 		if(allowed)
 			desktop_kept_from.remove(fp);
 		else
@@ -590,13 +590,17 @@ void StreamSession::coplaySetFriendsDesktop(bool on)
 	CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: friends %s (this session)",
 		on ? "may control this computer" : "may not control this computer any more");
 	if(on)
+	{
+		desktop_told_about.clear();
 		CoPlayApplyFriendsDesktop(); // who proved it before, this session
+	}
 	else
 	{
 		// Off: from those it gave it to; whom the host let one by one keeps it
 		for(const coplay::GuestInfo &g : host->Guests())
 		{
-			if(g.desktop && desktop_by_friends.contains(FriendFp(g)))
+			const auto given = desktop_by_friends.constFind(g.slot);
+			if(g.desktop && given != desktop_by_friends.constEnd() && *given == FriendFp(g))
 				CoPlayGiveDesktop(g.slot, false);
 		}
 		desktop_by_friends.clear();
@@ -615,6 +619,9 @@ void StreamSession::CoPlayApplyFriendsDesktop()
 	for(const coplay::GuestInfo &g : guests)
 		present.insert(g.slot);
 	desktop_kept_from_slots.intersect(present);
+	// What holds for one connection goes with it
+	for(QMap<int, QString> *places : { &desktop_by_friends, &desktop_told_about })
+		places->removeIf([&present](const QMap<int, QString>::iterator it) { return !present.contains(it.key()); });
 	if(!desktop_for_friends)
 		return;
 	// Friends switched off on this computer meanwhile: nobody can be a friend any more
@@ -623,6 +630,7 @@ void StreamSession::CoPlayApplyFriendsDesktop()
 		coplaySetFriendsDesktop(false);
 		return;
 	}
+	QStringList by_hand;
 	for(const coplay::GuestInfo &g : guests)
 	{
 		const QString fp = FriendFp(g);
@@ -632,7 +640,19 @@ void StreamSession::CoPlayApplyFriendsDesktop()
 		if(desktop_kept_from_slots.remove(g.slot))
 			desktop_kept_from.insert(fp);
 		const bool friend_now = friends_list->IsFriend(fp);
-		if(!g.desktop && friend_now && !desktop_kept_from.contains(fp))
+		if(!g.desktop && friend_now && !desktop_kept_from.contains(fp) && !g.line_certain)
+		{
+			// Their proof came over a connection somebody else could sit on (an older app, a relay): the host decides by hand
+			if(desktop_told_about.value(g.slot) != fp)
+			{
+				desktop_told_about.insert(g.slot, fp);
+				CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: %s, on your friends list as %s, joined with an older app or through a relay: only by hand",
+					g.name.c_str(), qPrintable(friends_list->FriendName(fp)));
+				const QString name = friends_list->FriendName(fp), here = QString::fromStdString(g.name);
+				by_hand.append(name == here ? name : tr("%1 (here as %2)").arg(name, here));
+			}
+		}
+		else if(!g.desktop && friend_now && !desktop_kept_from.contains(fp))
 		{
 			if(!CoPlayGiveDesktop(g.slot, true))
 			{
@@ -640,14 +660,22 @@ void StreamSession::CoPlayApplyFriendsDesktop()
 				coplaySetFriendsDesktop(false);
 				return;
 			}
-			desktop_by_friends.insert(fp);
+			desktop_by_friends.insert(g.slot, fp);
 			// Under the name the room sees, and the one on the friends list, which only the friend can prove
 			CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: %s, on your friends list as %s, may control this computer",
 				g.name.c_str(), qPrintable(friends_list->FriendName(fp)));
 		}
-		else if(g.desktop && !friend_now && desktop_by_friends.remove(fp))
+		else if(g.desktop && !friend_now && desktop_by_friends.value(g.slot) == fp)
+		{
+			desktop_by_friends.remove(g.slot);
 			CoPlayGiveDesktop(g.slot, false); // no friend any more: what the switch gave goes
+		}
 	}
+	// One note for all of them: a newer one takes the place of the one before
+	if(!by_hand.isEmpty())
+		emit CoPlayNotice((gc_remote ? tr("On your friends list, but joined with an older app or through a relay: %1. If it is really them, click their name under Players and choose Let them control the game computer.")
+			: tr("On your friends list, but joined with an older app or through a relay: %1. If it is really them, click their name under Players and choose Let them control this computer."))
+			.arg(by_hand.join(QStringLiteral(", "))));
 }
 
 void StreamSession::coplayLookForFriends()

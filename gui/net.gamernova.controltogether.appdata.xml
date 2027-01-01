@@ -133,6 +133,8 @@
         <ul>
           <li>When many friends open your link in a web browser in the same moment, everybody gets in within seconds</li>
           <li>A room code is checked against the invite it leads to, and the app connects only if they belong together</li>
+          <li>Two apps of this version agree on keys of their own for every session they connect directly</li>
+          <li>Friends may control this computer gives it by itself to friends who join directly with this version or newer; others you let in their menu</li>
         </ul>
       </description>
     </release>

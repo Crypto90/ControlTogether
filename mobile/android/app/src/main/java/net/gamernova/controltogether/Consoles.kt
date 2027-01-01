@@ -776,6 +776,7 @@ class ConsoleSession private constructor(
     }
 
     override fun onWaiting() {}
+    override fun onLooking() {}
     override fun onState(json: ByteArray) {}
     override fun onChat(json: ByteArray) {}
     override fun onBlob(hash: String, data: ByteArray) {}

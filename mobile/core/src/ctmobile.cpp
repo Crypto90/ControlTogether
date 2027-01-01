@@ -768,6 +768,8 @@ struct ct_session
 	std::string StateNowLocked() const
 	{
 		std::string j = StateJson(state, has_picture ? &picture : nullptr);
+		if(const Client *client = C())
+			j.insert(j.size() - 1, ",\"hostCheck\":\"" + std::string(HostCheckText(client->HostChecked())) + "\"");
 		if(queue_managing)
 		{
 			const uint64_t now = SteadyMs();
@@ -1040,6 +1042,9 @@ void ct_session::Rejoin(Client *old, bool host_back)
 				std::lock_guard<std::mutex> choices(choice_mutex);
 				c = config; // our choices are kept in it as they change
 			}
+			// The app shows that it looks for the way back: these two are about joining
+			c.on_waiting = nullptr;
+			c.on_looking = nullptr;
 			c.controller = ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller_kind.load())));
 			c.battery = battery;
 			c.picture = old->PictureWanted();
@@ -1174,6 +1179,10 @@ ct_session *ct_session_new(const char *invite_text, const char *name, uint64_t p
 	c.on_waiting = [s] {
 		if(s->cb.waiting)
 			s->cb.waiting(s->cb.user);
+	};
+	c.on_looking = [s] {
+		if(s->cb.looking)
+			s->cb.looking(s->cb.user);
 	};
 	return s;
 }

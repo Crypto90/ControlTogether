@@ -14,7 +14,7 @@
 #
 # Needs cmake, ninja, OpenSSL's headers, git, curl and php (the meeting point). A test that fails runs once
 # more by itself: they go by real clocks, and a loaded build machine can miss one. AT_ONCE says how many
-# run at the same time (6); all of them take about a minute then.
+# run at the same time (6); all of them take about a minute and a half then.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 ROOT="$PWD"
@@ -102,14 +102,20 @@ wait_for() {
 
 # one WAY HOST GUEST RELAY NUMBER: host and guest are the versions ("new": what was built), the way is
 # direct, ask (the host lets each one in), refuse, meet (no address in the invite, the meeting point
-# finds the host) or relay
+# finds the host) or relay; named-direct, named-meet and named-relay are the same with an invite that
+# names its host (docs/host-proof.md)
 one() {
-	local way="$1" host="$2" guest="$3" relay="$4" port=$((PORTS + $5 * 4)) log="$OUT/$5" invite link frames pids="" ok=0 why=""
+	local way="${1#named-}" host="$2" guest="$3" relay="$4" port=$((PORTS + $5 * 4)) log="$OUT/$5" invite link frames pids="" ok=0 why="" checked=""
 	local -a hargs gargs
 	rm -rf "$log" && mkdir -p "$log/relay"
 	# Longer than a guest tries, a request to the meeting point that hung included; it is stopped once the guest is done
 	hargs=(--port "$port" --seconds 40 --stun off --name Mika)
 	gargs=(--press --seconds 4 --name Ann --stun off)
+	if [ "$way" != "$1" ]; then
+		hargs+=(--named)
+		checked="The host: checked; the session's keys: its own"
+		[ "$way" != relay ] || checked="The host: checked, over an older relay; the session's keys: the invite's"
+	fi
 	case "$way" in
 		ask) hargs+=(--policy ask --admit-after 1) ;;
 		refuse) hargs+=(--policy ask --admit-after 1 --refuse) ;;
@@ -140,6 +146,8 @@ one() {
 				why="only ${frames:-0} pictures"
 			elif ! grep -q 'console sees. Cross' "$log/host.log"; then
 				why="the guest's controller did not reach the console"
+			elif [ -n "$checked" ] && [ "$guest" = new ] && ! grep -qxF "$checked" "$log/guest.log"; then
+				why="the guest did not check its host"
 			fi
 		fi
 	fi
@@ -167,18 +175,18 @@ slow() {
 # case WAY HOST GUEST RELAY NUMBER: one test, once more if it fails; a line about it
 run_case() {
 	local text="host $2, guest $3" first
-	[ "$1" = relay ] && text="$text, relay $4"
+	[ "${1#named-}" = relay ] && text="$text, relay $4"
 	if one "$@"; then
-		printf 'ok      %-8s %s%s\n' "$1" "$text" "$(slow "$OUT/$5/guest.log")"
+		printf 'ok      %-12s %s%s\n' "$1" "$text" "$(slow "$OUT/$5/guest.log")"
 		return
 	fi
 	first="$(cat "$OUT/$5/why")"
 	if one "$@"; then
-		printf 'ok      %-8s %s (the second time; first: %s)\n' "$1" "$text" "$first"
+		printf 'ok      %-12s %s (the second time; first: %s)\n' "$1" "$text" "$first"
 	else
 		# In one piece, however many run at once
 		{
-			printf 'FAILED  %-8s %s: %s\n' "$1" "$text" "$(cat "$OUT/$5/why")"
+			printf 'FAILED  %-12s %s: %s\n' "$1" "$text" "$(cat "$OUT/$5/why")"
 			for f in relay host guest; do
 				[ -s "$OUT/$5/$f.log" ] && tail -15 "$OUT/$5/$f.log" | sed "s/^/          $f: /"
 			done
@@ -221,6 +229,13 @@ test_all() {
 			for v in $tested; do
 				echo "relay new $v $r"
 				older "$v" "$FIRST_RELAY_HOST" || echo "relay $v new $r"
+			done
+		done
+		for v in new $tested; do
+			echo "named-direct new $v -"
+			echo "named-meet new $v -"
+			for r in $RELAYS new; do
+				echo "named-relay new $v $r"
 			done
 		done
 	} | while read -r line; do

@@ -1622,6 +1622,7 @@ final class AppModel: ObservableObject {
                 guard let self, let s, self.session === s else { return }
                 switch p {
                 case .connecting: self.joinWait = JoinWait(invite: self.lastInvite, waiting: false)
+                case .stillLooking: self.joinWait = JoinWait(invite: self.lastInvite, waiting: false, still: true)
                 case .waiting: self.joinWait = JoinWait(invite: self.lastInvite, waiting: true)
                 case .playing:
                     self.pageWatch = nil

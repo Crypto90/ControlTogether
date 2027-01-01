@@ -138,7 +138,7 @@ A **game computer** is a computer you play on from another one, as if it were a 
 
 It shares its whole screen, as a console does (on a Steam Deck in Game Mode the game screen itself), or a window of your choice: in **HEVC or AV1** where both computers can (sharper than H.264), up to **4K at 120** frames a second with a quality of its own (**Settings › Stream quality › Game computers**), and in **HDR** from a Mac with Apple silicon. While you play, the stream menu has:
 
-- **Control the game computer:** your own mouse and keyboard there, over its picture, in Game Mode and on the desktop. **Friends may control the game computer** lets everybody on your friends list who joins do the same, for this session only.
+- **Control the game computer:** your own mouse and keyboard there, over its picture, in Game Mode and on the desktop. **Friends may control the game computer** lets everybody on your friends list who joins directly with version 1.4.8 or newer do the same, for this session only.
 - **Game computer:** **Start Big Picture** or one of Steam's games installed there, and **Sleep**, **Restart** or **Shut down**. A sleeping one shows **Asleep**, and **Wake up & play** wakes it (SteamOS, Linux, Windows and Mac).
 - **Desktop Mode** and **Game Mode** on a Steam Machine or Steam Deck without ending the session, and on SteamOS and Linux **Microphone on** it, which its games, Steam and Discord list as a microphone.
 

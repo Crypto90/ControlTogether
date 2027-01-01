@@ -50,6 +50,7 @@ import { DesktopControl, KeyMouse, canvasPictureRect } from './keymouse.js';
 import { STATS_COMPACT, STATS_DETAILED, STATS_OFF, compactLine, nextLevel } from './statsline.js';
 import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
 import { MAX_CAM_SIDE, pictureBlob } from './imagecheck.js';
+import { hostCheckText } from './hostproof.js';
 import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
@@ -3299,6 +3300,7 @@ function showPlayers() {
   playersKey = key;
   hud.setPlayers(players, exclusive, consoleShape);
   menu.setPlayers(players);
+  menu.setHostCheck(session ? hostCheckText(session.hostChecked) : '');
   const host = players.find((p) => p.host);
   lobby.setHost(host ? host.name : '');
   lobby.setPlayers(players, lastState.yourSlot);

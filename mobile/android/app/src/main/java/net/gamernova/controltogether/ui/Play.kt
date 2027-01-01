@@ -307,11 +307,11 @@ fun PlayScreen(
 
         // Joining, waiting, the end
         when (val p = phase) {
-            Phase.Connecting -> Centre {
+            is Phase.Connecting -> Centre {
                 CircularProgressIndicator(color = Ct.focus)
                 Spacer(Modifier.size(16.dp))
                 Text("Joining…", style = MaterialTheme.typography.titleMedium)
-                Text("Looking for your friend's session", style = MaterialTheme.typography.bodyMedium)
+                Text(if (p.still) "Still looking for your host: somebody else answered" else "Looking for your friend's session", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.size(18.dp))
                 CtButton("Cancel", primary = false, onClick = onLeave)
             }
@@ -610,6 +610,8 @@ private fun ColumnScope.GuestPanel(
     if (!talkOnly)
         PanelSwitch("Picture and sound", if (pictureOn) "The game here too, as the host sends it" else "Controller only: your controller plays along, rumble too",
             pictureOn) { session.setPictureAndSound(it) }
+    // Whether the host has shown that it made the invite (docs/host-proof.md)
+    if (r.hostCheck.isNotEmpty()) Text(r.hostCheck, style = MaterialTheme.typography.bodySmall, color = Ct.textSoft, modifier = Modifier.padding(horizontal = 4.dp))
     // The host's computer takes a pointer: with only a TV's remote there is none (as "Its desktop" for one's own game computer)
     if (r.desktop && !LocalCtScreen.current.tv)
         PanelSwitch("Control the computer", if (desktop) "Your pointer and keys go to the host's computer. Its button at the top brings the menu."

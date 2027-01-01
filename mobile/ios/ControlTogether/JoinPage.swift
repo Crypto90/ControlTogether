@@ -49,7 +49,7 @@ struct JoinPage: View {
             if !host.name.isEmpty && !waitHere { inviteFrom(host.name, host.console) }
             if waitHere, let j = joining {
                 let who = joiningTitle.isEmpty ? host.name : joiningTitle
-                NoteBox(text: !j.waiting ? "Looking for the host…"
+                NoteBox(text: !j.waiting ? j.looking
                         : !joiningTitle.isEmpty ? "Waiting for the host of “\(joiningTitle)” to let you in…"
                         : !who.isEmpty ? "Waiting for \(who) to let you in…" : "Waiting for the host to let you in…",
                         tone: .wait, leading: { DotPulse(color: Ct.wait) },

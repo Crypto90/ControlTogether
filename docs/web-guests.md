@@ -206,7 +206,9 @@ and a web page may talk to it as long as it answers with
   fingerprint of its side's certificate, and WebRTC refuses a connection whose
   certificate does not match. Without the link's key nobody can write or change
   a note: a meeting point (or anybody else on the way) could at most keep the
-  two from connecting. The link is not a proof of who hosts, though: for what
+  two from connecting. With a link that names its host the page also checks that the
+  note is the host's ([host-proof.md](host-proof.md)); the apps do not make such links
+  yet. Until then the link is not a proof of who hosts: for what
   everybody who has it can do, and how the meeting point keeps the room for its
   host, see [nat-traversal.md](nat-traversal.md), "The meeting point".
 - **Encrypted** between the browser and the host's app (DTLS), like every WebRTC
